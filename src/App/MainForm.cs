@@ -493,7 +493,7 @@ namespace AC
             }
 
             var clickScroll = At(pages[TabClick], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
-            clickScroll.ContentHeight = 794;
+            clickScroll.ContentHeight = 814;
             BuildClickPage(clickScroll.Content);
             BuildSequencePage(pages[TabSequence]);
             BuildImagePage(pages[TabImage]);
@@ -533,10 +533,10 @@ namespace AC
             coordLbl.Pressed += (s, e) => { if (segMode.SelectedIndex == 1) Marker.Ping(new Point(cfg.X, cfg.Y)); };
             tips.SetToolTip(coordLbl, "Click to show this spot on screen");
 
-            cardSpeed = At(pg, new Card { Title = "SPEED" }, 0, 134, 472, 108, Theme.Bg);
+            cardSpeed = At(pg, new Card { Title = "SPEED" }, 0, 134, 472, 128, Theme.Bg);
             stepSpeed = cardSpeed.Add(new Stepper(), 16, 36, 196, 36);
             segUnit = cardSpeed.Add(new Segmented("per second", "ms delay"), 224, 37, 232, 34);
-            speedHint = cardSpeed.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted }, 16, 78, 440, 22);
+            speedHint = cardSpeed.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Wrap = true, VAlign = StringAlignment.Near }, 16, 80, 440, 40);
             btnPresets = cardSpeed.Add(new PillButton { Text = "Recommended", Icon = "chart" }, 330, 6, 126, 24);
             btnPresets.FontPx = 11f;
             btnPresets.Pressed += (s, e) => ShowSpeedPresets();
@@ -544,7 +544,7 @@ namespace AC
             stepSpeed.ValueChanged += (s, e) => UpdateSpeedHint();
             segUnit.Changed += (s, e) => OnUnitChanged();
 
-            cardOpt = At(pg, new Card { Title = "OPTIONS" }, 0, 254, 472, 194, Theme.Bg);
+            cardOpt = At(pg, new Card { Title = "OPTIONS" }, 0, 274, 472, 194, Theme.Bg);
             cardOpt.Add(new TextLabel { Text = "Mouse button" }, 16, 36, 180, 32);
             segButton = cardOpt.Add(new Segmented("Left", "Right", "Middle"), 236, 36, 220, 32);
             cardOpt.Add(new TextLabel { Text = "Double click" }, 16, 76, 180, 28);
@@ -561,7 +561,7 @@ namespace AC
             stepHold.StepFn = v => v < 1 ? 0.1 : v < 10 ? 0.5 : 5;
             tglHold.Changed += (s, e) => { UpdateLocks(); UpdateSpeedHint(); };
 
-            var timer = At(pg, new Card { Title = "TIMER" }, 0, 460, 472, 160, Theme.Bg);
+            var timer = At(pg, new Card { Title = "TIMER" }, 0, 480, 472, 160, Theme.Bg);
             timer.Add(new TextLabel { Text = "Start delay (seconds)" }, 16, 36, 210, 32);
             stepDelay = timer.Add(new Stepper(), 236, 36, 164, 32);
             timer.Add(new TextLabel { Text = "Run for (minutes)" }, 16, 76, 210, 32);
@@ -582,7 +582,7 @@ namespace AC
             tglRunFor.Changed += (s, e) => UpdateLocks();
             tglStopAt.Changed += (s, e) => UpdateLocks();
 
-            var human = At(pg, new Card { Title = "HUMANIZE" }, 0, 632, 472, 162, Theme.Bg);
+            var human = At(pg, new Card { Title = "HUMANIZE" }, 0, 652, 472, 162, Theme.Bg);
             human.Add(new InfoLabel { Title = "Act more like a person", Sub = "Small random changes to timing and position." }, 16, 32, 380, 40);
             tglHuman = human.Add(new ToggleSwitch(), 412, 40, 44, 24);
             human.Add(new TextLabel { Text = "Timing varies by (\u00b1 %)" }, 16, 82, 210, 32);
@@ -1503,8 +1503,8 @@ namespace AC
             Color hc = Theme.Muted;
             if (segMode.SelectedIndex != 4 && !(tglHold != null && tglHold.Checked))
             {
-                if (cps > 60) { txt += "  \u00b7  most games ignore clicks over 60/s"; hc = Color.FromArgb(255, 196, 77); }
-                else if (cps > 20) { txt += "  \u00b7  over 20/s can get flagged online"; hc = Color.FromArgb(255, 196, 77); }
+                if (cps > 60) { txt += "\nToo fast: most games ignore clicks over 60/s"; hc = Color.FromArgb(255, 196, 77); }
+                else if (cps > 20) { txt += "\nOver 20/s can get you flagged in online games"; hc = Color.FromArgb(255, 196, 77); }
             }
             if (segMode.SelectedIndex == 4) txt = "Not used by macros. Each step has its own timing (Keys tab)";
             speedHint.Color = hc;
