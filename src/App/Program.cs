@@ -19,8 +19,8 @@ namespace AC
             try { Native.SetProcessDPIAware(); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.ThreadException += (s, e) => ShowError(e.Exception);
-            AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowError(e.ExceptionObject as Exception);
+            Application.ThreadException += (s, e) => ShowError(e.Exception, "window", false);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowError(e.ExceptionObject as Exception, "background", e.IsTerminating);
 
             bool background = args.Any(a => a.Trim('-', '/').Equals("background", StringComparison.OrdinalIgnoreCase));
 
@@ -35,6 +35,7 @@ namespace AC
                 }
 
                 using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = Math.Max(1f, g.DpiX / 96f);
+                Log.Startup("Autoclicker started:");
                 Application.AddMessageFilter(new WheelRedirect());
 
                 using (var showEvt = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName))
@@ -61,10 +62,18 @@ namespace AC
             }
         }
 
-        static void ShowError(Exception ex)
+        static int lastErrorBox;
+
+        static void ShowError(Exception ex, string where, bool closing)
         {
-            MessageBox.Show("Something went wrong:\n\n" + (ex == null ? "Unknown error" : ex.Message),
-                "Autoclicker", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Log.Error(ex, where + (closing ? " (app closing)" : ""));
+            if (!closing && Environment.TickCount - lastErrorBox < 10000) return;   // don't stack message boxes
+            lastErrorBox = Environment.TickCount;
+            var r = MessageBox.Show("Something went wrong" + (closing ? " and Autoclicker has to close" : "") + ":\n\n"
+                + (ex == null ? "Unknown error" : ex.Message)
+                + "\n\nThe details were saved in a log file. Open the logs folder?\n(You can send that file to get it fixed.)",
+                "Autoclicker", MessageBoxButtons.YesNo, MessageBoxIcon.Error);
+            if (r == DialogResult.Yes) Log.OpenFolder();
         }
     }
 }

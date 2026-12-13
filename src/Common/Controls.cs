@@ -523,7 +523,7 @@ namespace AC
     /// <summary>Title bar buttons.</summary>
     public class IconButton : SkControl
     {
-        public enum Kind { Close, Minimize, Pin }
+        public enum Kind { Close, Minimize, Pin, Mini, Expand }
         public Kind Glyph;
         bool active;
         public bool Active { get { return active; } set { active = value; Invalidate(); } }
@@ -547,6 +547,21 @@ namespace AC
                 else if (Glyph == Kind.Minimize)
                 {
                     g.DrawLine(pen, cx - a, cy, cx + a, cy);
+                }
+                else if (Glyph == Kind.Mini)
+                {
+                    var outer = new RectangleF(cx - Theme.SF(7), cy - Theme.SF(5.5f), Theme.SF(14), Theme.SF(11));
+                    using (var p = Theme.Round(outer, Theme.SF(2))) g.DrawPath(pen, p);
+                    using (var b = new SolidBrush(c)) g.FillRectangle(b, cx + Theme.SF(0.5f), cy + Theme.SF(0.5f), Theme.SF(4.5f), Theme.SF(3.5f));
+                }
+                else if (Glyph == Kind.Expand)
+                {
+                    float e = Theme.SF(5.5f), t = Theme.SF(3f);
+                    g.DrawLine(pen, cx - e, cy + e, cx + e, cy - e);
+                    g.DrawLine(pen, cx + e - t, cy - e, cx + e, cy - e);
+                    g.DrawLine(pen, cx + e, cy - e, cx + e, cy - e + t);
+                    g.DrawLine(pen, cx - e, cy + e - t, cx - e, cy + e);
+                    g.DrawLine(pen, cx - e, cy + e, cx - e + t, cy + e);
                 }
                 else
                 {

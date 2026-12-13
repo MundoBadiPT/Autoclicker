@@ -101,6 +101,7 @@ namespace AC
             {
                 k.SetValue("DisplayName", "Autoclicker");
                 k.SetValue("DisplayVersion", Version);
+                Log.Info("Installed version " + Version);
                 k.SetValue("Publisher", "Autoclicker");
                 k.SetValue("DisplayIcon", AppExe + ",0");
                 k.SetValue("InstallLocation", Dir);

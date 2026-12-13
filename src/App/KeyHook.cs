@@ -63,3 +63,70 @@ namespace AC
         }
     }
 }
+
+namespace AC
+{
+    /// <summary>Global low-level mouse hook, used only while recording a macro.</summary>
+    sealed class MouseHook : IDisposable
+    {
+        delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc fn, IntPtr hMod, uint threadId);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, IntPtr l);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+
+        readonly LowLevelMouseProc proc;
+        IntPtr hook = IntPtr.Zero;
+
+        /// <summary>button (0 left, 1 right, 2 middle), down?, x, y</summary>
+        public event Action<int, bool, int, int> Button;
+        /// <summary>wheel delta (+ up, - down), x, y</summary>
+        public event Action<int, int, int> Wheel;
+
+        public MouseHook()
+        {
+            proc = Callback;
+            try { hook = SetWindowsHookEx(14 /* WH_MOUSE_LL */, proc, GetModuleHandle(null), 0); }
+            catch { hook = IntPtr.Zero; }
+        }
+
+        public bool Active { get { return hook != IntPtr.Zero; } }
+
+        IntPtr Callback(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0)
+            {
+                try
+                {
+                    int x = Marshal.ReadInt32(lParam), y = Marshal.ReadInt32(lParam, 4);
+                    int data = Marshal.ReadInt32(lParam, 8);
+                    IntPtr extra = Marshal.ReadIntPtr(lParam, IntPtr.Size == 8 ? 24 : 20);
+                    if (extra != KeyHook.OwnMarker)
+                    {
+                        switch (wParam.ToInt32())
+                        {
+                            case 0x201: RaiseBtn(0, true, x, y); break;
+                            case 0x202: RaiseBtn(0, false, x, y); break;
+                            case 0x204: RaiseBtn(1, true, x, y); break;
+                            case 0x205: RaiseBtn(1, false, x, y); break;
+                            case 0x207: RaiseBtn(2, true, x, y); break;
+                            case 0x208: RaiseBtn(2, false, x, y); break;
+                            case 0x20A: { var h = Wheel; if (h != null) h((short)((data >> 16) & 0xFFFF), x, y); break; }
+                        }
+                    }
+                }
+                catch { }
+            }
+            return CallNextHookEx(hook, nCode, wParam, lParam);
+        }
+
+        void RaiseBtn(int b, bool down, int x, int y) { var h = Button; if (h != null) h(b, down, x, y); }
+
+        public void Dispose()
+        {
+            if (hook != IntPtr.Zero) { try { UnhookWindowsHookEx(hook); } catch { } hook = IntPtr.Zero; }
+        }
+    }
+}

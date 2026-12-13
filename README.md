@@ -13,12 +13,14 @@ Get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) a
 ## Features
 
 - **Click modes:** follow the mouse, a fixed spot, a sequence of points, or find an image on screen and click its center.
-- **Keyboard macros:** record your keys with their real timing, or build steps by hand (press, hold, key down/up, type text, wait, click).
+- **Keyboard & mouse macros:** record keys, clicks, drags and scrolls with their real timing, or build steps by hand (press, hold, type, wait, click, move, scroll, drag, repeat, wait for a color).
+- **Pause / Resume** with F9, and a **mini mode** that stays on top of your game.
 - **Speed:** clicks per second or a delay in ms, with hold-to-click and double click.
 - **Timer:** start delay, run for X minutes, or stop at a time of day.
 - **Humanize:** small random changes to timing and position.
 - **Sessions:** save setups, export/import them, and auto-load one when a game comes to the front.
 - **Runs in the background** from the tray, with global hotkeys (F6 start/stop by default).
+- **Updates itself** from this repo's releases, and keeps an error log for bug reports.
 
 ## Build from source
 
@@ -35,7 +37,7 @@ Output: `out/Autoclicker.exe` and `out/Autoclicker Setup.exe`.
 ## Publishing an update
 
 1. Raise the version in `src/Common/AppInfo.cs`, `res/app.rc` and `res/setup.rc`.
-2. Optionally write the notes in `release-notes/vX.Y.Z.md`.
-3. Commit and run `tools/release.sh`. It pushes a `vX.Y.Z` tag, and GitHub Actions builds the installer and publishes the release.
+2. Write the notes in `release-notes/vX.Y.Z.md` (optional).
+3. Push to `main`. GitHub Actions builds the installer and, if that version has no release yet, publishes it with `Autoclicker-Setup.exe` attached.
 
 Installed copies check the latest release every few hours and offer the update.

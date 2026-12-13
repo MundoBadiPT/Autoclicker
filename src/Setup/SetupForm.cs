@@ -216,6 +216,7 @@ namespace AC
             }
             catch (Exception ex)
             {
+                Log.Error(ex, uninstall ? "uninstall" : update ? "update install" : "install");
                 stage = Stage.Failed;
                 title.Text = "Something went wrong";
                 subtitle.Text = ex.Message;

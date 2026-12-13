@@ -361,18 +361,19 @@ namespace AC
 
 namespace AC
 {
-    /// <summary>One macro step: number, type (click to change), its settings, and move/delete.</summary>
+    /// <summary>One macro step: number, action (click to change), its settings, and move/delete.</summary>
     class StepRow : SkControl
     {
         public readonly int Index;
         public readonly MacroStep S;
         public KeyCapture Kc;
-        Stepper num;
+        Stepper num, num2;
         InputBox text;
         bool active;
         readonly bool isLast;
-        int zone = -1;      // 0 type pill, 1 click-button pill, 2 up, 3 down, 4 delete
-        static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click" };
+        int zone = -1;      // 0 action pill, 1 option pill, 2 up, 3 down, 4 delete, 5 spot pill, 6 clear spot
+        readonly ToolTip tip = new ToolTip();
+        public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color" };
         static readonly string[] BtnNames = { "Left", "Right", "Middle" };
         static readonly string[] IconKinds = { "up", "down", "trash" };
 
@@ -384,17 +385,16 @@ namespace AC
             S = s;
             isLast = last;
             var k = s.Kind;
-            if (k == StepKind.Press || k == StepKind.Hold || k == StepKind.Down || k == StepKind.Up)
+            if (s.NeedsKey)
             {
                 Kc = new KeyCapture { BackColor = RowColors.Raised, Key = s.Vk };
                 Kc.Namer = v => MacroStep.KeyText(v, S.Mods);
                 Kc.CaptureStarted += (o, e) => Raise("key");
                 Controls.Add(Kc);
             }
-            if (k == StepKind.Hold || k == StepKind.Wait)
+            if (k == StepKind.Hold || k == StepKind.Wait || k == StepKind.Scroll || k == StepKind.Repeat)
             {
-                num = new Stepper { BackColor = RowColors.Raised, ZoneScale = 0.78f };
-                num.FontPx = 12.5f;
+                num = NewStepper();
                 if (k == StepKind.Hold)
                 {
                     num.Decimals = 2;
@@ -403,13 +403,35 @@ namespace AC
                     num.Value = Math.Max(50, s.Ms) / 1000.0;
                     num.ValueChanged += (o, e) => { S.Ms = (int)Math.Round(num.Value * 1000); Raise("changed"); };
                 }
-                else
+                else if (k == StepKind.Wait)
                 {
-                    num.Decimals = 0;
                     num.SetRange(0, 600000);
                     num.StepFn = v => v < 100 ? 10 : v < 1000 ? 50 : v < 10000 ? 500 : 5000;
                     num.Value = s.Ms;
                     num.ValueChanged += (o, e) => { S.Ms = (int)num.Value; Raise("changed"); };
+                }
+                else if (k == StepKind.Scroll)
+                {
+                    num.SetRange(1, 100);
+                    num.StepFn = v => 1;
+                    num.Value = Math.Max(1, s.Count);
+                    num.ValueChanged += (o, e) => { S.Count = (int)num.Value; Raise("changed"); };
+                    tip.SetToolTip(num, "How many wheel clicks");
+                }
+                else
+                {
+                    num.SetRange(1, Math.Max(1, index));
+                    num.StepFn = v => 1;
+                    num.Value = Math.Max(1, Math.Min(index, s.Target));
+                    num.ValueChanged += (o, e) => { S.Target = (int)num.Value; Raise("changed"); };
+                    tip.SetToolTip(num, "Go back to this step number");
+                    num2 = NewStepper();
+                    num2.SetRange(1, 100000);
+                    num2.StepFn = v => v < 10 ? 1 : v < 100 ? 5 : 50;
+                    num2.Value = Math.Max(1, s.Count);
+                    num2.ValueChanged += (o, e) => { S.Count = (int)num2.Value; Raise("changed"); };
+                    tip.SetToolTip(num2, "How many times those steps run in total");
+                    Controls.Add(num2);
                 }
                 Controls.Add(num);
             }
@@ -423,6 +445,15 @@ namespace AC
                 text.Box.Leave += (o, e) => Raise("changed");
                 Controls.Add(text);
             }
+            if (k == StepKind.Repeat && index == 0) { num.Visible = false; num2.Visible = false; }
+        }
+
+        static Stepper NewStepper()
+        {
+            var st = new Stepper { BackColor = RowColors.Raised, ZoneScale = 0.78f };
+            st.FontPx = 12.5f;
+            st.Decimals = 0;
+            return st;
         }
 
         public bool Active
@@ -434,10 +465,53 @@ namespace AC
         void Raise(string w) { var h = Act; if (h != null) h(this, w); }
 
         float DetailsEnd { get { return Width - Theme.SF(8) - 3 * Theme.SF(27) - Theme.SF(6); } }
+        float PillY { get { return (Height - Theme.SF(28)) / 2f; } }
         RectangleF Badge { get { return new RectangleF(Theme.SF(8), (Height - Theme.SF(24)) / 2f, Theme.SF(24), Theme.SF(24)); } }
-        RectangleF KindPill { get { return new RectangleF(Theme.SF(38), (Height - Theme.SF(28)) / 2f, Theme.SF(72), Theme.SF(28)); } }
-        RectangleF BtnPill { get { return new RectangleF(Theme.SF(116), (Height - Theme.SF(28)) / 2f, Theme.SF(70), Theme.SF(28)); } }
+        RectangleF KindPill { get { return new RectangleF(Theme.SF(38), PillY, Theme.SF(72), Theme.SF(28)); } }
         RectangleF Icon(int k) { float s = Theme.SF(26); return new RectangleF(Width - Theme.SF(6) - (3 - k) * Theme.SF(27), (Height - s) / 2f, s, s); }
+
+        /// <summary>Left / Right (Click, Drag), Down / Up (Scroll), Becomes / Changes (Wait for color).</summary>
+        RectangleF OptPill
+        {
+            get
+            {
+                switch (S.Kind)
+                {
+                    case StepKind.Click: case StepKind.Drag: case StepKind.Scroll:
+                        return new RectangleF(Theme.SF(116), PillY, Theme.SF(62), Theme.SF(28));
+                    case StepKind.WaitColor:
+                        return new RectangleF(Theme.SF(242), PillY, DetailsEnd - Theme.SF(242), Theme.SF(28));
+                }
+                return RectangleF.Empty;
+            }
+        }
+
+        RectangleF SpotPill
+        {
+            get
+            {
+                switch (S.Kind)
+                {
+                    case StepKind.Click: case StepKind.Drag:
+                        return new RectangleF(Theme.SF(184), PillY, DetailsEnd - Theme.SF(184), Theme.SF(28));
+                    case StepKind.Move:
+                        return new RectangleF(Theme.SF(116), PillY, Math.Min(Theme.SF(170), DetailsEnd - Theme.SF(116)), Theme.SF(28));
+                    case StepKind.WaitColor:
+                        return new RectangleF(Theme.SF(116), PillY, Theme.SF(120), Theme.SF(28));
+                }
+                return RectangleF.Empty;
+            }
+        }
+
+        RectangleF ClearSpot
+        {
+            get
+            {
+                if (S.Kind != StepKind.Click || !S.At) return RectangleF.Empty;
+                var sp = SpotPill;
+                return new RectangleF(sp.Right - Theme.SF(26), sp.Y, Theme.SF(26), sp.Height);
+            }
+        }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
@@ -453,6 +527,13 @@ namespace AC
                 case StepKind.Wait:
                     if (num != null) num.SetBounds(x, y, Theme.S(124), h);
                     break;
+                case StepKind.Scroll:
+                    if (num != null) num.SetBounds(Theme.S(184), y, Theme.S(100), h);
+                    break;
+                case StepKind.Repeat:
+                    if (num != null) num.SetBounds(Theme.S(152), y, Theme.S(80), h);
+                    if (num2 != null) num2.SetBounds(Theme.S(252), y, Math.Min(Theme.S(90), end - Theme.S(252)), h);
+                    break;
                 case StepKind.Type:
                     if (text != null) text.SetBounds(x, y, Math.Max(Theme.S(60), end - x), h);
                     break;
@@ -466,13 +547,16 @@ namespace AC
         {
             if (Kc != null) Kc.Locked = Locked;
             if (num != null) num.Locked = Locked;
+            if (num2 != null) num2.Locked = Locked;
             if (text != null) { text.Locked = Locked; text.Box.ReadOnly = Locked; }
         }
 
         int ZoneAt(Point p)
         {
             if (KindPill.Contains(p)) return 0;
-            if (S.Kind == StepKind.Click && BtnPill.Contains(p)) return 1;
+            if (ClearSpot.Contains(p)) return 6;
+            if (SpotPill.Contains(p)) return 5;
+            if (OptPill.Contains(p)) return 1;
             for (int k = 0; k < 3; k++) if (Icon(k).Contains(p)) return 2 + k;
             return -1;
         }
@@ -489,7 +573,17 @@ namespace AC
         protected override void OnMouseMove(MouseEventArgs e)
         {
             int z = ZoneAt(e.Location);
-            if (z != zone) { zone = z; Invalidate(); }
+            if (z != zone)
+            {
+                zone = z;
+                Invalidate();
+                string t = null;
+                if (z == 5) t = S.Kind == StepKind.WaitColor ? "Click to pick the pixel to watch" : S.Kind == StepKind.Drag ? "Click to pick where the drag starts and ends" : "Click to pick a spot on screen";
+                else if (z == 6) t = "Click where the mouse is instead";
+                else if (z == 1 && S.Kind == StepKind.WaitColor) t = S.Button == 0 ? "Waits until the pixel becomes this color" : "Waits until the pixel is no longer this color";
+                else if (z == 0) t = "Change what this step does";
+                tip.SetToolTip(this, t);
+            }
             base.OnMouseMove(e);
         }
 
@@ -500,11 +594,38 @@ namespace AC
             switch (ZoneAt(p))
             {
                 case 0: Raise("kind"); break;
-                case 1: S.Button = (S.Button + 1) % 3; Invalidate(); Raise("changed"); break;
+                case 1:
+                    if (S.Kind == StepKind.Scroll || S.Kind == StepKind.WaitColor) S.Button = S.Button == 0 ? 1 : 0;
+                    else S.Button = (S.Button + 1) % 3;
+                    Invalidate();
+                    Raise("changed");
+                    break;
                 case 2: Raise("up"); break;
                 case 3: Raise("down"); break;
                 case 4: Raise("delete"); break;
+                case 5: Raise("spot"); break;
+                case 6: S.At = false; Invalidate(); Raise("changed"); break;
             }
+        }
+
+        string SpotText()
+        {
+            switch (S.Kind)
+            {
+                case StepKind.Click: return S.At ? S.X + ", " + S.Y : "Where the mouse is";
+                case StepKind.Move: return S.At ? "to " + S.X + ", " + S.Y : "Pick a spot";
+                case StepKind.Drag: return S.At ? S.X + "," + S.Y + "  →  " + S.X2 + "," + S.Y2 : "Pick from and to";
+                case StepKind.WaitColor: return S.At ? S.X + ", " + S.Y : "Pick a pixel";
+            }
+            return "";
+        }
+
+        void DrawPill(Graphics g, RectangleF r, string t, bool hot, bool strong, float fontPx = 11.5f)
+        {
+            using (var path = Theme.Round(r, Theme.SF(8)))
+            using (var b = new SolidBrush(hot && !Locked ? Theme.TrackHover : Theme.Track))
+                g.FillPath(b, path);
+            Theme.DrawText(g, t, Theme.F(fontPx, strong), Theme.Fade(strong ? Theme.Text : Theme.Muted, Alpha), r);
         }
 
         protected override void Draw(Graphics g)
@@ -523,25 +644,71 @@ namespace AC
 
             var kp = KindPill;
             using (var path = Theme.Round(kp, Theme.SF(8)))
-            {
-                using (var b = Theme.Grad(kp, false, zone == 0 && !Locked ? 0.55f : 0.3f)) g.FillPath(b, path);
-            }
+            using (var b = Theme.Grad(kp, false, zone == 0 && !Locked ? 0.55f : 0.3f))
+                g.FillPath(b, path);
             Theme.DrawText(g, KindNames[(int)S.Kind], Theme.F(11.5f, true), Theme.Fade(Color.White, Alpha), kp);
 
-            if (S.Kind == StepKind.Click)
+            var op = OptPill;
+            if (!op.IsEmpty)
             {
-                var bp = BtnPill;
-                using (var path = Theme.Round(bp, Theme.SF(8)))
-                using (var b = new SolidBrush(zone == 1 && !Locked ? Theme.TrackHover : Theme.Track))
-                    g.FillPath(b, path);
-                Theme.DrawText(g, BtnNames[S.Button], Theme.F(11.5f, true), Theme.Fade(zone == 1 ? Theme.Text : Theme.Muted, Alpha), bp);
-                Theme.DrawText(g, "click where the mouse is", Theme.F(11.5f), Theme.Faint,
-                    new RectangleF(bp.Right + Theme.SF(8), 0, DetailsEnd - bp.Right - Theme.SF(8), Height), StringAlignment.Near);
+                string t = S.Kind == StepKind.Scroll ? (S.Button == 1 ? "Up" : "Down")
+                         : S.Kind == StepKind.WaitColor ? (S.Button == 0 ? "Becomes it" : "Changes")
+                         : BtnNames[Math.Max(0, Math.Min(2, S.Button))];
+                DrawPill(g, op, t, zone == 1, false);
             }
-            else if (S.Kind == StepKind.Hold && num != null)
+
+            var sp = SpotPill;
+            if (!sp.IsEmpty)
+            {
+                bool set = S.At;
+                var tr = sp;
+                if (S.Kind == StepKind.WaitColor && set)
+                {
+                    using (var path = Theme.Round(sp, Theme.SF(8)))
+                    using (var b = new SolidBrush(zone == 5 && !Locked ? Theme.TrackHover : Theme.Track))
+                        g.FillPath(b, path);
+                    float d = Theme.SF(14);
+                    var sw = new RectangleF(sp.X + Theme.SF(9), sp.Y + (sp.Height - d) / 2f, d, d);
+                    using (var b = new SolidBrush(Color.FromArgb(255, Color.FromArgb(S.Color)))) g.FillEllipse(b, sw);
+                    using (var pen = new Pen(Theme.CardBorder, 1f)) g.DrawEllipse(pen, sw);
+                    Theme.DrawText(g, SpotText(), Theme.F(11.5f, true), Theme.Fade(Theme.Text, Alpha),
+                        new RectangleF(sw.Right + Theme.SF(4), sp.Y, sp.Right - sw.Right - Theme.SF(6), sp.Height));
+                }
+                else
+                {
+                    if (S.Kind == StepKind.Click && set) tr = new RectangleF(sp.X, sp.Y, sp.Width - Theme.SF(20), sp.Height);
+                    using (var path = Theme.Round(sp, Theme.SF(8)))
+                    using (var b = new SolidBrush(zone == 5 && !Locked ? Theme.TrackHover : Theme.Track))
+                        g.FillPath(b, path);
+                    if (!set && S.Kind != StepKind.Click)
+                        using (var path = Theme.Round(sp, Theme.SF(8)))
+                        using (var pen = new Pen(Theme.Fade(Theme.Accent2, 0.6f), 1f))
+                            g.DrawPath(pen, path);
+                    Theme.DrawText(g, SpotText(), Theme.F(S.Kind == StepKind.Drag && set ? 10.5f : 11.5f, set),
+                        Theme.Fade(set ? Theme.Text : (S.Kind == StepKind.Click ? Theme.Muted : Theme.Accent2), Alpha), tr);
+                    var cs = ClearSpot;
+                    if (!cs.IsEmpty)
+                        Glyphs.Draw(g, "x", cs.X + cs.Width / 2f - Theme.SF(3), cs.Y + cs.Height / 2f, Theme.SF(10),
+                            zone == 6 && !Locked ? Theme.Danger1 : Theme.Faint);
+                }
+            }
+
+            if (S.Kind == StepKind.Hold && num != null)
                 Theme.DrawText(g, "s", Theme.F(11f), Theme.Faint, new RectangleF(num.Right + Theme.SF(3), 0, Theme.SF(12), Height), StringAlignment.Near);
             else if (S.Kind == StepKind.Wait && num != null)
                 Theme.DrawText(g, "ms", Theme.F(11f), Theme.Faint, new RectangleF(num.Right + Theme.SF(4), 0, Theme.SF(24), Height), StringAlignment.Near);
+            else if (S.Kind == StepKind.Scroll && num != null)
+                Theme.DrawText(g, "clicks", Theme.F(11f), Theme.Faint, new RectangleF(num.Right + Theme.SF(4), 0, Theme.SF(44), Height), StringAlignment.Near);
+            else if (S.Kind == StepKind.Repeat)
+            {
+                if (Index == 0)
+                    Theme.DrawText(g, "Needs steps above it", Theme.F(11.5f), Theme.Faint, new RectangleF(Theme.SF(116), 0, DetailsEnd - Theme.SF(116), Height), StringAlignment.Near);
+                else
+                {
+                    Theme.DrawText(g, "from", Theme.F(11.5f), Theme.Muted, new RectangleF(Theme.SF(116), 0, Theme.SF(36), Height), StringAlignment.Near);
+                    Theme.DrawText(g, "×", Theme.F(13f, true), Theme.Muted, new RectangleF(Theme.SF(234), 0, Theme.SF(16), Height));
+                }
+            }
 
             for (int k = 0; k < 3; k++)
             {

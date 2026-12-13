@@ -16,7 +16,7 @@ namespace AC
         public ClickPoint Clone() { return new ClickPoint { X = X, Y = Y, Button = Button, ExtraMs = ExtraMs }; }
     }
 
-    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6 }
+    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11 }
 
     /// <summary>One step of a keyboard macro.</summary>
     class MacroStep
@@ -24,11 +24,23 @@ namespace AC
         public StepKind Kind;
         public int Vk;          // key (Press / Hold / Down / Up)
         public int Mods;        // 1 Ctrl, 2 Shift, 4 Alt, 8 Win
-        public int Ms;          // Hold length / Wait length
-        public int Button;      // Click: 0 left, 1 right, 2 middle
+        public int Ms;          // Hold / Wait length, Click hold (0 = normal), Drag length, Wait-for-color time limit (0 = no limit)
+        public int Button;      // Click / Drag: 0 left, 1 right, 2 middle.  Scroll: 0 down, 1 up.  Wait for color: 0 becomes, 1 changes from
         public string Text = "";
+        public bool At;         // Click: at a spot (X, Y) instead of the mouse.  Move / Drag / Wait for color: spot is set
+        public int X, Y, X2, Y2;  // spot (Drag: from X,Y to X2,Y2)
+        public int Count;       // Scroll: ticks.  Repeat: times in total
+        public int Target;      // Repeat: go back to this step number (1 = first)
+        public int Color;       // Wait for color: RGB
 
-        public MacroStep Clone() { return new MacroStep { Kind = Kind, Vk = Vk, Mods = Mods, Ms = Ms, Button = Button, Text = Text }; }
+        public MacroStep Clone()
+        {
+            return new MacroStep { Kind = Kind, Vk = Vk, Mods = Mods, Ms = Ms, Button = Button, Text = Text, At = At,
+                X = X, Y = Y, X2 = X2, Y2 = Y2, Count = Count, Target = Target, Color = Color };
+        }
+
+        public bool NeedsKey { get { return Kind == StepKind.Press || Kind == StepKind.Hold || Kind == StepKind.Down || Kind == StepKind.Up; } }
+        public bool NeedsSpot { get { return Kind == StepKind.Move || Kind == StepKind.Drag || Kind == StepKind.WaitColor; } }
 
         public static string ModsText(int mods)
         {
@@ -91,7 +103,10 @@ namespace AC
         public double MacroGapMs = 0;
 
         // ---- app preferences ----
-        public int HkStart = 0x75, HkFixed = 0x76, HkAdd = 0x77;   // F6, F7, F8
+        public int HkStart = 0x75, HkFixed = 0x76, HkAdd = 0x77, HkPause = 0x78;   // F6, F7, F8, F9
+        public bool RecordMouse = true;
+        public bool Mini;
+        public int MiniX = int.MinValue, MiniY = int.MinValue;
         public bool SoundFound = true, SoundDone = true;
         public bool AutoLoad = true;
         public bool AutoUpdate = true;
@@ -178,6 +193,11 @@ namespace AC
                     case "hkStart": if (isInt) HkStart = n; break;
                     case "hkFixed": if (isInt) HkFixed = n; break;
                     case "hkAdd": if (isInt) HkAdd = n; break;
+                    case "hkPause": if (isInt) HkPause = n; break;
+                    case "recordMouse": RecordMouse = v == "1"; break;
+                    case "mini": Mini = v == "1"; break;
+                    case "miniX": if (isInt) MiniX = n; break;
+                    case "miniY": if (isInt) MiniY = n; break;
                     case "soundFound": SoundFound = v == "1"; break;
                     case "soundDone": SoundDone = v == "1"; break;
                     case "autoLoad": AutoLoad = v == "1"; break;
@@ -222,14 +242,19 @@ namespace AC
                 var f = part.Split(',');
                 if (f.Length < 6) continue;
                 int k, vk, mods, ms, btn;
-                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 6) continue;
+                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 11) continue;
                 int.TryParse(f[1], NumberStyles.Integer, Inv, out vk);
                 int.TryParse(f[2], NumberStyles.Integer, Inv, out mods);
                 int.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
                 int.TryParse(f[4], NumberStyles.Integer, Inv, out btn);
                 string text = "";
                 try { text = Encoding.UTF8.GetString(Convert.FromBase64String(f[5])); } catch { }
-                list.Add(new MacroStep { Kind = (StepKind)k, Vk = vk, Mods = mods & 15, Ms = Math.Max(0, ms), Button = Math.Max(0, Math.Min(2, btn)), Text = text });
+                var st = new MacroStep { Kind = (StepKind)k, Vk = vk, Mods = mods & 15, Ms = Math.Max(0, ms), Button = Math.Max(0, Math.Min(2, btn)), Text = text };
+                // newer fields (v1.6): at,x,y,x2,y2,count,target,color
+                Func<int, int> F = i => { int r; return f.Length > i && int.TryParse(f[i], NumberStyles.Integer, Inv, out r) ? r : 0; };
+                st.At = F(6) != 0; st.X = F(7); st.Y = F(8); st.X2 = F(9); st.Y2 = F(10);
+                st.Count = Math.Max(0, F(11)); st.Target = Math.Max(0, F(12)); st.Color = F(13) & 0xFFFFFF;
+                list.Add(st);
             }
             return list;
         }
@@ -237,7 +262,8 @@ namespace AC
         static string StepsText(List<MacroStep> steps)
         {
             return string.Join(";", steps.Select(st => (int)st.Kind + "," + st.Vk + "," + st.Mods + "," + st.Ms + "," + st.Button + ","
-                + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Text ?? ""))));
+                + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Text ?? "")) + ","
+                + (st.At ? 1 : 0) + "," + st.X + "," + st.Y + "," + st.X2 + "," + st.Y2 + "," + st.Count + "," + st.Target + "," + st.Color));
         }
 
         List<string> SessionLines()
@@ -273,7 +299,8 @@ namespace AC
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0),
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
-                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd,
+                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause,
+                    "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (AutoUpdate ? 1 : 0), "skipVersion=" + SkipVersion,
                     "statClicks=" + StatClicks, "statMs=" + StatMs, "statFinds=" + StatFinds, "statRuns=" + StatRuns,
                     "statSince=" + StatSince
