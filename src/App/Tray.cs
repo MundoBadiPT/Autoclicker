@@ -111,13 +111,8 @@ namespace AC
 
         class DarkColors : ProfessionalColorTable
         {
-            static readonly Color Hi = Color.FromArgb(44, 47, 62);
-            public override Color MenuItemSelected { get { return Hi; } }
-            public override Color MenuItemBorder { get { return Hi; } }
-            public override Color MenuItemSelectedGradientBegin { get { return Hi; } }
-            public override Color MenuItemSelectedGradientEnd { get { return Hi; } }
-            public override Color MenuItemPressedGradientBegin { get { return Hi; } }
-            public override Color MenuItemPressedGradientEnd { get { return Hi; } }
+            public override Color MenuItemSelected { get { return Color.Transparent; } }
+            public override Color MenuItemBorder { get { return Color.Transparent; } }
             public override Color MenuBorder { get { return Theme.CardBorder; } }
             public override Color ToolStripDropDownBackground { get { return Theme.Card; } }
             public override Color ImageMarginGradientBegin { get { return Theme.Card; } }
@@ -127,13 +122,70 @@ namespace AC
             public override Color SeparatorLight { get { return Theme.Card; } }
         }
 
+        /// <summary>Themed menus: rounded window, accent-tinted highlight with a glowing side bar.</summary>
         public class DarkRenderer : ToolStripProfessionalRenderer
         {
             public DarkRenderer() : base(new DarkColors()) { RoundedEdges = false; }
 
+            protected override void Initialize(ToolStrip ts)
+            {
+                base.Initialize(ts);
+                ts.BackColor = Theme.Card;
+                ts.ForeColor = Theme.Text;
+                var dd = ts as ToolStripDropDown;
+                if (dd != null)
+                {
+                    dd.Padding = new Padding(Theme.S(4), Theme.S(6), Theme.S(4), Theme.S(6));
+                    dd.Opened += (s, e) => { try { Native.RoundCorners(dd.Handle); } catch { } };
+                }
+            }
+
+            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+            {
+                using (var b = new SolidBrush(Theme.Card)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+            }
+
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+            {
+                var r = new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+                using (var lg = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(0, 0, Math.Max(2, r.Width), Math.Max(2, r.Height)),
+                    Theme.Mix(Theme.CardBorder, Theme.Accent1, 0.5f), Theme.CardBorder, 70f))
+                using (var pen = new Pen(lg, 1f))
+                    e.Graphics.DrawRectangle(pen, r);
+            }
+
+            protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+            {
+                if (!e.Item.Selected || !e.Item.Enabled) return;
+                var g = e.Graphics;
+                Theme.Hi(g);
+                var r = new RectangleF(Theme.SF(2), Theme.SF(1), e.Item.Width - Theme.SF(4), e.Item.Height - Theme.SF(2));
+                using (var p = Theme.Round(r, Theme.SF(7)))
+                {
+                    using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(r, Theme.Fade(Theme.Accent1, 0.30f), Theme.Fade(Theme.Accent2, 0.14f), 0f))
+                        g.FillPath(b, p);
+                }
+                var bar = new RectangleF(r.X + Theme.SF(4), r.Y + r.Height * 0.25f, Theme.SF(3), r.Height * 0.5f);
+                using (var p = Theme.Round(bar, Theme.SF(1.5f)))
+                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(bar.X, bar.Y - 1, bar.Width, bar.Height + 2), Theme.Accent1, Theme.Accent2, 90f))
+                    g.FillPath(b, p);
+            }
+
+            protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+            {
+                int y = e.Item.Height / 2;
+                using (var pen = new Pen(Theme.CardBorder, 1f))
+                    e.Graphics.DrawLine(pen, Theme.S(10), y, e.Item.Width - Theme.S(10), y);
+            }
+
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
             {
-                e.TextColor = e.Item.Enabled ? Theme.Text : Theme.Faint;
+                e.TextColor = !e.Item.Enabled ? Theme.Faint : e.Item.Selected ? Theme.Text : Theme.Mix(Theme.Text, Theme.Muted, 0.15f);
+                var r = e.TextRectangle;
+                r.X += Theme.S(6);
+                e.TextRectangle = r;
                 base.OnRenderItemText(e);
             }
 

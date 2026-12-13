@@ -36,7 +36,7 @@ namespace AC
 
                 using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = Math.Max(1f, g.DpiX / 96f);
                 Log.Startup("Autoclicker started:");
-                try { Theme.UseAccent(Settings.Load().Accent); } catch { }
+                try { var st = Settings.Load(); Theme.UseTheme(st.ThemeIdx); Theme.UseAccent(st.Accent); } catch { }
                 Application.AddMessageFilter(new WheelRedirect());
 
                 using (var showEvt = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName))

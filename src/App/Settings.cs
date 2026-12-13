@@ -108,7 +108,8 @@ namespace AC
         public double MacroSpeed = 1;
         public bool PauseAway = true, Overlay = true;
         public int OverlayPos = 1;          // 0 top left, 1 top middle, 2 top right
-        public int Accent;                  // color theme
+        public int Accent;                  // accent colors
+        public int ThemeIdx;                // whole-app theme
         public string LastVersion = "";
         public bool Loaded;                 // the settings file existed
 
@@ -172,6 +173,7 @@ namespace AC
                     case "overlay": Overlay = v == "1"; break;
                     case "overlayPos": if (isInt) OverlayPos = Math.Max(0, Math.Min(2, n)); break;
                     case "accent": if (isInt) Accent = Math.Max(0, Math.Min(Theme.Accents.Length - 1, n)); break;
+                    case "theme": if (isInt) ThemeIdx = Math.Max(0, Math.Min(Theme.Themes.Length - 1, n)); break;
                     case "lastVersion": LastVersion = v; break;
                     case "imgLevel": if (isInt) ImgLevel = Math.Max(0, Math.Min(2, n)); break;
                     case "imgOnce": ImgOnce = v == "1"; break;
@@ -369,7 +371,7 @@ namespace AC
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause,
-                    "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "lastVersion=" + LastVersion,
+                    "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + ThemeIdx, "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (AutoUpdate ? 1 : 0), "skipVersion=" + SkipVersion,
                     "statClicks=" + StatClicks, "statMs=" + StatMs, "statFinds=" + StatFinds, "statRuns=" + StatRuns,

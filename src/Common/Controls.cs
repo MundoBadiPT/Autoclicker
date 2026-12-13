@@ -104,14 +104,26 @@ namespace AC
             Theme.Hi(g);
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
             using (var p = Theme.Round(r, Theme.SF(14)))
-            using (var b = new SolidBrush(Theme.Card))
-            using (var pen = new Pen(Theme.CardBorder, 1f))
             {
-                g.FillPath(b, p);
-                g.DrawPath(pen, p);
+                using (var b = new SolidBrush(Theme.Card)) g.FillPath(b, p);
+                // border: lit by the accent at the top-left, fading to the normal border
+                using (var lg = new System.Drawing.Drawing2D.LinearGradientBrush(r,
+                    Theme.Mix(Theme.CardBorder, Theme.Accent1, Theme.Light ? 0.35f : 0.45f), Theme.CardBorder, 60f))
+                using (var pen = new Pen(lg, 1f))
+                    g.DrawPath(pen, p);
             }
-            Theme.DrawText(g, Title, Theme.F(11f, true), Theme.Muted,
-                new RectangleF(Theme.SF(16), Theme.SF(9), Width - Theme.SF(32), Theme.SF(22)), StringAlignment.Near);
+            if (!string.IsNullOrEmpty(Title))
+            {
+                // small glowing accent bar before the title
+                var bar = new RectangleF(Theme.SF(16), Theme.SF(14), Theme.SF(3), Theme.SF(12));
+                using (var glow = Theme.Round(new RectangleF(bar.X - Theme.SF(2), bar.Y - Theme.SF(2), bar.Width + Theme.SF(4), bar.Height + Theme.SF(4)), Theme.SF(3)))
+                using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.25f))) g.FillPath(b, glow);
+                using (var bp = Theme.Round(bar, Theme.SF(1.5f)))
+                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(bar.X, bar.Y - 1, bar.Width, bar.Height + 2), Theme.Accent1, Theme.Accent2, 90f))
+                    g.FillPath(b, bp);
+                Theme.DrawText(g, Title, Theme.F(11f, true), Theme.Mix(Theme.Muted, Theme.Text, 0.25f),
+                    new RectangleF(Theme.SF(25), Theme.SF(9), Width - Theme.SF(41), Theme.SF(22)), StringAlignment.Near);
+            }
         }
     }
 
@@ -125,6 +137,7 @@ namespace AC
         public StringAlignment VAlign = StringAlignment.Center;
         public bool Wrap;
         public bool IsLink;
+        public bool Gradient;   // fill the text with the accent gradient
 
         public override bool Clickable { get { return IsLink; } }
 
@@ -132,6 +145,16 @@ namespace AC
 
         protected override void Draw(Graphics g)
         {
+            if (Gradient && !string.IsNullOrEmpty(Text))
+            {
+                var sz = g.MeasureString(Text, TextFont);
+                float x0 = Align == StringAlignment.Center ? (Width - sz.Width) / 2f : Align == StringAlignment.Far ? Width - sz.Width : 0;
+                var gr = new RectangleF(Math.Max(0, x0), 0, Math.Max(2, Math.Min(Width, sz.Width)), Math.Max(2, Height));
+                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(gr, Theme.Fade(Theme.Accent1, Alpha), Theme.Fade(Theme.Accent2, Alpha), 20f))
+                using (var sf = new StringFormat { Alignment = Align, LineAlignment = VAlign, FormatFlags = StringFormatFlags.NoWrap })
+                    g.DrawString(Text, TextFont, b, new RectangleF(0, 0, Width, Height), sf);
+                return;
+            }
             Color c = (IsLink && hover) ? HoverColor : Color;
             Theme.DrawText(g, Text, TextFont, Theme.Fade(c, Alpha), new RectangleF(0, 0, Width, Height), Align, VAlign, Wrap);
         }
@@ -140,6 +163,15 @@ namespace AC
     /// <summary>Pill-shaped segmented selector with a sliding highlight.</summary>
     public class Segmented : SkControl
     {
+        /// <summary>A soft white shine on the top half of a shape (covers the whole shape, so no seams).</summary>
+        public static System.Drawing.Drawing2D.LinearGradientBrush Gloss(RectangleF r, float alpha)
+        {
+            var area = new RectangleF(r.X, r.Y - 1, Math.Max(2, r.Width), Math.Max(4, r.Height + 2));
+            var b = new System.Drawing.Drawing2D.LinearGradientBrush(area, Color.FromArgb((int)Math.Max(0, Math.Min(255, alpha)), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f);
+            b.Blend = new System.Drawing.Drawing2D.Blend { Factors = new[] { 0f, 0.75f, 1f, 1f }, Positions = new[] { 0f, 0.35f, 0.55f, 1f } };
+            return b;
+        }
+
         readonly string[] items;
         int sel;
         float pos;
@@ -236,8 +268,19 @@ namespace AC
             float px = ed[i0] + (ed[i1] - ed[i0]) * t;
             float pw = (ed[i0 + 1] - ed[i0]) + ((ed[i1 + 1] - ed[i1]) - (ed[i0 + 1] - ed[i0])) * t;
             var pill = new RectangleF(px, pad, pw, Height - 2 * pad);
+            for (int gi = 3; gi >= 1; gi--)
+            {
+                var gl = pill;
+                gl.Inflate(gi * Theme.SF(1f), gi * Theme.SF(1f));
+                using (var path = Theme.Round(gl, Theme.SF(8) + gi))
+                using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.10f * Alpha)))
+                    g.FillPath(b, path);
+            }
             using (var path = Theme.Round(pill, Theme.SF(8)))
             using (var b = Theme.Grad(pill, false, Alpha))
+                g.FillPath(b, path);
+            using (var path = Theme.Round(pill, Theme.SF(8)))
+            using (var b = Gloss(pill, 46 * Alpha))
                 g.FillPath(b, path);
 
             for (int i = 0; i < items.Length; i++)
@@ -312,6 +355,8 @@ namespace AC
             float m = Theme.SF(3);
             float d = r.Height - 2 * m;
             float x = r.X + m + k * (r.Width - 2 * m - d);
+            using (var b = new SolidBrush(Color.FromArgb((int)(50 * Alpha), 0, 0, 0)))
+                g.FillEllipse(b, x, r.Y + m + Theme.SF(1), d, d);
             using (var b = new SolidBrush(Theme.Fade(Color.White, Alpha)))
                 g.FillEllipse(b, x, r.Y + m, d, d);
         }
@@ -496,6 +541,8 @@ namespace AC
                 if (Primary || Danger)
                 {
                     using (var b = Theme.Grad(r, Danger, Alpha)) g.FillPath(b, path);
+                    using (var b = Segmented.Gloss(r, 40 * Alpha))
+                        g.FillPath(b, path);
                     if (hover && !Locked)
                         using (var b = new SolidBrush(Color.FromArgb(pressed ? 10 : 28, 255, 255, 255))) g.FillPath(b, path);
                 }
@@ -656,6 +703,21 @@ namespace AC
                     float rr = R0 + Theme.SF(4) + ph * (gr - R0 - Theme.SF(6));
                     using (var pen = new Pen(Theme.Fade(danger ? Theme.Danger2 : Theme.Accent2, (1 - ph) * 0.7f), Theme.SF(2)))
                         g.DrawEllipse(pen, cx - rr, cy - rr, rr * 2, rr * 2);
+                }
+            }
+
+            // orbit ring: a thin track, and a spinning comet while running
+            {
+                float orr = R0 + Theme.SF(9);
+                var orect = new RectangleF(cx - orr, cy - orr, orr * 2, orr * 2);
+                using (var pen = new Pen(Theme.Fade(Theme.CardBorder, Alpha), Theme.SF(1.5f))) g.DrawEllipse(pen, orect);
+                if (mode == Mode.Running)
+                {
+                    float ang = (Environment.TickCount % 1600) / 1600f * 360f;
+                    Color cc = danger ? Theme.Danger2 : Theme.Accent2;
+                    for (int i = 0; i < 12; i++)
+                        using (var pen = new Pen(Theme.Fade(cc, (1f - i / 12f) * 0.9f), Theme.SF(3f)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
+                            g.DrawArc(pen, orect, ang - i * 6f, 6f);
                 }
             }
 

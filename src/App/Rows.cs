@@ -6,8 +6,8 @@ namespace AC
 {
     static class RowColors
     {
-        public static readonly Color Raised = Color.FromArgb(33, 35, 46);
-        public static readonly Color RaisedHover = Color.FromArgb(39, 42, 55);
+        public static Color Raised { get { return Theme.Raised; } }
+        public static Color RaisedHover { get { return Theme.RaisedHover; } }
     }
 
     /// <summary>One point in the sequence: number, position, button, extra wait, and edit actions.</summary>
@@ -754,7 +754,7 @@ namespace AC
             using (var path = Theme.Round(kp, Theme.SF(8)))
             using (var b = Theme.Grad(kp, false, zone == 0 && !Locked ? 0.55f : 0.3f))
                 g.FillPath(b, path);
-            Theme.DrawText(g, KindNames[(int)S.Kind], Theme.F(11.5f, true), Theme.Fade(Color.White, Alpha), kp);
+            Theme.DrawText(g, KindNames[(int)S.Kind], Theme.F(11.5f, true), Theme.Fade(Theme.OnSoftAccent, Alpha), kp);
 
             var op = OptPill;
             if (!op.IsEmpty)

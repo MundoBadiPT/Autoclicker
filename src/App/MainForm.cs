@@ -161,6 +161,7 @@ namespace AC
         Stepper stepSpeedM;
         ToggleSwitch tglAwayK, tglAway, tglOverlay;
         Segmented segOverlayPos, segAccent;
+        ThemePicker themePick;
         OverlayForm overlay;
         // undo / redo for the macro editor
         readonly List<List<MacroStep>> undoStack = new List<List<MacroStep>>(), redoStack = new List<List<MacroStep>>();
@@ -232,6 +233,7 @@ namespace AC
         {
             startHidden = startInTray;
             cfg = Settings.Load();
+            Theme.UseTheme(cfg.ThemeIdx);
             Theme.UseAccent(cfg.Accent);
             StepRow.ImageThumb = name => { var t = targets.FirstOrDefault(x => x.Name == name); return t != null ? t.Thumb : null; };
             if (!cfg.Loaded) cfg.LastVersion = AppInfo.Version;                       // fresh install: nothing new to show
@@ -344,8 +346,31 @@ namespace AC
             var g = e.Graphics;
             Theme.Hi(g);
             g.DrawImage(titleIcon, Theme.S(16), Theme.S(12));
-            Theme.DrawText(g, "Autoclicker", Theme.F(13.5f, true), Theme.Text,
-                new RectangleF(Theme.SF(44), 0, Theme.SF(200), Theme.SF(44)), StringAlignment.Near);
+            var tf = Theme.F(13.5f, true);
+            float tw = g.MeasureString("Autoclicker", tf).Width;
+            Theme.DrawText(g, "Autoclicker", tf, Theme.Text, new RectangleF(Theme.SF(44), 0, Theme.SF(200), Theme.SF(44)), StringAlignment.Near);
+            // version chip
+            string ver = "v" + AppInfo.Version.Substring(0, AppInfo.Version.LastIndexOf('.'));
+            var vf = Theme.F(10.5f, true);
+            float vw = g.MeasureString(ver, vf).Width + Theme.SF(10);
+            var chip = new RectangleF(Theme.SF(44) + tw + Theme.SF(4), Theme.SF(13), vw, Theme.SF(18));
+            using (var p = Theme.Round(chip, chip.Height / 2f))
+            {
+                using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.18f))) g.FillPath(b, p);
+                using (var pen = new Pen(Theme.Fade(Theme.Accent1, 0.45f), 1f)) g.DrawPath(pen, p);
+            }
+            Theme.DrawText(g, ver, vf, Theme.Light ? Theme.Accent1 : Theme.Mix(Theme.Accent2, Color.White, 0.35f), chip);
+            // glowing hairline under the title bar
+            float ly = Theme.SF(44);
+            var line = new RectangleF(0, ly, Width, Theme.SF(1.2f));
+            using (var lg = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0, ly, Width, 2), Color.Transparent, Color.Transparent, 0f))
+            {
+                var cb = new System.Drawing.Drawing2D.ColorBlend(4);
+                cb.Colors = new[] { Theme.Fade(Theme.Accent1, 0f), Theme.Fade(Theme.Accent1, 0.55f), Theme.Fade(Theme.Accent2, 0.55f), Theme.Fade(Theme.Accent2, 0f) };
+                cb.Positions = new[] { 0f, 0.3f, 0.7f, 1f };
+                lg.InterpolationColors = cb;
+                g.FillRectangle(lg, line);
+            }
             using (var pen = new Pen(Theme.CardBorder, 1f))
                 g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
         }
@@ -435,7 +460,7 @@ namespace AC
             // ----- left column (always visible)
             startBtn = Put(new StartButton(), 44, 62, 184, 184);
             startBtn.Pressed += (s, e) => ToggleFromButton();
-            countLbl = Put(new TextLabel { TextFont = Theme.F(30f, true), Align = StringAlignment.Center, Text = "0" }, 16, 250, 240, 40);
+            countLbl = Put(new TextLabel { TextFont = Theme.F(30f, true), Align = StringAlignment.Center, Text = "0", Gradient = true }, 16, 250, 240, 40);
             countCap = Put(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Center, Text = "clicks" }, 16, 288, 240, 18);
             statusLbl = Put(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted, Align = StringAlignment.Center, Wrap = true }, 16, 314, 240, 42);
             modeLbl = Put(new TextLabel { TextFont = Theme.F(11.5f, true), Color = Theme.Faint, Align = StringAlignment.Center }, 16, 360, 240, 20);
@@ -466,7 +491,7 @@ namespace AC
             BuildKeysPage(pages[TabKeys]);
             BuildSessionsPage(pages[TabSessions]);
             var setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
-            setScroll.ContentHeight = 1134;
+            setScroll.ContentHeight = 1276;
             BuildSettingsPage(setScroll.Content);
             BuildStatsPage(pages[TabStats]);
             UpdateHotkeyLabels();
@@ -842,7 +867,16 @@ namespace AC
 
         void BuildSettingsPage(Control pg)
         {
-            var bg = At(pg, new Card { Title = "BACKGROUND" }, 0, 0, 472, 174, Theme.Bg);
+            var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 172, Theme.Bg);
+            themePick = look.Add(new ThemePicker(), 16, 36, 440, 78);
+            themePick.SelectedIndex = cfg.ThemeIdx;
+            themePick.Changed += (s, e) => ApplyTheme(themePick.SelectedIndex);
+            look.Add(new TextLabel { Text = "Accent" }, 16, 126, 80, 32);
+            segAccent = look.Add(new Segmented(Theme.Accents.Select(a => a.Name).ToArray()) { FontPx = 11.5f }, 96, 126, 360, 32);
+            segAccent.SelectedIndex = Math.Max(0, Math.Min(Theme.Accents.Length - 1, cfg.Accent));
+            segAccent.Changed += (s, e) => ApplyAccent(segAccent.SelectedIndex);
+
+            var bg = At(pg, new Card { Title = "BACKGROUND" }, 0, 184, 472, 174, Theme.Bg);
             bgInfo = bg.Add(new InfoLabel { Title = "Keep running in the tray", Sub = "Closing the window keeps your hotkeys working." }, 16, 34, 380, 40);
             tglBackground = bg.Add(new ToggleSwitch(), 412, 42, 44, 24);
             bg.Add(new InfoLabel { Title = "Hide window while clicking", Sub = "Tucks into the tray when clicking starts." }, 16, 78, 380, 40);
@@ -850,21 +884,17 @@ namespace AC
             bg.Add(new InfoLabel { Title = "Start with Windows", Sub = "Opens quietly in the tray when you sign in." }, 16, 122, 380, 40);
             tglStartup = bg.Add(new ToggleSwitch(), 412, 130, 44, 24);
 
-            var win = At(pg, new Card { Title = "WINDOW" }, 0, 186, 472, 128, Theme.Bg);
+            var win = At(pg, new Card { Title = "WINDOW" }, 0, 370, 472, 86, Theme.Bg);
             win.Add(new InfoLabel { Title = "Always on top", Sub = "Keep this window above other apps." }, 16, 34, 380, 40);
             tglTop = win.Add(new ToggleSwitch(), 412, 42, 44, 24);
-            win.Add(new TextLabel { Text = "Color" }, 16, 84, 80, 30);
-            segAccent = win.Add(new Segmented(Theme.Accents.Select(a => a.Name).ToArray()) { FontPx = 11.5f }, 96, 82, 360, 32);
-            segAccent.SelectedIndex = Math.Max(0, Math.Min(Theme.Accents.Length - 1, cfg.Accent));
-            segAccent.Changed += (s, e) => ApplyAccent(segAccent.SelectedIndex);
 
-            var snd = At(pg, new Card { Title = "SOUNDS" }, 0, 326, 472, 128, Theme.Bg);
+            var snd = At(pg, new Card { Title = "SOUNDS" }, 0, 468, 472, 128, Theme.Bg);
             snd.Add(new InfoLabel { Title = "Image found", Sub = "A soft ping when Find image spots something." }, 16, 34, 380, 40);
             tglSoundFound = snd.Add(new ToggleSwitch(), 412, 42, 44, 24);
             snd.Add(new InfoLabel { Title = "Finished", Sub = "A chime when a limit or timer ends the run." }, 16, 78, 380, 40);
             tglSoundDone = snd.Add(new ToggleSwitch(), 412, 86, 44, 24);
 
-            var hk = At(pg, new Card { Title = "HOTKEYS (WORK EVERYWHERE, EVEN IN GAMES)" }, 0, 466, 472, 216, Theme.Bg);
+            var hk = At(pg, new Card { Title = "HOTKEYS (WORK EVERYWHERE, EVEN IN GAMES)" }, 0, 608, 472, 216, Theme.Bg);
             hk.Add(new TextLabel { Text = "Start / Stop" }, 16, 38, 220, 30);
             kcStart = hk.Add(new KeyCapture(), 316, 38, 140, 30);
             hk.Add(new TextLabel { Text = "Set fixed spot to mouse" }, 16, 74, 220, 30);
@@ -885,7 +915,7 @@ namespace AC
                 };
             }
 
-            var wr = At(pg, new Card { Title = "WHILE RUNNING" }, 0, 694, 472, 170, Theme.Bg);
+            var wr = At(pg, new Card { Title = "WHILE RUNNING" }, 0, 836, 472, 170, Theme.Bg);
             wr.Add(new InfoLabel { Title = "Pause when another app is in front", Sub = "Alt-tab away and it waits. Come back and it continues." }, 16, 34, 380, 40);
             tglAway = wr.Add(new ToggleSwitch(), 412, 42, 44, 24);
             wr.Add(new InfoLabel { Title = "Status badge on top of the game", Sub = "Shows the step, round or count while it runs." }, 16, 78, 380, 40);
@@ -897,11 +927,11 @@ namespace AC
             segOverlayPos.Changed += (s, e) => { cfg.OverlayPos = segOverlayPos.SelectedIndex; cfg.Save(); };
             tips.SetToolTip(tglOverlay, "Works in windowed and borderless games. Exclusive fullscreen hides it.");
 
-            var auto = At(pg, new Card { Title = "SESSIONS" }, 0, 876, 472, 86, Theme.Bg);
+            var auto = At(pg, new Card { Title = "SESSIONS" }, 0, 1018, 472, 86, Theme.Bg);
             auto.Add(new InfoLabel { Title = "Auto-load linked sessions", Sub = "Loads a session when its linked app comes to the front." }, 16, 34, 380, 40);
             tglAutoLoad = auto.Add(new ToggleSwitch(), 412, 42, 44, 24);
 
-            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 974, 472, 160, Theme.Bg);
+            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1116, 472, 160, Theme.Bg);
             btnReport = upd.Add(new PillButton { Text = "Report a bug", Icon = "link" }, 16, 118, 140, 30);
             btnReport.FontPx = 12f;
             upd.Add(new TextLabel { Text = "Opens a GitHub issue with your log. Asks first.", TextFont = Theme.F(11.5f), Color = Theme.Faint }, 166, 118, 290, 30);
@@ -2107,13 +2137,46 @@ namespace AC
 
         void ApplyAccent(int i)
         {
+            var before = new[] { Theme.Accent1, Theme.Accent2 };
             cfg.Accent = i;
             Theme.UseAccent(i);
-            tRunClicks.ValueColor = Theme.Accent2;
-            tAllClicks.ValueColor = Theme.Accent2;
-            Invalidate(true);
-            if (mini != null) mini.Invalidate(true);
+            Recolor(before, new[] { Theme.Accent1, Theme.Accent2 });
             cfg.Save();
+        }
+
+        /// <summary>Switches the whole app to another theme, live.</summary>
+        void ApplyTheme(int i)
+        {
+            var before = Theme.Palette();
+            cfg.ThemeIdx = i;
+            Theme.UseTheme(i);
+            BackColor = Theme.Bg;
+            Recolor(before, Theme.Palette());
+            int acc = Theme.Themes[Theme.ThemeIndex].Accent;
+            if (segAccent.SelectedIndex != acc) segAccent.SelectedIndex = acc;   // each theme comes with its accent (you can change it after)
+            cfg.Save();
+            Log.Info("Theme: " + Theme.Themes[Theme.ThemeIndex].Name);
+        }
+
+        /// <summary>Replaces old theme colors with new ones on every control (back/fore colors and color settings), then repaints.</summary>
+        void Recolor(Color[] from, Color[] to)
+        {
+            var map = new Dictionary<int, Color>();
+            for (int k = 0; k < from.Length && k < to.Length; k++)
+                if (!map.ContainsKey(from[k].ToArgb())) map[from[k].ToArgb()] = to[k];
+            Func<Color, Color> m = c => { Color n; return c.A == 255 && map.TryGetValue(c.ToArgb(), out n) ? n : c; };
+            Action<Control> walk = null;
+            walk = c =>
+            {
+                c.BackColor = m(c.BackColor);
+                c.ForeColor = m(c.ForeColor);
+                foreach (var f in c.GetType().GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                    if (f.FieldType == typeof(Color)) f.SetValue(c, m((Color)f.GetValue(c)));
+                foreach (Control ch in c.Controls) walk(ch);
+            };
+            walk(this);
+            if (mini != null) { walk(mini); mini.Invalidate(true); }
+            Invalidate(true);
         }
 
         void ShowWhatsNew()

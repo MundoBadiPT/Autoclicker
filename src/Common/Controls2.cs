@@ -480,10 +480,121 @@ namespace AC
         {
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
             using (var path = Theme.Round(r, Theme.SF(10)))
-            using (var b = new SolidBrush(Color.FromArgb(33, 35, 46)))
+            using (var b = new SolidBrush(Theme.Raised))
                 g.FillPath(b, path);
             Theme.DrawText(g, Value, Theme.F(Value.Length > 9 ? 15f : 21f, true), ValueColor, new RectangleF(0, Theme.SF(6), Width, Height * 0.58f));
             Theme.DrawText(g, Label, Theme.F(11.5f), Theme.Muted, new RectangleF(0, Height * 0.58f, Width, Height * 0.36f), StringAlignment.Center, StringAlignment.Near);
+        }
+    }
+}
+
+namespace AC
+{
+    /// <summary>Row of theme tiles, each a tiny picture of the app in that theme.</summary>
+    public class ThemePicker : SkControl
+    {
+        int sel, hov = -1;
+        public event EventHandler Changed;
+        public float Gap = 8;
+
+        public int SelectedIndex
+        {
+            get { return sel; }
+            set
+            {
+                value = Math.Max(0, Math.Min(Theme.Themes.Length - 1, value));
+                if (sel == value) return;
+                sel = value;
+                Invalidate();
+                var h = Changed; if (h != null) h(this, EventArgs.Empty);
+            }
+        }
+
+        RectangleF Tile(int i)
+        {
+            int n = Theme.Themes.Length;
+            float gap = Theme.SF(Gap);
+            float w = (Width - gap * (n - 1)) / n;
+            return new RectangleF(i * (w + gap), 0, w, Height);
+        }
+
+        int At(Point p)
+        {
+            for (int i = 0; i < Theme.Themes.Length; i++) if (Tile(i).Contains(p)) return i;
+            return -1;
+        }
+
+        protected override bool Hit(Point p) { return At(p) >= 0; }
+
+        protected override void OnMouseMove(System.Windows.Forms.MouseEventArgs e)
+        {
+            int i = At(e.Location);
+            if (i != hov) { hov = i; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { hov = -1; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPress(Point p) { int i = At(p); if (i >= 0) SelectedIndex = i; }
+
+        protected override void Draw(Graphics g)
+        {
+            for (int i = 0; i < Theme.Themes.Length; i++)
+            {
+                var t = Theme.Themes[i];
+                var a = Theme.Accents[Math.Max(0, Math.Min(Theme.Accents.Length - 1, t.Accent))];
+                var tile = Tile(i);
+                float nameH = Theme.SF(20);
+                var pv = new RectangleF(tile.X + 1, tile.Y + 1, tile.Width - 2, tile.Height - nameH - 2);
+                bool on = i == sel, hot = i == hov && !Locked;
+
+                if (on)
+                {
+                    var glow = pv;
+                    glow.Inflate(Theme.SF(1), Theme.SF(1));
+                    using (var p = Theme.Round(glow, Theme.SF(10)))
+                    using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(glow, Theme.Accent1, Theme.Accent2, 35f))
+                    using (var pen = new Pen(b, Theme.SF(2.5f)))
+                        g.DrawPath(pen, p);
+                }
+                // the mini window
+                using (var p = Theme.Round(pv, Theme.SF(9)))
+                {
+                    using (var b = new SolidBrush(t.Bg)) g.FillPath(b, p);
+                    using (var pen = new Pen(on ? Color.Transparent : hot ? Theme.Muted : t.CardBorder, 1f)) g.DrawPath(pen, p);
+                }
+                float pad = Theme.SF(6);
+                // round start button
+                float d = pv.Height * 0.42f;
+                var btn = new RectangleF(pv.X + pad, pv.Y + (pv.Height - d) / 2f, d, d);
+                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(btn, a.A, a.B, 35f)) g.FillEllipse(b, btn);
+                // a card with a gradient pill and two text lines
+                var card = new RectangleF(btn.Right + pad * 0.8f, pv.Y + pad, pv.Right - btn.Right - pad * 1.8f, pv.Height - pad * 2);
+                using (var p = Theme.Round(card, Theme.SF(4)))
+                {
+                    using (var b = new SolidBrush(t.Card)) g.FillPath(b, p);
+                    using (var pen = new Pen(t.CardBorder, 1f)) g.DrawPath(pen, p);
+                }
+                var pill = new RectangleF(card.X + Theme.SF(3), card.Y + Theme.SF(3), card.Width * 0.55f, Theme.SF(6));
+                using (var p = Theme.Round(pill, Theme.SF(3)))
+                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(pill.X - 1, pill.Y, pill.Width + 2, pill.Height), a.A, a.B, 0f))
+                    g.FillPath(b, p);
+                using (var b = new SolidBrush(t.Muted))
+                {
+                    g.FillRectangle(b, card.X + Theme.SF(3), pill.Bottom + Theme.SF(4), card.Width * 0.7f, Theme.SF(2));
+                    g.FillRectangle(b, card.X + Theme.SF(3), pill.Bottom + Theme.SF(9), card.Width * 0.45f, Theme.SF(2));
+                }
+                if (on)
+                {
+                    float cd = Theme.SF(14);
+                    var chk = new RectangleF(pv.Right - cd - Theme.SF(3), pv.Bottom - cd - Theme.SF(3), cd, cd);
+                    using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(chk, Theme.Accent1, Theme.Accent2, 35f)) g.FillEllipse(b, chk);
+                    using (var pen = new Pen(Color.White, Theme.SF(1.6f)))
+                        g.DrawLines(pen, new[] { new PointF(chk.X + cd * 0.27f, chk.Y + cd * 0.52f), new PointF(chk.X + cd * 0.44f, chk.Y + cd * 0.69f), new PointF(chk.X + cd * 0.74f, chk.Y + cd * 0.33f) });
+                }
+                Theme.DrawText(g, t.Name, Theme.F(11f, on), on ? Theme.Text : hot ? Theme.Text : Theme.Muted,
+                    new RectangleF(tile.X, tile.Bottom - nameH, tile.Width, nameH));
+            }
         }
     }
 }
