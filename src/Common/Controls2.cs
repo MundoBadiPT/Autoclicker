@@ -85,6 +85,32 @@ namespace AC
                         g.DrawBezier(pen, cx - h * 0.95f, cy, cx - h * 0.45f, cy + h * 0.8f, cx + h * 0.45f, cy + h * 0.8f, cx + h * 0.95f, cy);
                         g.FillEllipse(br, cx - h * 0.26f, cy - h * 0.26f, h * 0.52f, h * 0.52f);
                         break;
+                    case "more":
+                    {
+                        float d = Math.Max(2.4f, h * 0.24f);
+                        for (int k = -1; k <= 1; k++) g.FillEllipse(br, cx + k * h * 0.42f - d / 2f, cy - d / 2f, d, d);
+                        break;
+                    }
+                    case "undo":
+                    {
+                        var rr = new RectangleF(cx - h * 0.5f, cy - h * 0.45f, h * 1.0f, h * 0.9f);
+                        g.DrawArc(pen, rr, 200, 250);
+                        float ax = cx - h * 0.47f, ay = cy - h * 0.15f;
+                        g.DrawLine(pen, ax, ay, ax - h * 0.05f, ay - h * 0.42f);
+                        g.DrawLine(pen, ax, ay, ax + h * 0.36f, ay - h * 0.12f);
+                        break;
+                    }
+                    case "share":
+                    {
+                        float r0 = h * 0.17f;
+                        var a1 = new PointF(cx + h * 0.42f, cy - h * 0.45f);
+                        var a2 = new PointF(cx - h * 0.42f, cy);
+                        var a3 = new PointF(cx + h * 0.42f, cy + h * 0.45f);
+                        g.DrawLine(pen, a2, a1);
+                        g.DrawLine(pen, a2, a3);
+                        foreach (var q in new[] { a1, a2, a3 }) g.FillEllipse(br, q.X - r0, q.Y - r0, r0 * 2, r0 * 2);
+                        break;
+                    }
                     case "trash":
                         g.DrawLine(pen, cx - h * 0.78f, cy - h * 0.52f, cx + h * 0.78f, cy - h * 0.52f);
                         g.DrawLine(pen, cx - h * 0.26f, cy - h * 0.82f, cx + h * 0.26f, cy - h * 0.82f);

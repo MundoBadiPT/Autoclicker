@@ -156,8 +156,18 @@ namespace AC
         MiniForm mini;
         MouseHook mhook;
         ToggleSwitch tglRecMouse;
-        PillButton btnLogs;
-        bool wasPaused;
+        PillButton btnLogs, btnReport, btnUndo, btnShare;
+        bool wasPaused, whatsNewPending;
+        Stepper stepSpeedM;
+        ToggleSwitch tglAwayK, tglAway, tglOverlay;
+        Segmented segOverlayPos, segAccent;
+        OverlayForm overlay;
+        // undo / redo for the macro editor
+        readonly List<List<MacroStep>> undoStack = new List<List<MacroStep>>(), redoStack = new List<List<MacroStep>>();
+        List<MacroStep> stepSnap = new List<MacroStep>();
+        int lastEditTick, lastEditRow = -1;
+        int startStepOverride = -1;          // "Play from here"
+        MacroStep testStepOverride;          // "Test this step"
         InfoLabel bgInfo;
 
         // Sessions tab
@@ -222,6 +232,10 @@ namespace AC
         {
             startHidden = startInTray;
             cfg = Settings.Load();
+            Theme.UseAccent(cfg.Accent);
+            StepRow.ImageThumb = name => { var t = targets.FirstOrDefault(x => x.Name == name); return t != null ? t.Thumb : null; };
+            if (!cfg.Loaded) cfg.LastVersion = AppInfo.Version;                       // fresh install: nothing new to show
+            else if (cfg.LastVersion != AppInfo.Version) { whatsNewPending = true; cfg.LastVersion = AppInfo.Version; }
 
             Text = "Autoclicker";
             Icon = Theme.AppIcon();
@@ -381,6 +395,7 @@ namespace AC
             cfg.Save();
             tray.Dispose();
             if (mini != null) mini.Dispose();
+            if (overlay != null) overlay.Dispose();
             if (mhook != null) mhook.Dispose();
             Log.Info("Autoclicker closed");
             base.OnFormClosing(e);
@@ -451,7 +466,7 @@ namespace AC
             BuildKeysPage(pages[TabKeys]);
             BuildSessionsPage(pages[TabSessions]);
             var setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
-            setScroll.ContentHeight = 874;
+            setScroll.ContentHeight = 1134;
             BuildSettingsPage(setScroll.Content);
             BuildStatsPage(pages[TabStats]);
             UpdateHotkeyLabels();
@@ -729,9 +744,9 @@ namespace AC
             }
         }
 
-        void CaptureTarget()
+        string CaptureTarget(bool forStep = false)
         {
-            if (ClickEngine.IsRunning) return;
+            if (ClickEngine.IsRunning) return null;
             Bitmap crop = null;
             Rectangle? r = WithWindowHidden(() =>
             {
@@ -740,7 +755,7 @@ namespace AC
                 crop = c;
                 return rr;
             });
-            if (!r.HasValue || crop == null) return;
+            if (!r.HasValue || crop == null) return null;
             try
             {
                 Directory.CreateDirectory(Template.Folder);
@@ -754,13 +769,14 @@ namespace AC
                     name = "Target " + n;
                 }
                 crop.Save(Path.Combine(Template.Folder, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
-                cfg.ImgDisabled.Remove(name);
-                segMode.SelectedIndex = 3;
+                if (forStep) { if (!cfg.ImgDisabled.Contains(name)) cfg.ImgDisabled.Add(name); }   // only for the macro, not for Find image
+                else { cfg.ImgDisabled.Remove(name); segMode.SelectedIndex = 3; }
                 RefreshTargets();
                 Flash("Saved \"" + name + "\". Rename it in the folder if you like");
                 CollectSettings(); cfg.Save();
+                return name;
             }
-            catch (Exception ex) { Flash("Couldn't save the picture: " + ex.Message); }
+            catch (Exception ex) { Flash("Couldn't save the picture: " + ex.Message); return null; }
             finally { crop.Dispose(); }
         }
 
@@ -834,17 +850,21 @@ namespace AC
             bg.Add(new InfoLabel { Title = "Start with Windows", Sub = "Opens quietly in the tray when you sign in." }, 16, 122, 380, 40);
             tglStartup = bg.Add(new ToggleSwitch(), 412, 130, 44, 24);
 
-            var win = At(pg, new Card { Title = "WINDOW" }, 0, 186, 472, 86, Theme.Bg);
+            var win = At(pg, new Card { Title = "WINDOW" }, 0, 186, 472, 128, Theme.Bg);
             win.Add(new InfoLabel { Title = "Always on top", Sub = "Keep this window above other apps." }, 16, 34, 380, 40);
             tglTop = win.Add(new ToggleSwitch(), 412, 42, 44, 24);
+            win.Add(new TextLabel { Text = "Color" }, 16, 84, 80, 30);
+            segAccent = win.Add(new Segmented(Theme.Accents.Select(a => a.Name).ToArray()) { FontPx = 11.5f }, 96, 82, 360, 32);
+            segAccent.SelectedIndex = Math.Max(0, Math.Min(Theme.Accents.Length - 1, cfg.Accent));
+            segAccent.Changed += (s, e) => ApplyAccent(segAccent.SelectedIndex);
 
-            var snd = At(pg, new Card { Title = "SOUNDS" }, 0, 284, 472, 128, Theme.Bg);
+            var snd = At(pg, new Card { Title = "SOUNDS" }, 0, 326, 472, 128, Theme.Bg);
             snd.Add(new InfoLabel { Title = "Image found", Sub = "A soft ping when Find image spots something." }, 16, 34, 380, 40);
             tglSoundFound = snd.Add(new ToggleSwitch(), 412, 42, 44, 24);
             snd.Add(new InfoLabel { Title = "Finished", Sub = "A chime when a limit or timer ends the run." }, 16, 78, 380, 40);
             tglSoundDone = snd.Add(new ToggleSwitch(), 412, 86, 44, 24);
 
-            var hk = At(pg, new Card { Title = "HOTKEYS (WORK EVERYWHERE, EVEN IN GAMES)" }, 0, 424, 472, 216, Theme.Bg);
+            var hk = At(pg, new Card { Title = "HOTKEYS (WORK EVERYWHERE, EVEN IN GAMES)" }, 0, 466, 472, 216, Theme.Bg);
             hk.Add(new TextLabel { Text = "Start / Stop" }, 16, 38, 220, 30);
             kcStart = hk.Add(new KeyCapture(), 316, 38, 140, 30);
             hk.Add(new TextLabel { Text = "Set fixed spot to mouse" }, 16, 74, 220, 30);
@@ -865,11 +885,27 @@ namespace AC
                 };
             }
 
-            var auto = At(pg, new Card { Title = "SESSIONS" }, 0, 652, 472, 86, Theme.Bg);
+            var wr = At(pg, new Card { Title = "WHILE RUNNING" }, 0, 694, 472, 170, Theme.Bg);
+            wr.Add(new InfoLabel { Title = "Pause when another app is in front", Sub = "Alt-tab away and it waits. Come back and it continues." }, 16, 34, 380, 40);
+            tglAway = wr.Add(new ToggleSwitch(), 412, 42, 44, 24);
+            wr.Add(new InfoLabel { Title = "Status badge on top of the game", Sub = "Shows the step, round or count while it runs." }, 16, 78, 380, 40);
+            tglOverlay = wr.Add(new ToggleSwitch(), 412, 86, 44, 24);
+            wr.Add(new TextLabel { Text = "Badge position", TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 126, 150, 30);
+            segOverlayPos = wr.Add(new Segmented("Top left", "Top middle", "Top right") { FontPx = 11.5f }, 176, 124, 280, 32);
+            tglAway.Changed += (s, e) => SetPauseAway(tglAway.Checked);
+            tglOverlay.Changed += (s, e) => { cfg.Overlay = tglOverlay.Checked; segOverlayPos.Locked = !cfg.Overlay; cfg.Save(); };
+            segOverlayPos.Changed += (s, e) => { cfg.OverlayPos = segOverlayPos.SelectedIndex; cfg.Save(); };
+            tips.SetToolTip(tglOverlay, "Works in windowed and borderless games. Exclusive fullscreen hides it.");
+
+            var auto = At(pg, new Card { Title = "SESSIONS" }, 0, 876, 472, 86, Theme.Bg);
             auto.Add(new InfoLabel { Title = "Auto-load linked sessions", Sub = "Loads a session when its linked app comes to the front." }, 16, 34, 380, 40);
             tglAutoLoad = auto.Add(new ToggleSwitch(), 412, 42, 44, 24);
 
-            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 750, 472, 124, Theme.Bg);
+            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 974, 472, 160, Theme.Bg);
+            btnReport = upd.Add(new PillButton { Text = "Report a bug", Icon = "link" }, 16, 118, 140, 30);
+            btnReport.FontPx = 12f;
+            upd.Add(new TextLabel { Text = "Opens a GitHub issue with your log. Asks first.", TextFont = Theme.F(11.5f), Color = Theme.Faint }, 166, 118, 290, 30);
+            btnReport.Pressed += (s, e) => ReportBug();
             upd.Add(new InfoLabel { Title = "Check for updates automatically", Sub = "Looks for new versions on GitHub. Always asks first." }, 16, 34, 380, 40);
             tglAutoUpdate = upd.Add(new ToggleSwitch(), 412, 42, 44, 24);
             lblVersion = upd.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, IsLink = true }, 16, 82, 206, 30);
@@ -1130,6 +1166,11 @@ namespace AC
             tglAutoLoad.Checked = cfg.AutoLoad;
             tglRecMouse.Checked = cfg.RecordMouse;
             tglAutoUpdate.Checked = cfg.AutoUpdate;
+            tglAway.Checked = cfg.PauseAway;
+            tglAwayK.Checked = cfg.PauseAway;
+            tglOverlay.Checked = cfg.Overlay;
+            segOverlayPos.SelectedIndex = cfg.OverlayPos;
+            segOverlayPos.Locked = !cfg.Overlay;
             UpdateVersionLabel();
             if (string.IsNullOrEmpty(cfg.StatSince)) { cfg.StatSince = DateTime.Now.ToString("d MMM yyyy", CultureInfo.CurrentCulture); cfg.Save(); }
             UpdateHotkeyLabels();
@@ -1168,10 +1209,12 @@ namespace AC
             stepHumanPx.Value = cfg.HumanPx;
             tglHuman.Checked = cfg.HumanOn;
             stepGap.Value = cfg.MacroGapMs;
+            stepSpeedM.Value = cfg.MacroSpeed;
             tglUseMacro.Checked = cfg.Mode == 4;
             RefreshTargets();
             RebuildPoints();
             RebuildSteps();
+            ResetUndo();
             UpdatePositionUi();
             UpdateSpeedHint();
             UpdateLimitLabel();
@@ -1206,6 +1249,8 @@ namespace AC
             cfg.HumanPx = stepHumanPx.Value;
             stepGap.Commit();
             cfg.MacroGapMs = stepGap.Value;
+            stepSpeedM.Commit();
+            cfg.MacroSpeed = stepSpeedM.Value;
             cfg.OnTop = TopMost;
             if (Visible && WindowState == FormWindowState.Normal) { cfg.WinX = Left; cfg.WinY = Top; }
         }
@@ -1502,7 +1547,15 @@ namespace AC
         void BuildKeysPage(Page pg)
         {
             var card = At(pg, new Card { Title = "KEYBOARD & MOUSE MACRO" }, 0, 0, 472, 284, Theme.Bg);
-            keysInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 34, 172, 30);
+            keysInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 34, 112, 30);
+            btnUndo = card.Add(new PillButton { Text = "Undo", Icon = "undo" }, 120, 34, 66, 30);
+            btnUndo.FontPx = 11.5f;
+            btnUndo.Pressed += (s, e) => UndoSteps();
+            tips.SetToolTip(btnUndo, "Undo (Ctrl+Z). Redo: Ctrl+Y");
+            btnShare = card.Add(new PillButton { Text = "Share", Icon = "share" }, 376, 6, 80, 24);
+            btnShare.FontPx = 11f;
+            btnShare.Pressed += (s, e) => ShowShareMenu();
+            tips.SetToolTip(btnShare, "Copy this macro as a code, or paste one from a friend");
             btnRecord = card.Add(new PillButton { Text = "Record", Icon = "record" }, 190, 34, 98, 30);
             btnAddStep = card.Add(new PillButton { Text = "Add step", Icon = "plus", Primary = true }, 294, 34, 104, 30);
             btnClearSteps = card.Add(new PillButton { Text = "Clear" }, 404, 34, 52, 30);
@@ -1522,12 +1575,22 @@ namespace AC
             }, 16, 96, 440, 176);
 
             var opt = At(pg, new Card { Title = "MACRO OPTIONS" }, 0, 294, 472, 114, Theme.Bg);
-            opt.Add(new TextLabel { Text = "Pause after every step (ms)" }, 16, 28, 216, 28);
-            stepGap = opt.Add(new Stepper(), 236, 28, 164, 28);
-            opt.Add(new TextLabel { Text = "Record mouse clicks and scrolls too" }, 16, 58, 300, 26);
-            tglRecMouse = opt.Add(new ToggleSwitch(), 412, 59, 44, 24);
-            opt.Add(new TextLabel { Text = "Play the macro when I press Start" }, 16, 84, 300, 26);
-            tglUseMacro = opt.Add(new ToggleSwitch(), 412, 85, 44, 24);
+            opt.Add(new TextLabel { Text = "Step gap (ms)" }, 16, 28, 104, 28);
+            stepGap = opt.Add(new Stepper(), 118, 28, 112, 28);
+            opt.Add(new TextLabel { Text = "Speed (\u00d7)" }, 248, 28, 82, 28);
+            stepSpeedM = opt.Add(new Stepper(), 330, 28, 126, 28);
+            opt.Add(new TextLabel { Text = "Record mouse too" }, 16, 58, 160, 26);
+            tglRecMouse = opt.Add(new ToggleSwitch(), 186, 59, 44, 24);
+            opt.Add(new TextLabel { Text = "Play with Start" }, 248, 58, 150, 26);
+            tglUseMacro = opt.Add(new ToggleSwitch(), 412, 59, 44, 24);
+            opt.Add(new TextLabel { Text = "Pause when another app is in front" }, 16, 84, 330, 26);
+            tglAwayK = opt.Add(new ToggleSwitch(), 412, 85, 44, 24);
+            stepSpeedM.Decimals = 2;
+            stepSpeedM.SetRange(0.25, 4);
+            stepSpeedM.StepFn = v => 0.25;
+            tips.SetToolTip(stepSpeedM, "2 = twice as fast, 0.5 = half speed. Changes every wait and hold; key taps stay the same.");
+            tips.SetToolTip(tglAwayK, "If you switch to another app, the run waits until your game is in front again. Works in every mode.");
+            tglAwayK.Changed += (s, e) => SetPauseAway(tglAwayK.Checked);
             tglRecMouse.Changed += (s, e) => { cfg.RecordMouse = tglRecMouse.Checked; cfg.Save(); };
             tips.SetToolTip(tglRecMouse, "Off: Record only records keys");
             stepGap.Decimals = 0;
@@ -1553,14 +1616,15 @@ namespace AC
             var rows = new List<Control>();
             for (int i = 0; i < n; i++)
             {
-                var row = new StepRow(i, cfg.Steps[i], i == n - 1);
+                var row = new StepRow(i, cfg.Steps[i], n);
                 row.Act += OnStepAction;
                 row.Locked = ClickEngine.IsRunning || recording;
                 rows.Add(row);
             }
             stepList.SetRows(rows);
             lastActiveStep = -1;
-            keysInfo.Text = n == 0 ? "No steps yet" : n + (n == 1 ? " step" : " steps") + ", played in order";
+            keysInfo.Text = n == 0 ? "No steps yet" : n + (n == 1 ? " step" : " steps");
+            UpdateUndoButton();
             UpdatePositionUi();
             UpdateLocks();
         }
@@ -1583,9 +1647,16 @@ namespace AC
                     return;
                 case "changed":
                     cfg.Save();
+                    StepsCommitted(true, i);
                     return;
                 case "spot":
                     PickStepSpot(i);
+                    return;
+                case "image":
+                    ShowImageMenu(row);
+                    return;
+                case "menu":
+                    ShowStepMenu(row);
                     return;
                 case "kind":
                     ShowKindMenu(row);
@@ -1606,6 +1677,7 @@ namespace AC
             RebuildSteps();
             CollectSettings();
             cfg.Save();
+            StepsCommitted();
         }
 
         static readonly string[] KindMenuText =
@@ -1621,13 +1693,15 @@ namespace AC
             "Scroll:  turn the mouse wheel",
             "Drag:  hold a button and drag from one spot to another",
             "Repeat:  go back and repeat earlier steps",
-            "Wait for color:  wait until a pixel becomes or stops being a color"
+            "Wait for color:  wait until a pixel becomes or stops being a color",
+            "Wait for image:  wait until a picture appears (and click it) or disappears",
+            "If:  check a picture or a pixel, and jump to another step if it's true"
         };
 
         void ShowKindMenu(StepRow row)
         {
             var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
-            int[][] groups = { new[] { 0, 1, 2, 3, 4 }, new[] { 6, 7, 8, 9 }, new[] { 5, 11, 10 } };
+            int[][] groups = { new[] { 0, 1, 2, 3, 4 }, new[] { 6, 7, 8, 9 }, new[] { 5, 11, 12 }, new[] { 13, 10 } };
             foreach (var grp in groups)
             {
                 if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
@@ -1657,11 +1731,17 @@ namespace AC
             if (k == StepKind.Scroll) { s.Count = Math.Max(1, s.Count == 0 ? 3 : s.Count); s.Button = 0; }
             if (k == StepKind.WaitColor) s.Button = 0;
             if (k == StepKind.Repeat) { s.Target = Math.Max(1, Math.Min(i, s.Target == 0 ? 1 : s.Target)); s.Count = Math.Max(2, s.Count); }
+            if (k == StepKind.Wait) s.Ms2 = Math.Max(s.Ms, s.Ms2);
+            if (k == StepKind.WaitImage) { s.Button = 0; s.Count = 0; s.Ms = 0; }
+            if (k == StepKind.If) { s.Button = 0; s.Target = Math.Max(1, Math.Min(cfg.Steps.Count, s.Target == 0 ? 1 : s.Target)); }
             RebuildSteps();
             cfg.Save();
+            StepsCommitted();
             if (IsKeyStep(k) && s.Vk <= 0) BeginStepCapture(i);
             else if (k == StepKind.Type) Flash("Type the text in step " + (i + 1));
             else if (s.NeedsSpot && !s.At) BeginInvoke(new Action(() => PickStepSpot(i)));
+            else if (s.NeedsImage && string.IsNullOrEmpty(s.Text)) BeginInvoke(new Action(() => { if (i < stepList.Rows.Count) ShowImageMenu((StepRow)stepList.Rows[i]); }));
+            else if (k == StepKind.If) Flash("Step " + (i + 1) + ": if it's true, go to step " + s.Target + ". If not, carry on.");
             else if (k == StepKind.Repeat) Flash(i == 0 ? "Repeat goes back to earlier steps. Move it down first." : "Step " + (i + 1) + " repeats from step " + s.Target + ", " + s.Count + " times in total");
         }
 
@@ -1710,6 +1790,7 @@ namespace AC
             row.Kc.Key = vk;
             cfg.Save();
             Flash("Step " + (row.Index + 1) + ": " + MacroStep.KeyText(vk, mods));
+            StepsCommitted();
         }
 
         void AddStep()
@@ -1719,6 +1800,7 @@ namespace AC
             cfg.Steps.Add(new MacroStep { Kind = StepKind.Press });
             RebuildSteps();
             cfg.Save();
+            StepsCommitted();
             BeginStepCapture(cfg.Steps.Count - 1);
             Flash("Press the key for step " + cfg.Steps.Count + ". Click Press to change the action.");
         }
@@ -1737,7 +1819,8 @@ namespace AC
             DisarmClearSteps();
             cfg.Steps.Clear();
             RebuildSteps();
-            Flash("Macro cleared");
+            Flash("Macro cleared. Undo brings it back.");
+            StepsCommitted();
             cfg.Save();
         }
 
@@ -1748,6 +1831,340 @@ namespace AC
             btnClearSteps.Text = "Clear";
             btnClearSteps.Danger = false;
             btnClearSteps.Invalidate();
+        }
+
+        // ----- undo / redo
+
+        static List<MacroStep> CloneSteps(List<MacroStep> l) { return l.Select(x => x.Clone()).ToList(); }
+
+        void ResetUndo()
+        {
+            undoStack.Clear();
+            redoStack.Clear();
+            stepSnap = CloneSteps(cfg.Steps);
+            lastEditRow = -1;
+            UpdateUndoButton();
+        }
+
+        /// <summary>Call after every change to the steps. Quick edits to the same row's numbers count as one undo.</summary>
+        void StepsCommitted(bool typing = false, int row = -1)
+        {
+            bool merge = typing && row == lastEditRow && Environment.TickCount - lastEditTick < 1500 && undoStack.Count > 0;
+            if (!merge)
+            {
+                undoStack.Add(stepSnap);
+                if (undoStack.Count > 60) undoStack.RemoveAt(0);
+            }
+            redoStack.Clear();
+            stepSnap = CloneSteps(cfg.Steps);
+            lastEditTick = Environment.TickCount;
+            lastEditRow = typing ? row : -1;
+            UpdateUndoButton();
+        }
+
+        void UpdateUndoButton()
+        {
+            if (btnUndo == null) return;
+            btnUndo.Locked = undoStack.Count == 0 || ClickEngine.IsRunning || recording;
+        }
+
+        void UndoSteps() { MoveHistory(undoStack, redoStack, "Undone"); }
+        void RedoSteps() { MoveHistory(redoStack, undoStack, "Redone"); }
+
+        void MoveHistory(List<List<MacroStep>> from, List<List<MacroStep>> to, string msg)
+        {
+            if (from.Count == 0 || ClickEngine.IsRunning || recording) return;
+            to.Add(CloneSteps(cfg.Steps));
+            var prev = from[from.Count - 1];
+            from.RemoveAt(from.Count - 1);
+            cfg.Steps = CloneSteps(prev);
+            stepSnap = CloneSteps(prev);
+            lastEditRow = -1;
+            RebuildSteps();
+            cfg.Save();
+            Flash(msg + (from.Count > 0 ? "" : ". Nothing more to " + (msg == "Undone" ? "undo" : "redo")));
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (pages[TabKeys].Visible && !TypingInTextBox() && !ClickEngine.IsRunning && !recording)
+            {
+                if (keyData == (Keys.Control | Keys.Z)) { UndoSteps(); return true; }
+                if (keyData == (Keys.Control | Keys.Y) || keyData == (Keys.Control | Keys.Shift | Keys.Z)) { RedoSteps(); return true; }
+                if (keyData == (Keys.Control | Keys.V)) { PasteSteps(cfg.Steps.Count, false); return true; }
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        bool TypingInTextBox()
+        {
+            Control c = ActiveControl;
+            while (c is ContainerControl && ((ContainerControl)c).ActiveControl != null) c = ((ContainerControl)c).ActiveControl;
+            return c is TextBoxBase;
+        }
+
+        // ----- step menu, pictures, sharing
+
+        void ShowStepMenu(StepRow row)
+        {
+            if (ClickEngine.IsRunning || recording) return;
+            int i = row.Index;
+            var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
+            Action<string, Action, bool> add = (text, act, on) =>
+            {
+                var it = new ToolStripMenuItem(text) { Enabled = on, Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+                it.Click += (s, e) => BeginInvoke(act);
+                m.Items.Add(it);
+            };
+            bool flow = row.S.Kind == StepKind.Repeat || row.S.Kind == StepKind.If;
+            add("Play from here", () => PlayFromStep(i), true);
+            add("Test this step", () => TestStep(i), !flow);
+            m.Items.Add(new ToolStripSeparator());
+            add("Duplicate", () => DuplicateStep(i), cfg.Steps.Count < 500);
+            add("Copy", () => CopySteps(new List<MacroStep> { cfg.Steps[i] }), true);
+            add("Paste below", () => PasteSteps(i + 1, false), HasCodeOnClipboard());
+            m.Items.Add(new ToolStripSeparator());
+            add("Delete", () => OnStepAction(row, "delete"), true);
+            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Show(row, row.PointToClient(Cursor.Position));
+        }
+
+        void PlayFromStep(int i)
+        {
+            if (i < 0 || i >= cfg.Steps.Count) return;
+            if (segMode.SelectedIndex != 4) segMode.SelectedIndex = 4;
+            startStepOverride = i;
+            startedFromButton = true;
+            Flash("Playing from step " + (i + 1));
+            StartClicking(1000);
+        }
+
+        void TestStep(int i)
+        {
+            if (i < 0 || i >= cfg.Steps.Count) return;
+            testStepOverride = cfg.Steps[i].Clone();
+            startedFromButton = true;
+            Flash("Testing step " + (i + 1) + " once");
+            StartClicking(1000);
+        }
+
+        void DuplicateStep(int i)
+        {
+            if (i < 0 || i >= cfg.Steps.Count || cfg.Steps.Count >= 500) return;
+            cfg.Steps.Insert(i + 1, cfg.Steps[i].Clone());
+            RebuildSteps();
+            stepList.ScrollTo(i + 1);
+            cfg.Save();
+            StepsCommitted();
+            Flash("Step " + (i + 1) + " duplicated");
+        }
+
+        static bool HasCodeOnClipboard()
+        {
+            try { return Clipboard.ContainsText() && Clipboard.GetText().Contains("AUTOCLICKER-MACRO-"); } catch { return false; }
+        }
+
+        void CopySteps(List<MacroStep> steps, bool whole = false)
+        {
+            try
+            {
+                Clipboard.SetText(Settings.MacroCode(steps, whole ? cfg.MacroGapMs : 0, whole ? cfg.MacroSpeed : 1));
+                int imgs = steps.Count(st => st.NeedsImage);
+                Flash((whole ? "Macro code copied (" + steps.Count + " steps)" : "Step copied") + (imgs > 0 ? ". Pictures aren't in the code: share those files too." : ". Paste it anywhere."));
+            }
+            catch (Exception ex) { Flash("Couldn't copy: " + ex.Message); }
+        }
+
+        /// <summary>Pastes a macro code: inserts its steps at <paramref name="at"/>, or replaces the whole macro.</summary>
+        void PasteSteps(int at, bool replace)
+        {
+            if (ClickEngine.IsRunning || recording) return;
+            string text = null;
+            try { if (Clipboard.ContainsText()) text = Clipboard.GetText(); } catch { }
+            List<MacroStep> steps; double gap, speed;
+            if (!Settings.TryMacroCode(text, out steps, out gap, out speed))
+            {
+                Flash("No macro code on the clipboard. Copy one first (Share > Copy macro code).");
+                return;
+            }
+            if (replace)
+            {
+                cfg.Steps = steps;
+                cfg.MacroGapMs = gap; cfg.MacroSpeed = speed;
+                stepGap.Value = gap; stepSpeedM.Value = speed;
+            }
+            else
+            {
+                int room = 500 - cfg.Steps.Count;
+                if (room <= 0) { Flash("That's the limit (500 steps)"); return; }
+                if (steps.Count > room) steps = steps.Take(room).ToList();
+                cfg.Steps.InsertRange(Math.Max(0, Math.Min(cfg.Steps.Count, at)), steps);
+            }
+            RebuildSteps();
+            if (!replace) stepList.ScrollTo(Math.Min(cfg.Steps.Count - 1, at));
+            cfg.Save();
+            StepsCommitted();
+            RefreshTargets();
+            int missing = steps.Count(st => st.NeedsImage && !targets.Any(t => t.Name == st.Text));
+            Flash("Pasted " + steps.Count + (steps.Count == 1 ? " step" : " steps") + ". Ctrl+Z undoes it."
+                  + (missing > 0 ? " " + missing + " use pictures you don't have yet." : ""));
+        }
+
+        void ShowShareMenu()
+        {
+            if (ClickEngine.IsRunning || recording) return;
+            var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
+            Action<string, Action, bool> add = (text, act, on) =>
+            {
+                var it = new ToolStripMenuItem(text) { Enabled = on, Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+                it.Click += (s, e) => BeginInvoke(act);
+                m.Items.Add(it);
+            };
+            bool code = HasCodeOnClipboard();
+            add("Copy macro code", () => { CollectSettings(); CopySteps(cfg.Steps, true); }, cfg.Steps.Count > 0);
+            add("Paste code: add to the end", () => PasteSteps(cfg.Steps.Count, false), code);
+            add("Paste code: replace this macro", () => PasteSteps(0, true), code);
+            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Show(btnShare, new Point(0, btnShare.Height));
+        }
+
+        void ShowImageMenu(StepRow row)
+        {
+            if (ClickEngine.IsRunning || recording) return;
+            RefreshTargets();
+            int i = row.Index;
+            var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = true, Font = Theme.F(12.5f) };
+            m.ImageScalingSize = new Size(Theme.S(24), Theme.S(24));
+            foreach (var t in targets.Where(t => !t.IsColor).Take(40))
+            {
+                var tt = t;
+                var it = new ToolStripMenuItem(t.Name, t.Thumb) { Padding = new Padding(Theme.S(2)) };
+                if (row.S.Text == t.Name) it.Font = Theme.F(12.5f, true);
+                it.Click += (s, e) => BeginInvoke(new Action(() => SetStepImage(i, tt.Name)));
+                m.Items.Add(it);
+            }
+            if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
+            var cap = new ToolStripMenuItem("Capture a new picture...");
+            cap.Click += (s, e) => BeginInvoke(new Action(() =>
+            {
+                string name = CaptureTarget(true);
+                if (name != null) SetStepImage(i, name);
+            }));
+            m.Items.Add(cap);
+            var folder = new ToolStripMenuItem("Open the Images folder");
+            folder.Click += (s, e) => { try { Directory.CreateDirectory(Template.Folder); System.Diagnostics.Process.Start("explorer.exe", "\"" + Template.Folder + "\""); } catch { } };
+            m.Items.Add(folder);
+            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Show(row, new Point(Theme.S(116), row.Height - Theme.S(4)));
+        }
+
+        void SetStepImage(int i, string name)
+        {
+            if (i < 0 || i >= cfg.Steps.Count) return;
+            cfg.Steps[i].Text = name;
+            if (i < stepList.Rows.Count) stepList.Rows[i].Invalidate();
+            cfg.Save();
+            StepsCommitted();
+            Flash("Step " + (i + 1) + " uses \"" + name + "\"");
+        }
+
+        // ----- auto-pause, overlay, theme, what's new, bug report
+
+        void SetPauseAway(bool on)
+        {
+            if (cfg.PauseAway == on && tglAway.Checked == on && tglAwayK.Checked == on) return;
+            cfg.PauseAway = on;
+            if (tglAway.Checked != on) tglAway.Checked = on;
+            if (tglAwayK.Checked != on) tglAwayK.Checked = on;
+            cfg.Save();
+        }
+
+        void UpdateOverlay(bool running, int wait, string count, string cap, bool seq)
+        {
+            bool show = running && cfg.Overlay && !(Visible && Form.ActiveForm == this);
+            if (!show) { if (overlay != null) overlay.HideBadge(); return; }
+            if (overlay == null) overlay = new OverlayForm();
+            string text;
+            Color dot = Theme.Good;
+            if (wait > 0) { text = "Starting in " + Dur(wait + 999); dot = Theme.Accent2; }
+            else if (ClickEngine.AwayPaused) { text = "Paused \u00b7 your game isn't in front"; dot = Color.FromArgb(255, 196, 77); }
+            else if (ClickEngine.Paused) { text = "Paused \u00b7 " + Settings.KeyName(cfg.HkPause) + " resumes"; dot = Color.FromArgb(255, 196, 77); }
+            else if (segMode.SelectedIndex == 4) text = "Step " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + cfg.Steps.Count + " \u00b7 round " + (ClickEngine.Rounds + 1);
+            else if (seq) text = "Point " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + cfg.Points.Count + " \u00b7 " + count + " " + cap;
+            else if (segMode.SelectedIndex == 3) text = "Finding images \u00b7 " + ClickEngine.Finds + " found";
+            else text = "Clicking \u00b7 " + count + " " + cap;
+            Rectangle screen;
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                uint pid;
+                GetWindowThreadProcessId(fg, out pid);
+                screen = fg != IntPtr.Zero && pid != ownPid ? Screen.FromHandle(fg).Bounds : Screen.FromPoint(Cursor.Position).Bounds;
+            }
+            catch { screen = Screen.PrimaryScreen.Bounds; }
+            overlay.Set(text, dot, screen, cfg.OverlayPos);
+        }
+
+        void ApplyAccent(int i)
+        {
+            cfg.Accent = i;
+            Theme.UseAccent(i);
+            tRunClicks.ValueColor = Theme.Accent2;
+            tAllClicks.ValueColor = Theme.Accent2;
+            Invalidate(true);
+            if (mini != null) mini.Invalidate(true);
+            cfg.Save();
+        }
+
+        void ShowWhatsNew()
+        {
+            whatsNewPending = false;
+            cfg.Save();
+            string notes = null;
+            try
+            {
+                using (var st = typeof(MainForm).Assembly.GetManifestResourceStream("notes.md"))
+                    if (st != null) using (var sr = new StreamReader(st)) notes = sr.ReadToEnd();
+            }
+            catch { }
+            if (string.IsNullOrWhiteSpace(notes)) return;
+            int cut = notes.IndexOf("### ", StringComparison.Ordinal);   // skip the download line at the top
+            if (cut > 0) notes = notes.Substring(cut);
+            updateOpen = true;
+            try { using (var f = new UpdateForm(AppInfo.Version, notes)) f.ShowDialog(this); }
+            finally { updateOpen = false; }
+        }
+
+        void ReportBug()
+        {
+            var r = MessageBox.Show(this,
+                "This opens a new bug report on GitHub in your browser.\n\n"
+                + "It's filled in with your Autoclicker and Windows version, and the last lines of today's log "
+                + "(errors and what Autoclicker was doing, not what you typed).\n\n"
+                + "You can read and change everything before you post it. You need to be signed in to GitHub.\n\nContinue?",
+                "Report a bug", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (r != DialogResult.Yes) return;
+            string log = "";
+            try
+            {
+                var file = Directory.Exists(Log.Dir) ? new DirectoryInfo(Log.Dir).GetFiles("autoclicker-*.log").OrderByDescending(x => x.Name).FirstOrDefault() : null;
+                if (file != null)
+                    using (var fs = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var sr = new StreamReader(fs)) log = sr.ReadToEnd();
+            }
+            catch { }
+            var lines = log.Replace("\r", "").Split('\n').Where(l => l.Length > 0).ToList();
+            string head = "**What happened?**\n\n\n**What were you doing when it happened?**\n\n\n---\n"
+                + "Autoclicker " + AppInfo.Version + "  \u00b7  " + Environment.OSVersion + "  \u00b7  mode " + cfg.Mode + "\n\n";
+            string url = null;
+            for (int take = Math.Min(60, lines.Count); take >= 0; take -= 5)
+            {
+                string body = head + (take > 0 ? "<details><summary>Log (last " + take + " lines)</summary>\n\n```\n" + string.Join("\n", lines.Skip(lines.Count - take)) + "\n```\n</details>\n" : "");
+                url = AppInfo.RepoUrl + "/issues/new?title=" + Uri.EscapeDataString("Bug: ") + "&body=" + Uri.EscapeDataString(body);
+                if (url.Length < 7000) break;
+            }
+            try { System.Diagnostics.Process.Start(url); Log.Info("Opened a bug report"); }
+            catch (Exception ex) { Flash("Couldn't open the browser: " + ex.Message); }
         }
 
         // ----- picking spots for mouse steps
@@ -1769,7 +2186,7 @@ namespace AC
             }
             else
             {
-                bool color = st.Kind == StepKind.WaitColor;
+                bool color = st.Kind == StepKind.WaitColor || st.Kind == StepKind.If;
                 int col = -1;
                 Point? p = WithWindowHidden(() =>
                 {
@@ -1787,6 +2204,7 @@ namespace AC
             if (i < stepList.Rows.Count) stepList.Rows[i].Invalidate();
             cfg.Save();
             Flash("Step " + n + " updated");
+            StepsCommitted();
         }
 
         static int ScreenColor(Point p)
@@ -1942,6 +2360,7 @@ namespace AC
                     steps.Insert(0, new MacroStep { Kind = StepKind.Wait, Ms = 200 });
             }
             cfg.Steps.AddRange(steps);
+            if (steps.Count > 0) StepsCommitted();
             RebuildSteps();
             if (steps.Count > 0) stepList.ScrollToEnd();
             cfg.Save();
@@ -2238,15 +2657,40 @@ namespace AC
         {
             if (ClickEngine.IsRunning) { ClickEngine.Stop(); return; }
             // a short countdown so the first click doesn't land on this window
+            startedFromButton = true;
             StartClicking(segMode.SelectedIndex == 0 ? 3000 : 1000);
         }
 
+        bool startedFromButton;
+
         void StartClicking(int delayMs)
         {
+            bool fromButton = startedFromButton;
+            startedFromButton = false;
+            int startStep = startStepOverride;
+            var testStep = testStepOverride;
+            startStepOverride = -1;
+            testStepOverride = null;
             if (recording) StopRecording();
             CancelStepCapture();
             CollectSettings();
-            if (cfg.Mode == 4)
+            var macroSteps = testStep != null ? new List<MacroStep> { testStep } : cfg.Steps;
+            if (cfg.Mode == 4 || testStep != null)
+            {
+                RefreshTargets();
+                int noImg = macroSteps.FindIndex(st => st.NeedsImage && string.IsNullOrEmpty(st.Text));
+                int lost = macroSteps.FindIndex(st => st.NeedsImage && !string.IsNullOrEmpty(st.Text) && !targets.Any(t => t.Name == st.Text));
+                string imgProblem = noImg >= 0 ? "Step " + (noImg + 1) + " needs a picture"
+                                  : lost >= 0 ? "Step " + (lost + 1) + ": the picture \"" + macroSteps[lost].Text + "\" isn't in your Images folder" : null;
+                if (imgProblem != null && testStep == null)
+                {
+                    Flash(imgProblem);
+                    if (Visible) SelectTab(TabKeys);
+                    else TrayNote("The macro isn't ready", imgProblem + ".");
+                    return;
+                }
+            }
+            if (cfg.Mode == 4 && testStep == null)
             {
                 string problem = null;
                 int bad = cfg.Steps.FindIndex(st => (st.Kind == StepKind.Press || st.Kind == StepKind.Hold || st.Kind == StepKind.Down || st.Kind == StepKind.Up) && st.Vk <= 0);
@@ -2300,20 +2744,28 @@ namespace AC
             }
             cfg.Save();
             long limit = cfg.LimitOn ? (long)cfg.Limit : 0;
+            var stepImages = new Dictionary<string, Template>();
+            foreach (var t in targets) if (!stepImages.ContainsKey(t.Name)) stepImages[t.Name] = t;
             var job = new ClickJob
             {
-                Mode = cfg.Mode,
+                Mode = testStep != null ? 4 : cfg.Mode,
                 X = cfg.X,
                 Y = cfg.Y,
                 Button = cfg.Button,
                 Points = cfg.Points.Select(p => new PointData { X = p.X, Y = p.Y, Button = p.Button, ExtraMs = p.ExtraMs }).ToArray(),
                 Double = cfg.Double,
                 IntervalMs = IntervalMs(),
-                MaxClicks = cfg.Mode == 2 || cfg.Mode == 4 ? 0 : limit,
-                MaxRounds = cfg.Mode == 2 || cfg.Mode == 4 ? limit : 0,
-                Steps = cfg.Steps.Select(st => st.Clone()).ToArray(),
+                MaxClicks = cfg.Mode == 2 || cfg.Mode == 4 || testStep != null ? 0 : limit,
+                MaxRounds = testStep != null ? 1 : cfg.Mode == 2 || cfg.Mode == 4 ? limit : 0,
+                Steps = macroSteps.Select(st => st.Clone()).ToArray(),
                 MacroGapMs = (int)cfg.MacroGapMs,
+                MacroSpeed = cfg.MacroSpeed,
+                StartStep = Math.Max(0, startStep),
+                StepImages = stepImages,
+                StepArea = SystemInformation.VirtualScreen,
+                PauseAway = cfg.PauseAway,
                 FocusHwnd = lastOtherFg,
+                FocusAlways = fromButton && Visible,
                 StartDelayMs = Math.Max(cfg.Mode == 3 ? Math.Min(delayMs, 500) : delayMs, (int)(cfg.StartDelaySec * 1000)),
                 Targets = active ?? new List<Template>(),
                 MatchLevel = cfg.ImgLevel,
@@ -2330,7 +2782,7 @@ namespace AC
             lastFinds = 0;
             lastEnd = EndReason.User;
             everRan = true;
-            Log.Info("Run started: mode " + cfg.Mode + (cfg.Mode == 4 ? ", " + cfg.Steps.Count + " steps" : ""));
+            Log.Info("Run started: mode " + job.Mode + (job.Mode == 4 ? ", " + job.Steps.Length + " steps" + (startStep > 0 ? " from step " + (startStep + 1) : "") + (testStep != null ? " (test)" : "") : ""));
             ClickEngine.Start(job);
             if (cfg.HideWhileClicking && Visible) HideToTray();
             Tick();
@@ -2371,7 +2823,10 @@ namespace AC
                 btnClearSteps.Locked = run || recording || sn == 0;
                 foreach (var r in stepList.Rows) ((SkControl)r).Locked = run || recording;
                 stepGap.Locked = run;
+                stepSpeedM.Locked = run;
                 tglUseMacro.Locked = run;
+                btnShare.Locked = run || recording;
+                UpdateUndoButton();
             }
             tglDouble.Locked = run;
             tglLimit.Locked = run;
@@ -2487,6 +2942,8 @@ namespace AC
                         : lastEnd == EndReason.Timer ? "The timer ended the run." : "It reached your limit.");
             }
             CheckAutoLoad(running);
+            if (whatsNewPending && !running && !recording && !updateOpen && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
+                ShowWhatsNew();
             if (updateWaiting && !running && !recording && stepCap == null && capturing == null
                 && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowUpdate();
@@ -2510,6 +2967,11 @@ namespace AC
                 status = "Starting in " + Dur(wait + 999) + "...";
             else if (running && wait > 0)
                 status = segMode.SelectedIndex == 0 ? "Move your mouse to where it should click" : "Starting...";
+            else if (running && ClickEngine.AwayPaused)
+            {
+                status = "Paused: your game isn't in front. Switch back to continue.";
+                sc = Color.FromArgb(255, 196, 77);
+            }
             else if (running && ClickEngine.Paused)
             {
                 status = "Paused. " + Settings.KeyName(cfg.HkPause) + " resumes, " + startKey + " stops.";
@@ -2574,20 +3036,21 @@ namespace AC
                 lastActiveStep = activeStep;
             }
 
+            UpdateOverlay(running, wait, count, cap, seq);
             if (InMini)
             {
-                bool pz = running && ClickEngine.Paused;
+                bool pz = running && (ClickEngine.Paused || ClickEngine.AwayPaused);
                 string mStatus = status;
                 if (running && wait == 0 && !pz)
                     mStatus = segMode.SelectedIndex == 4 ? "Step " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + " of " + cfg.Steps.Count + "  \u00b7  round " + (ClickEngine.Rounds + 1)
                             : seq ? "Point " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + " of " + cfg.Points.Count
                             : "Running";
-                else if (pz) mStatus = "Paused  \u00b7  " + Settings.KeyName(cfg.HkPause) + " resumes";
+                else if (pz) mStatus = ClickEngine.AwayPaused ? "Paused  \u00b7  game not in front" : "Paused  \u00b7  " + Settings.KeyName(cfg.HkPause) + " resumes";
                 else if (running) mStatus = "Starting in " + Dur(wait + 999);
                 else if (!flashing && !recording) mStatus = modeLbl.Text;
-                mini.SetState(!running ? "Start" : pz ? "Resume" : "Stop", running && !pz, count + " " + cap, mStatus, sc);
+                mini.SetState(!running ? "Start" : pz && !ClickEngine.AwayPaused ? "Resume" : "Stop", running && !(pz && !ClickEngine.AwayPaused), count + " " + cap, mStatus, sc);
             }
-            bool pausedNow = running && ClickEngine.Paused;
+            bool pausedNow = running && (ClickEngine.Paused || ClickEngine.AwayPaused);
             if (Environment.TickCount - lastTray > 300 || running != wasRunning || pausedNow != wasPaused)
             {
                 lastTray = Environment.TickCount;

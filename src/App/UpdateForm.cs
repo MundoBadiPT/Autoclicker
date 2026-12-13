@@ -13,6 +13,7 @@ namespace AC
         public Choice Result = Choice.Later;
 
         readonly Updater.Release rel;
+        readonly bool whatsNew;
         readonly Bitmap icon;
         TextLabel title, sub, err, skip, page;
         TextBox notes;
@@ -22,9 +23,18 @@ namespace AC
         volatile bool cancel;
         const int W = 460, H = 404;
 
-        public UpdateForm(Updater.Release r)
+        /// <summary>"What's new" after an update: shows the notes of the version you now have.</summary>
+        public UpdateForm(string version, string notes) : this(new Updater.Release
+        {
+            Ver = Updater.Parse(version), Tag = "v" + version, Notes = notes, Page = AppInfo.RepoUrl + "/releases"
+        }, true) { }
+
+        public UpdateForm(Updater.Release r) : this(r, false) { }
+
+        UpdateForm(Updater.Release r, bool whatsNew)
         {
             rel = r;
+            this.whatsNew = whatsNew;
             Text = "Autoclicker update";
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
@@ -103,6 +113,18 @@ namespace AC
             page = Put(new TextLabel { Text = "See it on GitHub", TextFont = Theme.F(11.5f), Color = Theme.Faint, IsLink = true, Align = StringAlignment.Far }, W - 178, 372, 150, 22);
             skip.Pressed += (s, e) => { Result = Choice.Skip; cancel = true; Close(); };
             page.Pressed += (s, e) => { try { System.Diagnostics.Process.Start(rel.Page); } catch { } };
+            if (whatsNew)
+            {
+                Text = "What's new in Autoclicker";
+                title.Text = "What's new in " + AppInfo.Version;
+                sub.Text = "Autoclicker was updated. Here's what changed.";
+                btnLater.Visible = false;
+                skip.Visible = false;
+                btnUpdate.Text = "Got it";
+                btnUpdate.Bounds = new Rectangle(Theme.S(W / 2 - 90), Theme.S(318), Theme.S(180), Theme.S(44));
+                page.Text = "All versions on GitHub";
+                return;
+            }
             if (string.IsNullOrEmpty(rel.AssetUrl))
             {
                 btnUpdate.Text = "Open GitHub";
@@ -131,6 +153,7 @@ namespace AC
 
         void StartDownload()
         {
+            if (whatsNew) { Close(); return; }
             if (string.IsNullOrEmpty(rel.AssetUrl))
             {
                 try { System.Diagnostics.Process.Start(rel.Page); } catch { }

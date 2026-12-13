@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -36,6 +37,12 @@ namespace AC
         public MacroStep[] Steps = new MacroStep[0];
         public int MacroGapMs;        // pause after every step
         public IntPtr FocusHwnd;      // window to switch back to before playing (if Autoclicker is in front)
+        public bool FocusAlways;      // started from Autoclicker's own button: always switch to FocusHwnd first
+        public int StartStep;         // play the macro from this step (0 = first)
+        public double MacroSpeed = 1; // 2 = twice as fast (waits and holds are halved)
+        public Dictionary<string, Template> StepImages = new Dictionary<string, Template>();   // pictures used by macro steps
+        public Rectangle StepArea;    // where macro steps look for pictures (whole desktop)
+        public bool PauseAway;        // pause while another app is in front
     }
 
     enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3 }
@@ -89,6 +96,11 @@ namespace AC
         [ThreadStatic] static int deadline;
         static volatile int current = -1;
         static volatile bool paused;
+        static volatile bool pauseAway, awayNow;
+        static IntPtr awayTarget;              // the window the run works in (your game)
+        static int awayCheckTick;
+        [ThreadStatic] static ImageFinder stepFinder;
+        [ThreadStatic] static Random wrng;
         [ThreadStatic] static bool runForDeadline;   // the deadline comes from "Run for" (pausing extends it)
         static int startAt;
         static Thread worker;
@@ -111,6 +123,33 @@ namespace AC
             get { return paused && running; }
             set { paused = value && running; }
         }
+
+        /// <summary>Paused on its own because another app is in front of your game.</summary>
+        public static bool AwayPaused { get { return awayNow && running && !paused; } }
+
+        /// <summary>True while another app (not Autoclicker, not the game) is in front. Checked at most every 40 ms.</summary>
+        static bool Away()
+        {
+            if (!pauseAway) return awayNow = false;
+            int now = Environment.TickCount;
+            if (now - awayCheckTick < 40) return awayNow;
+            awayCheckTick = now;
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero) return awayNow;              // Windows is switching windows
+                IntPtr root = GetAncestor(fg, 2);
+                if (root == IntPtr.Zero) root = fg;
+                uint pid;
+                GetWindowThreadProcessId(root, out pid);
+                if (pid == myPid) return awayNow = false;           // Autoclicker itself doesn't count
+                if (awayTarget == IntPtr.Zero) { awayTarget = root; return awayNow = false; }
+                return awayNow = root != awayTarget;
+            }
+            catch { return awayNow = false; }
+        }
+
+        static bool Held() { return paused || Away(); }
 
         // ---- find-image status, read by the UI ----
         static readonly object statLock = new object();
@@ -149,6 +188,10 @@ namespace AC
             runSw.Reset();
             current = -1;
             paused = false;
+            pauseAway = job.PauseAway;
+            awayNow = false;
+            awayTarget = IntPtr.Zero;
+            awayCheckTick = 0;
             startAt = Environment.TickCount + job.StartDelayMs;
             running = true;
             worker = new Thread(delegate () { Loop(job); });
@@ -243,7 +286,7 @@ namespace AC
                     else next += Vary(interval + extra);
                     if (now > next + 250) next = now; // fell behind: don't burst to catch up
 
-                    while (running && !TimeUp() && !paused)
+                    while (running && !TimeUp() && !Held())
                     {
                         double remaining = next - sw.Elapsed.TotalMilliseconds;
                         if (remaining <= 0) break;
@@ -334,7 +377,7 @@ namespace AC
                                      : Math.Max(20, (int)Math.Min(HoldMs, interval * 0.45)); // >= 1 game frame
                             var burst = Stopwatch.StartNew();
                             double next = 0;
-                            while (running && !paused && burst.ElapsedMilliseconds < 250 && !TimeUp())
+                            while (running && !Held() && burst.ElapsedMilliseconds < 250 && !TimeUp())
                             {
                                 PressN(job.Button, job.Double, Vary(hold));
                                 long c = Interlocked.Increment(ref clicks);
@@ -381,10 +424,18 @@ namespace AC
             var repeats = new int[n];        // how many times each Repeat step has jumped back so far
             Action releaseHeld = () => { foreach (int vk in held) Key(vk, true); };
             Action pressHeld = () => { foreach (int vk in held) Key(vk, false); };
+            wrng = new Random();
+            bool needFinder = steps.Any(x => x.NeedsImage);
+            stepFinder = needFinder ? new ImageFinder() : null;
+            int instant = 0;   // jumps in a row without a real step (stops a loop of If/Repeat from spinning)
             try
             {
-                if (job.FocusHwnd != IntPtr.Zero) FocusIfOurs(job.FocusHwnd);
-                int idx = 0;
+                if (job.FocusHwnd != IntPtr.Zero)
+                {
+                    if (job.FocusAlways) { ActivateRoot(job.FocusHwnd, GetForegroundWindow()); awayTarget = job.FocusHwnd; }
+                    else FocusIfOurs(job.FocusHwnd);
+                }
+                int idx = Math.Max(0, Math.Min(n - 1, job.StartStep));
                 var roundSw = Stopwatch.StartNew();
                 while (running && !TimeUp())
                 {
@@ -393,23 +444,34 @@ namespace AC
                     var st = steps[idx];
                     current = idx;
 
+                    int jump = -1;
                     if (st.Kind == StepKind.Repeat)
                     {
                         Interlocked.Increment(ref clicks);
                         if (idx > 0 && repeats[idx] < Math.Max(1, st.Count) - 1)
                         {
                             repeats[idx]++;
-                            idx = Math.Max(1, Math.Min(st.Target, idx)) - 1;   // only backwards
-                            if (job.MacroGapMs > 0) SleepI(Vary(job.MacroGapMs));
-                            else if (roundSw.ElapsedMilliseconds < 2) Thread.Sleep(1);
-                            continue;
+                            jump = Math.Max(1, Math.Min(st.Target, idx)) - 1;   // only backwards
                         }
-                        repeats[idx] = 0;
+                        else repeats[idx] = 0;
+                    }
+                    else if (st.Kind == StepKind.If)
+                    {
+                        Interlocked.Increment(ref clicks);
+                        if (IfTrue(st, job)) jump = Math.Max(1, Math.Min(st.Target, n)) - 1;
                     }
                     else
                     {
                         RunStep(st, job, held, releaseHeld, pressHeld);
                         Interlocked.Increment(ref clicks);   // counts steps done
+                        instant = 0;
+                    }
+                    if (jump >= 0)
+                    {
+                        idx = jump;
+                        if (++instant >= 50) { instant = 0; Thread.Sleep(5); }
+                        if (job.MacroGapMs > 0) SleepI(Scaled(job, Vary(job.MacroGapMs)));
+                        continue;
                     }
 
                     idx++;
@@ -421,12 +483,13 @@ namespace AC
                         long r = Interlocked.Increment(ref rounds);
                         if (job.MaxRounds > 0 && r >= job.MaxRounds) { endReason = (int)EndReason.Limit; break; }
                     }
-                    if (job.MacroGapMs > 0) SleepI(Vary(job.MacroGapMs));
+                    if (job.MacroGapMs > 0) SleepI(Scaled(job, Vary(job.MacroGapMs)));
                 }
             }
             finally
             {
                 foreach (int vk in held) Key(vk, true);
+                if (stepFinder != null) { stepFinder.Dispose(); stepFinder = null; }
             }
         }
 
@@ -434,10 +497,11 @@ namespace AC
         {
             if (st.NeedsKey && st.Vk <= 0) return;      // no key picked: skip
             if (st.NeedsSpot && !st.At) return;          // no spot picked: skip
+            if (st.NeedsImage && string.IsNullOrEmpty(st.Text)) return;
             switch (st.Kind)
             {
                 case StepKind.Press: KeyCombo(st.Vk, st.Mods, Vary(40)); break;
-                case StepKind.Hold: KeyCombo(st.Vk, st.Mods, Math.Max(1, Vary(st.Ms))); break;
+                case StepKind.Hold: KeyCombo(st.Vk, st.Mods, Math.Max(1, Scaled(job, Vary(st.Ms)))); break;
                 case StepKind.Down:
                     ModKeys(st.Mods, false);
                     foreach (int m in ModVks(st.Mods)) held.Add(m);
@@ -450,7 +514,13 @@ namespace AC
                     if (st.Mods != 0) { ModKeys(st.Mods, true); foreach (int m in ModVks(st.Mods)) held.Remove(m); }
                     break;
                 case StepKind.Type: TypeText(st.Text ?? ""); break;
-                case StepKind.Wait: SleepI(Vary(st.Ms), releaseHeld, pressHeld); break;
+                case StepKind.Wait:
+                {
+                    int ms = st.Ms2 > st.Ms ? wrng.Next(st.Ms, st.Ms2 + 1) : st.Ms;
+                    SleepI(Scaled(job, Vary(ms)), releaseHeld, pressHeld);
+                    break;
+                }
+                case StepKind.WaitImage: WaitForImage(st, job, releaseHeld, pressHeld); break;
                 case StepKind.Click:
                     if (st.At)
                     {
@@ -462,7 +532,7 @@ namespace AC
                             Thread.Sleep(45);
                         }
                     }
-                    PressN(st.Button, job.Double, st.Ms > 0 ? Vary(st.Ms) : job.HoldClickMs > 0 ? job.HoldClickMs : Vary(40));
+                    PressN(st.Button, job.Double, st.Ms > 0 ? Scaled(job, Vary(st.Ms)) : job.HoldClickMs > 0 ? job.HoldClickMs : Vary(40));
                     break;
                 case StepKind.Move:
                 {
@@ -478,13 +548,73 @@ namespace AC
                         SleepI(Math.Max(10, Vary(35)));
                     }
                     break;
-                case StepKind.Drag: Drag(st); break;
+                case StepKind.Drag: Drag(st, job); break;
                 case StepKind.WaitColor: WaitForColor(st); break;
             }
         }
 
         /// <summary>Press at the start, glide to the end, release. The button is always released.</summary>
-        static void Drag(MacroStep st)
+        static int Scaled(ClickJob job, int ms)
+        {
+            double sp = job.MacroSpeed > 0.05 ? job.MacroSpeed : 1;
+            return (int)Math.Round(ms / sp);
+        }
+
+        /// <summary>Is the step's picture on screen right now? Gives where its center is.</summary>
+        static bool ImageOnScreen(MacroStep st, ClickJob job, out Point center)
+        {
+            center = Point.Empty;
+            Template t;
+            if (stepFinder == null || job.StepImages == null || !job.StepImages.TryGetValue(st.Text ?? "", out t)) return false;
+            Template which;
+            try { return stepFinder.Find(new[] { t }, job.StepArea, job.MatchLevel, Exclude, out center, out which); }
+            catch { return false; }
+        }
+
+        static bool IfTrue(MacroStep st, ClickJob job)
+        {
+            if (st.NeedsImage)
+            {
+                if (string.IsNullOrEmpty(st.Text)) return false;
+                Point c;
+                bool vis = ImageOnScreen(st, job, out c);
+                return st.Button == 0 ? vis : !vis;
+            }
+            if (!st.At) return false;
+            int px = ReadPixel(st.X, st.Y);
+            bool same = ColorNear(px, st.Color, 36);
+            return st.Button == 2 ? same : (px >= 0 && !same);
+        }
+
+        /// <summary>Waits until the picture appears (and clicks it, if set) or disappears. Optional time limit.</summary>
+        static void WaitForImage(MacroStep st, ClickJob job, Action releaseHeld, Action pressHeld)
+        {
+            var sw = Stopwatch.StartNew();
+            while (running && !TimeUp())
+            {
+                if (PauseGate(releaseHeld, pressHeld)) sw.Restart();
+                if (!running) return;
+                Point c;
+                bool vis = ImageOnScreen(st, job, out c);
+                if (st.Button == 0 ? vis : !vis)
+                {
+                    if (vis && st.Count == 1)
+                    {
+                        var p = Jitter(c);
+                        EnsureActive(p);
+                        MoveReal(p.X, p.Y);
+                        Thread.Sleep(70);
+                        PressN(0, job.Double, Math.Max(50, Vary(50)));
+                        Thread.Sleep(40);
+                    }
+                    return;
+                }
+                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) return;
+                SleepI(40);
+            }
+        }
+
+        static void Drag(MacroStep st, ClickJob job)
         {
             var a = Jitter(new Point(st.X, st.Y));
             var b = Jitter(new Point(st.X2, st.Y2));
@@ -497,7 +627,7 @@ namespace AC
             try
             {
                 Thread.Sleep(40);
-                int dur = Math.Max(80, st.Ms > 0 ? Vary(st.Ms) : 300);
+                int dur = Math.Max(80, st.Ms > 0 ? Scaled(job, Vary(st.Ms)) : 300);
                 int moves = Math.Max(6, dur / 15);
                 for (int i = 1; i <= moves && running; i++)
                 {
@@ -529,11 +659,12 @@ namespace AC
         /// <summary>While paused: run <paramref name="before"/>, wait, then <paramref name="after"/>. True if it paused.</summary>
         static bool PauseGate(Action before = null, Action after = null)
         {
-            if (!paused || !running) return false;
+            if (!running || !Held()) return false;
             if (before != null) before();
             runSw.Stop();
             int t0 = Environment.TickCount;
-            while (paused && running) Thread.Sleep(20);
+            while (running && Held()) Thread.Sleep(20);
+            awayNow = false;
             if (hasDeadline && runForDeadline) deadline += Environment.TickCount - t0;   // "Run for" counts active time only
             if (running) runSw.Start();
             if (after != null && running) after();
@@ -548,7 +679,7 @@ namespace AC
             while (left > 0 && running)
             {
                 if (hasDeadline && Environment.TickCount - deadline >= 0) return;
-                if (paused) { PauseGate(beforePause, afterPause); t.Restart(); continue; }
+                if (Held()) { PauseGate(beforePause, afterPause); t.Restart(); continue; }
                 Thread.Sleep(Math.Min(left, 25));
                 left -= (int)t.ElapsedMilliseconds;
                 t.Restart();
@@ -601,7 +732,7 @@ namespace AC
             ModKeys(mods, false);
             if (mods != 0) Thread.Sleep(15);
             Key(vk, false);
-            try { SleepI(holdMs, () => Key(vk, true), () => Key(vk, false)); }
+            try { SleepI(holdMs, () => { Key(vk, true); if (mods != 0) ModKeys(mods, true); }, () => { if (mods != 0) ModKeys(mods, false); Key(vk, false); }); }
             finally
             {
                 Key(vk, true);
@@ -746,7 +877,8 @@ namespace AC
                 IntPtr root = GetAncestor(w, 2 /* GA_ROOT */);
                 if (root == IntPtr.Zero) root = w;
                 IntPtr fg = GetForegroundWindow();
-                if (fg == root || root == failedRoot) return;
+                if (fg == root) { if (awayTarget == IntPtr.Zero) awayTarget = root; return; }
+                if (root == failedRoot) return;
                 uint pid;
                 GetWindowThreadProcessId(root, out pid);
                 if (pid == myPid) return; // never activate Autoclicker itself
@@ -772,7 +904,7 @@ namespace AC
                 finally { if (attached) AttachThreadInput(me, fgThread, false); }
 
                 for (int i = 0; i < 15 && GetForegroundWindow() != root; i++) Thread.Sleep(20);
-                if (GetForegroundWindow() == root) Thread.Sleep(60); // let the app finish activating
+                if (GetForegroundWindow() == root) { Thread.Sleep(60); awayTarget = root; awayNow = false; }   // we switched to it on purpose
                 else failedRoot = root;
             }
             catch { }
@@ -799,7 +931,7 @@ namespace AC
                 {
                     int left = holdMs - (int)t.ElapsedMilliseconds;
                     if (left > 0) Thread.Sleep(Math.Min(left, 25));
-                    if (!running || paused || (hasDeadline && Environment.TickCount - deadline >= 0)) break;
+                    if (!running || paused || awayNow || (hasDeadline && Environment.TickCount - deadline >= 0)) break;
                 }
             }
             finally { SendMouse(up, 0, 0); }

@@ -16,7 +16,7 @@ namespace AC
         public ClickPoint Clone() { return new ClickPoint { X = X, Y = Y, Button = Button, ExtraMs = ExtraMs }; }
     }
 
-    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11 }
+    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13 }
 
     /// <summary>One step of a keyboard macro.</summary>
     class MacroStep
@@ -31,16 +31,20 @@ namespace AC
         public int X, Y, X2, Y2;  // spot (Drag: from X,Y to X2,Y2)
         public int Count;       // Scroll: ticks.  Repeat: times in total
         public int Target;      // Repeat: go back to this step number (1 = first)
-        public int Color;       // Wait for color: RGB
+        public int Color;       // Wait for color / If color: RGB
+        public int Ms2;         // Wait: random up to this (when bigger than Ms)
+        // Wait for image: Text = image name, Button 0 appears / 1 disappears, Count 1 = click it when found, Ms = time limit
+        // If: Button 0 image is on screen / 1 image isn't / 2 pixel is color / 3 pixel isn't, Target = go to step, image in Text or pixel in X,Y,Color
 
         public MacroStep Clone()
         {
             return new MacroStep { Kind = Kind, Vk = Vk, Mods = Mods, Ms = Ms, Button = Button, Text = Text, At = At,
-                X = X, Y = Y, X2 = X2, Y2 = Y2, Count = Count, Target = Target, Color = Color };
+                X = X, Y = Y, X2 = X2, Y2 = Y2, Count = Count, Target = Target, Color = Color, Ms2 = Ms2 };
         }
 
         public bool NeedsKey { get { return Kind == StepKind.Press || Kind == StepKind.Hold || Kind == StepKind.Down || Kind == StepKind.Up; } }
-        public bool NeedsSpot { get { return Kind == StepKind.Move || Kind == StepKind.Drag || Kind == StepKind.WaitColor; } }
+        public bool NeedsSpot { get { return Kind == StepKind.Move || Kind == StepKind.Drag || Kind == StepKind.WaitColor || (Kind == StepKind.If && Button >= 2); } }
+        public bool NeedsImage { get { return Kind == StepKind.WaitImage || (Kind == StepKind.If && Button < 2); } }
 
         public static string ModsText(int mods)
         {
@@ -101,6 +105,12 @@ namespace AC
         public double HumanPx = 3;
         public List<MacroStep> Steps = new List<MacroStep>();
         public double MacroGapMs = 0;
+        public double MacroSpeed = 1;
+        public bool PauseAway = true, Overlay = true;
+        public int OverlayPos = 1;          // 0 top left, 1 top middle, 2 top right
+        public int Accent;                  // color theme
+        public string LastVersion = "";
+        public bool Loaded;                 // the settings file existed
 
         // ---- app preferences ----
         public int HkStart = 0x75, HkFixed = 0x76, HkAdd = 0x77, HkPause = 0x78;   // F6, F7, F8, F9
@@ -136,7 +146,7 @@ namespace AC
             var s = new Settings();
             try
             {
-                if (File.Exists(path)) s.Parse(File.ReadAllLines(path, Encoding.UTF8));
+                if (File.Exists(path)) { s.Parse(File.ReadAllLines(path, Encoding.UTF8)); s.Loaded = true; }
             }
             catch { }
             return s;
@@ -157,6 +167,12 @@ namespace AC
                     case "mode": if (isInt) Mode = Math.Max(0, Math.Min(4, n)); break;
                     case "macro": Steps = ParseSteps(v); break;
                     case "macroGap": if (isDbl && d >= 0) MacroGapMs = d; break;
+                    case "macroSpeed": if (isDbl && d >= 0.1 && d <= 10) MacroSpeed = d; break;
+                    case "pauseAway": PauseAway = v == "1"; break;
+                    case "overlay": Overlay = v == "1"; break;
+                    case "overlayPos": if (isInt) OverlayPos = Math.Max(0, Math.Min(2, n)); break;
+                    case "accent": if (isInt) Accent = Math.Max(0, Math.Min(Theme.Accents.Length - 1, n)); break;
+                    case "lastVersion": LastVersion = v; break;
                     case "imgLevel": if (isInt) ImgLevel = Math.Max(0, Math.Min(2, n)); break;
                     case "imgOnce": ImgOnce = v == "1"; break;
                     case "imgReturn": ImgReturn = v == "1"; break;
@@ -242,7 +258,7 @@ namespace AC
                 var f = part.Split(',');
                 if (f.Length < 6) continue;
                 int k, vk, mods, ms, btn;
-                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 11) continue;
+                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 13) continue;
                 int.TryParse(f[1], NumberStyles.Integer, Inv, out vk);
                 int.TryParse(f[2], NumberStyles.Integer, Inv, out mods);
                 int.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
@@ -254,16 +270,69 @@ namespace AC
                 Func<int, int> F = i => { int r; return f.Length > i && int.TryParse(f[i], NumberStyles.Integer, Inv, out r) ? r : 0; };
                 st.At = F(6) != 0; st.X = F(7); st.Y = F(8); st.X2 = F(9); st.Y2 = F(10);
                 st.Count = Math.Max(0, F(11)); st.Target = Math.Max(0, F(12)); st.Color = F(13) & 0xFFFFFF;
+                st.Ms2 = Math.Max(0, F(14));
+                if (st.Kind == StepKind.If) st.Button = Math.Max(0, Math.Min(3, btn));
                 list.Add(st);
             }
             return list;
+        }
+
+        const string CodePrefix = "AUTOCLICKER-MACRO-1:";
+
+        /// <summary>A macro as one line of text, to paste in Discord or anywhere. Pictures aren't included.</summary>
+        public static string MacroCode(List<MacroStep> steps, double gap, double speed)
+        {
+            string body = "macro=" + StepsText(steps) + "\nmacroGap=" + gap.ToString(Inv) + "\nmacroSpeed=" + speed.ToString(Inv);
+            using (var ms = new MemoryStream())
+            {
+                using (var z = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Compress, true))
+                {
+                    var b = Encoding.UTF8.GetBytes(body);
+                    z.Write(b, 0, b.Length);
+                }
+                return CodePrefix + Convert.ToBase64String(ms.ToArray());
+            }
+        }
+
+        /// <summary>Reads a macro code. False if the text isn't one.</summary>
+        public static bool TryMacroCode(string text, out List<MacroStep> steps, out double gap, out double speed)
+        {
+            steps = null; gap = 0; speed = 1;
+            if (text == null) return false;
+            text = text.Trim();
+            int at = text.IndexOf(CodePrefix, StringComparison.Ordinal);
+            if (at < 0) return false;
+            string b64 = new string(text.Substring(at + CodePrefix.Length).TakeWhile(c => char.IsLetterOrDigit(c) || c == '+' || c == '/' || c == '=').ToArray());
+            if (b64.Length == 0 || b64.Length > 2000000) return false;
+            try
+            {
+                using (var ms = new MemoryStream(Convert.FromBase64String(b64)))
+                using (var z = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Decompress))
+                using (var limited = new MemoryStream())
+                {
+                    var buf = new byte[8192];
+                    int n;
+                    while ((n = z.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        limited.Write(buf, 0, n);
+                        if (limited.Length > 4 * 1024 * 1024) return false;
+                    }
+                    var tmp = new Settings();
+                    tmp.Parse(Encoding.UTF8.GetString(limited.ToArray()).Split('\n'));
+                    steps = tmp.Steps.Take(500).ToList();
+                    gap = tmp.MacroGapMs;
+                    speed = tmp.MacroSpeed;
+                    return steps.Count > 0;
+                }
+            }
+            catch { return false; }
         }
 
         static string StepsText(List<MacroStep> steps)
         {
             return string.Join(";", steps.Select(st => (int)st.Kind + "," + st.Vk + "," + st.Mods + "," + st.Ms + "," + st.Button + ","
                 + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Text ?? "")) + ","
-                + (st.At ? 1 : 0) + "," + st.X + "," + st.Y + "," + st.X2 + "," + st.Y2 + "," + st.Count + "," + st.Target + "," + st.Color));
+                + (st.At ? 1 : 0) + "," + st.X + "," + st.Y + "," + st.X2 + "," + st.Y2 + "," + st.Count + "," + st.Target + "," + st.Color + "," + st.Ms2));
         }
 
         List<string> SessionLines()
@@ -284,7 +353,7 @@ namespace AC
                 "runForOn=" + (RunForOn ? 1 : 0), "runForMin=" + RunForMin.ToString(Inv),
                 "stopAtOn=" + (StopAtOn ? 1 : 0), "stopAt=" + StopAt,
                 "humanOn=" + (HumanOn ? 1 : 0), "humanPct=" + HumanPct.ToString(Inv), "humanPx=" + HumanPx.ToString(Inv),
-                "macro=" + StepsText(Steps), "macroGap=" + MacroGapMs.ToString(Inv)
+                "macro=" + StepsText(Steps), "macroGap=" + MacroGapMs.ToString(Inv), "macroSpeed=" + MacroSpeed.ToString(Inv)
             };
         }
 
@@ -300,6 +369,7 @@ namespace AC
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause,
+                    "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (AutoUpdate ? 1 : 0), "skipVersion=" + SkipVersion,
                     "statClicks=" + StatClicks, "statMs=" + StatMs, "statFinds=" + StatFinds, "statRuns=" + StatRuns,
@@ -368,7 +438,8 @@ namespace AC
             var s = LoadFrom(sessionPath);
             foreach (var t in images)
             {
-                if (s.ImgDisabled.Contains(t.Name) || !File.Exists(t.Path)) continue;
+                bool usedByMacro = s.Steps.Any(st => st.NeedsImage && st.Text == t.Name);
+                if ((s.ImgDisabled.Contains(t.Name) && !usedByMacro) || !File.Exists(t.Path)) continue;
                 string ext = System.IO.Path.GetExtension(t.Path).ToLowerInvariant();
                 lines.Add("image:" + t.Name + ext + "=" + Convert.ToBase64String(File.ReadAllBytes(t.Path)));
             }
@@ -447,7 +518,7 @@ namespace AC
             HoldOn = s.HoldOn; HoldSec = s.HoldSec; StartDelaySec = s.StartDelaySec;
             RunForOn = s.RunForOn; RunForMin = s.RunForMin; StopAtOn = s.StopAtOn; StopAt = s.StopAt;
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx;
-            Steps = s.Steps.Select(x => x.Clone()).ToList(); MacroGapMs = s.MacroGapMs;
+            Steps = s.Steps.Select(x => x.Clone()).ToList(); MacroGapMs = s.MacroGapMs; MacroSpeed = s.MacroSpeed;
         }
 
         public string SpeedText()

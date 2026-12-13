@@ -23,8 +23,25 @@ namespace AC
         public static readonly Color Text = Color.FromArgb(238, 240, 246);
         public static readonly Color Muted = Color.FromArgb(140, 146, 168);
         public static readonly Color Faint = Color.FromArgb(88, 93, 114);
-        public static readonly Color Accent1 = Color.FromArgb(124, 92, 255);
-        public static readonly Color Accent2 = Color.FromArgb(34, 193, 238);
+        public static Color Accent1 = Color.FromArgb(124, 92, 255);
+        public static Color Accent2 = Color.FromArgb(34, 193, 238);
+
+        public struct AccentSet { public string Name; public Color A, B; }
+        public static readonly AccentSet[] Accents =
+        {
+            new AccentSet { Name = "Purple", A = Color.FromArgb(124, 92, 255), B = Color.FromArgb(34, 193, 238) },
+            new AccentSet { Name = "Blue",   A = Color.FromArgb(37, 99, 235),  B = Color.FromArgb(34, 211, 238) },
+            new AccentSet { Name = "Green",  A = Color.FromArgb(16, 163, 107), B = Color.FromArgb(132, 220, 60) },
+            new AccentSet { Name = "Red",    A = Color.FromArgb(200, 30, 60),  B = Color.FromArgb(255, 105, 140) },
+            new AccentSet { Name = "Orange", A = Color.FromArgb(234, 88, 12),  B = Color.FromArgb(250, 204, 21) },
+        };
+
+        public static void UseAccent(int i)
+        {
+            var a = Accents[Math.Max(0, Math.Min(Accents.Length - 1, i))];
+            Accent1 = a.A;
+            Accent2 = a.B;
+        }
         public static readonly Color Danger1 = Color.FromArgb(255, 77, 109);
         public static readonly Color Danger2 = Color.FromArgb(255, 140, 76);
         public static readonly Color Good = Color.FromArgb(61, 220, 151);
