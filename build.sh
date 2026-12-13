@@ -1,0 +1,15 @@
+#!/bin/bash
+set -e
+cd "$(dirname "$0")"
+API=/usr/lib/mono/4.8-api
+REFS="-noconfig -nostdlib -r:$API/mscorlib.dll -r:$API/System.dll -r:$API/System.Core.dll -r:$API/System.Drawing.dll -r:$API/System.Windows.Forms.dll"
+mkdir -p out
+mcs $REFS -target:winexe -platform:anycpu -optimize+ -unsafe -nowarn:414 \
+  -win32res:res/app.res -resource:res/app.ico,app.ico -resource:res/app.png,app.png \
+  -resource:res/found.wav,found.wav -resource:res/done.wav,done.wav \
+  -r:$API/Microsoft.VisualBasic.dll -r:$API/System.Web.Extensions.dll -out:out/Autoclicker.exe src/Common/*.cs src/App/*.cs
+mcs $REFS -target:winexe -platform:anycpu -optimize+ -unsafe \
+  -win32res:res/setup.res -resource:res/app.ico,app.ico -resource:res/app.png,app.png \
+  -resource:out/Autoclicker.exe,Autoclicker.exe "-resource:sample/Tap button.png,Tap button.png" \
+  "-out:out/Autoclicker Setup.exe" src/Common/*.cs src/Setup/*.cs
+ls -la out

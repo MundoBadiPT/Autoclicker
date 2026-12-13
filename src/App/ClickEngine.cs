@@ -1,0 +1,651 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace AC
+{
+    struct PointData { public int X, Y, Button, ExtraMs; }
+
+    class ClickJob
+    {
+        public int Mode;              // 0 follow mouse, 1 fixed spot, 2 sequence, 3 find image, 4 keyboard macro
+        public int X, Y, Button;
+        public PointData[] Points = new PointData[0];
+        public bool Double;
+        public double IntervalMs = 100;
+        public long MaxClicks;        // modes 0/1 (0 = no limit)
+        public long MaxRounds;        // mode 2 (0 = no limit)
+        public int StartDelayMs;
+        // find image
+        public List<Template> Targets = new List<Template>();
+        public int MatchLevel = 1;
+        public bool Once = true;
+        public bool ReturnMouse = true;
+        public Rectangle Area;
+        // quality of life
+        public int HoldClickMs;       // > 0: hold each click this long (hold-click mode)
+        public int JitterPct;         // humanize: +/- this % on every wait
+        public int JitterPx;          // humanize: click up to this many pixels from the exact spot
+        public long RunForMs;         // > 0: stop after running this long
+        public bool HasStopAt;        // stop at a clock time
+        public int StopAtTick;        // Environment.TickCount value of that time
+        // keyboard macro
+        public MacroStep[] Steps = new MacroStep[0];
+        public int MacroGapMs;        // pause after every step
+        public IntPtr FocusHwnd;      // window to switch back to before playing (if Autoclicker is in front)
+    }
+
+    enum EndReason { User = 0, Limit = 1, Timer = 2 }
+
+#pragma warning disable 649, 169
+    /// <summary>Sends mouse clicks on a background thread with precise timing.</summary>
+    static class ClickEngine
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct INPUT { public uint type; public MOUSEINPUT mi; }
+
+        [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+
+        // keyboard input (padded so the struct has the same size as INPUT on 32 and 64 bit)
+        [StructLayout(LayoutKind.Sequential)]
+        struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; public uint pad1; public uint pad2; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct INPUTK { public uint type; public KEYBDINPUT ki; }
+        [DllImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)] static extern uint SendInputK(uint n, INPUTK[] inputs, int size);
+        [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
+        [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll")] static extern bool GetCursorPos(out Point p);
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern bool PeekMessage(IntPtr msg, IntPtr h, uint min, uint max, uint remove);
+        static readonly uint myPid = (uint)Process.GetCurrentProcess().Id;
+        [ThreadStatic] static IntPtr failedRoot;   // a window Windows refused to activate (don't keep retrying it)
+        [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint p);
+        [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint p);
+
+        static volatile bool running;
+        static long clicks, rounds, finds;
+        static volatile int endReason;
+        static readonly Stopwatch runSw = new Stopwatch();
+        [ThreadStatic] static Random rng;
+        [ThreadStatic] static ClickJob cur;
+        [ThreadStatic] static bool hasDeadline;
+        [ThreadStatic] static int deadline;
+        static volatile int current = -1;
+        static int startAt;
+        static Thread worker;
+
+        public static bool IsRunning { get { return running; } }
+        public static long Clicks { get { return Interlocked.Read(ref clicks); } }
+        public static long Rounds { get { return Interlocked.Read(ref rounds); } }
+        /// <summary>How many times an image was found (a new appearance) during this run.</summary>
+        public static long Finds { get { return Interlocked.Read(ref finds); } }
+        /// <summary>Why the last run ended.</summary>
+        public static EndReason LastEnd { get { return (EndReason)endReason; } }
+        /// <summary>Milliseconds spent actually clicking in this run (countdown not included).</summary>
+        public static long RunMs { get { return runSw.ElapsedMilliseconds; } }
+        /// <summary>Index of the sequence point clicked last (-1 if none).</summary>
+        public static int CurrentPoint { get { return current; } }
+
+        // ---- find-image status, read by the UI ----
+        static readonly object statLock = new object();
+        static string lastFound;
+        static Point lastPos;
+        static int lastScanMs;
+        static Rectangle exclude;
+        public static void GetFindStatus(out string name, out Point pos, out int scanMs)
+        {
+            lock (statLock) { name = lastFound; pos = lastPos; scanMs = lastScanMs; }
+        }
+        /// <summary>The app's own window: matches inside it are ignored.</summary>
+        public static Rectangle Exclude
+        {
+            get { lock (statLock) return exclude; }
+            set { lock (statLock) exclude = value; }
+        }
+
+        public static int MsUntilStart
+        {
+            get
+            {
+                if (!running) return 0;
+                int r = startAt - Environment.TickCount;
+                return r > 0 ? r : 0;
+            }
+        }
+
+        public static void Start(ClickJob job)
+        {
+            Stop();
+            Interlocked.Exchange(ref clicks, 0);
+            Interlocked.Exchange(ref rounds, 0);
+            Interlocked.Exchange(ref finds, 0);
+            endReason = (int)EndReason.User;
+            runSw.Reset();
+            current = -1;
+            startAt = Environment.TickCount + job.StartDelayMs;
+            running = true;
+            worker = new Thread(delegate () { Loop(job); });
+            worker.IsBackground = true;
+            worker.Priority = ThreadPriority.AboveNormal;
+            worker.Start();
+        }
+
+        public static void Stop()
+        {
+            running = false;
+            Thread t = worker;
+            if (t != null && t != Thread.CurrentThread) t.Join(1000);
+            worker = null;
+        }
+
+        static void Loop(ClickJob job)
+        {
+            timeBeginPeriod(1);
+            failedRoot = IntPtr.Zero;
+            // give this thread a message queue (needed to hand focus to the target window)
+            IntPtr msg = Marshal.AllocHGlobal(64);
+            try { PeekMessage(msg, IntPtr.Zero, 0, 0, 0); } catch { }
+            finally { Marshal.FreeHGlobal(msg); }
+            try
+            {
+                while (running && (startAt - Environment.TickCount) > 0) Thread.Sleep(15);
+                rng = new Random();
+                cur = job;
+                hasDeadline = false;
+                if (job.RunForMs > 0) { hasDeadline = true; deadline = Environment.TickCount + (int)Math.Min(job.RunForMs, int.MaxValue / 2); }
+                if (job.HasStopAt && (!hasDeadline || job.StopAtTick - deadline < 0)) { hasDeadline = true; deadline = job.StopAtTick; }
+                if (!running) return;
+                runSw.Start();
+                if (job.Mode == 3) { FindLoop(job); return; }
+                if (job.Mode == 4) { MacroLoop(job); return; }
+
+                double interval = Math.Max(1.0, job.IntervalMs);
+                bool seq = job.Mode == 2 && job.Points.Length > 0;
+                int n = job.Points.Length;
+                // Game-friendly timing that fits inside each click's time slot:
+                // after moving, wait a moment so the game sees the cursor arrive; hold the button briefly.
+                int settle = (int)Math.Min(50, interval * 0.3);
+                int hold = job.HoldClickMs > 0 ? job.HoldClickMs : (int)Math.Min(40, interval * 0.3);
+                int idx = 0;
+
+                var sw = Stopwatch.StartNew();
+                double next = 0;
+                while (running && !TimeUp())
+                {
+                    double extra = 0;
+                    if (seq)
+                    {
+                        var p = job.Points[idx];
+                        var at = Jitter(new Point(p.X, p.Y));
+                        if (!CursorAt(at.X, at.Y))
+                        {
+                            EnsureActive(at);
+                            MoveReal(at.X, at.Y);
+                            if (settle > 0) Thread.Sleep(settle);
+                        }
+                        PressN(p.Button, job.Double, Vary(hold));
+                        current = idx;
+                        extra = p.ExtraMs;
+                        idx++;
+                        if (idx >= n) { idx = 0; Interlocked.Increment(ref rounds); }
+                    }
+                    else
+                    {
+                        if (job.Mode == 1)
+                        {
+                            var at = Jitter(new Point(job.X, job.Y));
+                            if (!CursorAt(at.X, at.Y))
+                            {
+                                EnsureActive(at);
+                                MoveReal(at.X, at.Y);
+                                if (settle > 0) Thread.Sleep(settle);
+                            }
+                        }
+                        PressN(job.Button, job.Double, Vary(hold));
+                    }
+
+                    long c = Interlocked.Increment(ref clicks);
+                    if (seq) { if (job.MaxRounds > 0 && idx == 0 && Rounds >= job.MaxRounds) { endReason = (int)EndReason.Limit; break; } }
+                    else if (job.MaxClicks > 0 && c >= job.MaxClicks) { endReason = (int)EndReason.Limit; break; }
+                    if (TimeUp()) break;
+
+                    double now = sw.Elapsed.TotalMilliseconds;
+                    if (job.HoldClickMs > 0) next = now + Vary(interval + extra);   // hold mode: wait after each release
+                    else next += Vary(interval + extra);
+                    if (now > next + 250) next = now; // fell behind: don't burst to catch up
+
+                    while (running && !TimeUp())
+                    {
+                        double remaining = next - sw.Elapsed.TotalMilliseconds;
+                        if (remaining <= 0) break;
+                        if (remaining > 2) Thread.Sleep(Math.Min((int)(remaining - 1), 50));
+                        else Thread.SpinWait(50);
+                    }
+                }
+            }
+            finally
+            {
+                runSw.Stop();
+                timeEndPeriod(1);
+                running = false;
+            }
+        }
+
+        // Timing for Find image clicks (they are rare, so make them as "human" as possible)
+        const int SettleMs = 70;   // after moving onto the target, before pressing (several game frames)
+        const int HoldMs = 50;     // how long the button stays pressed
+        const int AfterMs = 80;    // after releasing, before moving the mouse back
+
+        static void FindLoop(ClickJob job)
+        {
+            lock (statLock) { lastFound = null; lastScanMs = 0; }
+            double interval = Math.Max(1.0, job.IntervalMs);
+            Point lastClick = new Point(-99999, -99999);
+            bool holding = false;
+            Point? returnTo = null;   // keep-clicking: where the mouse was before we started on a target
+            try
+            {
+                using (var finder = new ImageFinder())
+                {
+                    bool seen = false;
+                    while (running && !TimeUp())
+                    {
+                        Point hit; Template which;
+                        var sw = Stopwatch.StartNew();
+                        bool found;
+                        try { found = finder.Find(job.Targets, job.Area, job.MatchLevel, Exclude, out hit, out which); }
+                        catch { Thread.Sleep(400); continue; } // screen locked, UAC prompt, etc.
+                        int ms = (int)sw.ElapsedMilliseconds;
+                        lock (statLock) { lastScanMs = ms; lastFound = found ? which.Name : null; if (found) lastPos = hit; }
+
+                        if (!found)
+                        {
+                            holding = false;
+                            seen = false;
+                            if (returnTo.HasValue) { MoveReal(returnTo.Value.X, returnTo.Value.Y); returnTo = null; }
+                            Thread.Sleep(Math.Max(10, 60 - ms));
+                            continue;
+                        }
+
+                        if (job.Once)
+                        {
+                            // once per appearance: wait until it disappears (or moves) before clicking again
+                            bool same = holding && Math.Abs(hit.X - lastClick.X) < 12 && Math.Abs(hit.Y - lastClick.Y) < 12;
+                            if (!same)
+                            {
+                                Interlocked.Increment(ref finds);
+                                ClickTarget(Jitter(hit), job);
+                                lastClick = hit; holding = true;
+                                long c = Interlocked.Increment(ref clicks);
+                                if (job.MaxClicks > 0 && c >= job.MaxClicks) { endReason = (int)EndReason.Limit; return; }
+                            }
+                            Thread.Sleep(Math.Max(10, (int)Math.Min(interval, 150)));
+                        }
+                        else
+                        {
+                            // keep clicking at the chosen speed, re-checking the screen every ~250 ms
+                            if (!seen) { seen = true; Interlocked.Increment(ref finds); }
+                            if (job.ReturnMouse && !returnTo.HasValue) { Point o; if (GetCursorPos(out o)) returnTo = o; }
+                            var at = Jitter(hit);
+                            if (!CursorAt(at.X, at.Y))
+                            {
+                                EnsureActive(at);
+                                MoveReal(at.X, at.Y);
+                                Thread.Sleep(SettleMs);
+                            }
+                            int hold = job.HoldClickMs > 0 ? job.HoldClickMs
+                                     : Math.Max(20, (int)Math.Min(HoldMs, interval * 0.45)); // >= 1 game frame
+                            var burst = Stopwatch.StartNew();
+                            double next = 0;
+                            while (running && burst.ElapsedMilliseconds < 250 && !TimeUp())
+                            {
+                                PressN(job.Button, job.Double, Vary(hold));
+                                long c = Interlocked.Increment(ref clicks);
+                                if (job.MaxClicks > 0 && c >= job.MaxClicks) { endReason = (int)EndReason.Limit; return; }
+                                if (job.HoldClickMs > 0) next = burst.Elapsed.TotalMilliseconds + Vary(interval);
+                                else next += Vary(Math.Max(interval, hold + 20));
+                                double wait = next - burst.Elapsed.TotalMilliseconds;
+                                if (wait > 0) Thread.Sleep((int)Math.Min(wait, 250));
+                            }
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                if (returnTo.HasValue) { Thread.Sleep(AfterMs); MoveReal(returnTo.Value.X, returnTo.Value.Y); }
+            }
+        }
+
+        /// <summary>One careful click on a found image: activate its window, glide there, press, release, (go back).</summary>
+        static void ClickTarget(Point p, ClickJob job)
+        {
+            Point old = Point.Empty;
+            bool back = job.ReturnMouse && GetCursorPos(out old);
+            EnsureActive(p);
+            MoveReal(p.X, p.Y);
+            Thread.Sleep(SettleMs);
+            PressN(job.Button, job.Double, job.HoldClickMs > 0 ? job.HoldClickMs : Vary(HoldMs));
+            if (back)
+            {
+                Thread.Sleep(AfterMs);
+                MoveReal(old.X, old.Y);
+            }
+        }
+
+        // ---------------- keyboard macro ----------------
+
+        static void MacroLoop(ClickJob job)
+        {
+            var steps = job.Steps;
+            int n = steps.Length;
+            if (n == 0) return;
+            var held = new HashSet<int>();   // keys left down by "Key down" steps (released at the end, always)
+            try
+            {
+                if (job.FocusHwnd != IntPtr.Zero) FocusIfOurs(job.FocusHwnd);
+                int idx = 0;
+                var roundSw = Stopwatch.StartNew();
+                while (running && !TimeUp())
+                {
+                    var st = steps[idx];
+                    current = idx;
+                    bool keyStep = st.Kind == StepKind.Press || st.Kind == StepKind.Hold || st.Kind == StepKind.Down || st.Kind == StepKind.Up;
+                    if (keyStep && st.Vk <= 0) { }   // no key picked: skip
+                    else switch (st.Kind)
+                    {
+                        case StepKind.Press: KeyCombo(st.Vk, st.Mods, Vary(40)); break;
+                        case StepKind.Hold: KeyCombo(st.Vk, st.Mods, Math.Max(1, Vary(st.Ms))); break;
+                        case StepKind.Down:
+                            ModKeys(st.Mods, false);
+                            foreach (int m in ModVks(st.Mods)) held.Add(m);
+                            Key(st.Vk, false);
+                            held.Add(st.Vk);
+                            break;
+                        case StepKind.Up:
+                            Key(st.Vk, true);
+                            held.Remove(st.Vk);
+                            if (st.Mods != 0) { ModKeys(st.Mods, true); foreach (int m in ModVks(st.Mods)) held.Remove(m); }
+                            break;
+                        case StepKind.Type: TypeText(st.Text ?? ""); break;
+                        case StepKind.Wait: SleepI(Vary(st.Ms)); break;
+                        case StepKind.Click:
+                            PressN(st.Button, job.Double, job.HoldClickMs > 0 ? job.HoldClickMs : Vary(40));
+                            break;
+                    }
+                    Interlocked.Increment(ref clicks);   // counts steps done
+                    idx++;
+                    if (idx >= n)
+                    {
+                        idx = 0;
+                        if (roundSw.ElapsedMilliseconds < 10) Thread.Sleep(10);   // a macro of only empty waits must not spin
+                        roundSw.Restart();
+                        long r = Interlocked.Increment(ref rounds);
+                        if (job.MaxRounds > 0 && r >= job.MaxRounds) { endReason = (int)EndReason.Limit; break; }
+                    }
+                    if (job.MacroGapMs > 0) SleepI(Vary(job.MacroGapMs));
+                }
+            }
+            finally
+            {
+                foreach (int vk in held) Key(vk, true);
+            }
+        }
+
+        /// <summary>Sleep that wakes up early when stopped or when the timer ends.</summary>
+        static void SleepI(int ms)
+        {
+            var t = Stopwatch.StartNew();
+            while (ms > 0 && running && t.ElapsedMilliseconds < ms)
+            {
+                if (hasDeadline && Environment.TickCount - deadline >= 0) return;
+                int left = ms - (int)t.ElapsedMilliseconds;
+                if (left > 0) Thread.Sleep(Math.Min(left, 25));
+            }
+        }
+
+        static readonly int[] ExtendedVks = { 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0x6F, 0x90, 0xA3, 0xA5 };
+
+        /// <summary>One key down or up, sent by scan code (what games read), marked as Autoclicker's own.</summary>
+        static void Key(int vk, bool up)
+        {
+            var k = new INPUTK[1];
+            k[0].type = 1;
+            k[0].ki.dwExtraInfo = KeyHook.OwnMarker;
+            uint sc = MapVirtualKey((uint)vk, 4 /* MAPVK_VK_TO_VSC_EX */);
+            bool ext = (sc & 0xFF00) == 0xE000 || Array.IndexOf(ExtendedVks, vk) >= 0;
+            uint flags = ext ? 0x0001u : 0u;
+            if ((sc & 0xFF) != 0)
+            {
+                k[0].ki.wScan = (ushort)(sc & 0xFF);
+                k[0].ki.wVk = (ushort)vk;
+                flags |= 0x0008; // KEYEVENTF_SCANCODE
+            }
+            else k[0].ki.wVk = (ushort)vk;
+            if (up) flags |= 0x0002;
+            k[0].ki.dwFlags = flags;
+            SendInputK(1, k, Marshal.SizeOf(typeof(INPUTK)));
+        }
+
+        static int[] ModVks(int mods)
+        {
+            var l = new List<int>();
+            if ((mods & 1) != 0) l.Add(0xA2);   // left Ctrl
+            if ((mods & 2) != 0) l.Add(0xA0);   // left Shift
+            if ((mods & 4) != 0) l.Add(0xA4);   // left Alt
+            if ((mods & 8) != 0) l.Add(0x5B);   // Windows
+            return l.ToArray();
+        }
+
+        static void ModKeys(int mods, bool up)
+        {
+            var l = ModVks(mods);
+            if (up) Array.Reverse(l);
+            foreach (int vk in l) Key(vk, up);
+        }
+
+        /// <summary>Press a key (with Ctrl/Shift/Alt/Win if set) and hold it. Always releases everything.</summary>
+        static void KeyCombo(int vk, int mods, int holdMs)
+        {
+            ModKeys(mods, false);
+            if (mods != 0) Thread.Sleep(15);
+            Key(vk, false);
+            try { SleepI(holdMs); }
+            finally
+            {
+                Key(vk, true);
+                if (mods != 0) { Thread.Sleep(10); ModKeys(mods, true); }
+            }
+        }
+
+        static void TypeText(string text)
+        {
+            foreach (char ch in text)
+            {
+                if (!running) return;
+                if (ch == '\r') continue;
+                if (ch == '\n') { KeyCombo(0x0D, 0, 30); }
+                else
+                {
+                    var k = new INPUTK[2];
+                    k[0].type = 1; k[0].ki.wScan = ch; k[0].ki.dwFlags = 0x0004; k[0].ki.dwExtraInfo = KeyHook.OwnMarker;
+                    k[1].type = 1; k[1].ki.wScan = ch; k[1].ki.dwFlags = 0x0004 | 0x0002; k[1].ki.dwExtraInfo = KeyHook.OwnMarker;
+                    SendInputK(2, k, Marshal.SizeOf(typeof(INPUTK)));
+                }
+                Thread.Sleep(Math.Max(5, Vary(15)));
+            }
+        }
+
+        /// <summary>If Autoclicker is the active window, switch back to the given window (e.g. your game) first.</summary>
+        static void FocusIfOurs(IntPtr target)
+        {
+            try
+            {
+                uint pid;
+                IntPtr fg = GetForegroundWindow();
+                GetWindowThreadProcessId(fg, out pid);
+                if (fg != IntPtr.Zero && pid != myPid) return;
+                ActivateRoot(target, fg);
+            }
+            catch { }
+        }
+
+        // ---------------- timers & humanize ----------------
+
+        /// <summary>True once "Run for" / "Stop at" time is reached (also records why we stopped).</summary>
+        static bool TimeUp()
+        {
+            if (!hasDeadline || Environment.TickCount - deadline < 0) return false;
+            endReason = (int)EndReason.Timer;
+            return true;
+        }
+
+        /// <summary>Humanize: vary a duration by +/- JitterPct.</summary>
+        static int Vary(double ms)
+        {
+            var j = cur;
+            if (j == null || j.JitterPct <= 0 || ms <= 0 || rng == null) return (int)Math.Round(ms);
+            double f = 1 + (rng.NextDouble() * 2 - 1) * j.JitterPct / 100.0;
+            return (int)Math.Max(0, Math.Round(ms * f));
+        }
+
+        /// <summary>Humanize: a random point within JitterPx of the target.</summary>
+        static Point Jitter(Point p)
+        {
+            var j = cur;
+            if (j == null || j.JitterPx <= 0 || rng == null) return p;
+            double a = rng.NextDouble() * Math.PI * 2, r = Math.Sqrt(rng.NextDouble()) * j.JitterPx;
+            return new Point(p.X + (int)Math.Round(Math.Cos(a) * r), p.Y + (int)Math.Round(Math.Sin(a) * r));
+        }
+
+        // ---------------- low-level input ----------------
+
+        static bool CursorAt(int x, int y)
+        {
+            Point c;
+            return GetCursorPos(out c) && c.X == x && c.Y == y;
+        }
+
+        static void SendMouse(uint flags, int dx, int dy)
+        {
+            var inp = new INPUT[1];
+            inp[0].type = 0;
+            inp[0].mi.dwFlags = flags;
+            inp[0].mi.dx = dx;
+            inp[0].mi.dy = dy;
+            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        /// <summary>
+        /// Moves the cursor with real input events (games like Roblox ignore SetCursorPos alone),
+        /// then pins it to the exact pixel.
+        /// </summary>
+        static void MoveReal(int x, int y)
+        {
+            const uint MOVE = 0x0001, ABSOLUTE = 0x8000, VIRTUALDESK = 0x4000;
+            int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77);
+            int vw = Math.Max(2, GetSystemMetrics(78)), vh = Math.Max(2, GetSystemMetrics(79));
+            int nx = (int)Math.Round((x - vx) * 65535.0 / (vw - 1));
+            int ny = (int)Math.Round((y - vy) * 65535.0 / (vh - 1));
+            SendMouse(MOVE | ABSOLUTE | VIRTUALDESK, nx, ny);
+            SendMouse(MOVE, 1, 0);   // tiny real wiggle so the game updates "what's under the mouse"
+            SendMouse(MOVE, -1, 0);
+            SetCursorPos(x, y);      // exact final position
+        }
+
+        /// <summary>If the window under the point isn't the active window, activate it (so the click isn't eaten by activation).</summary>
+        static void EnsureActive(Point p)
+        {
+            try
+            {
+                IntPtr w = WindowFromPoint(p);
+                if (w == IntPtr.Zero) return;
+                IntPtr root = GetAncestor(w, 2 /* GA_ROOT */);
+                if (root == IntPtr.Zero) root = w;
+                IntPtr fg = GetForegroundWindow();
+                if (fg == root || root == failedRoot) return;
+                uint pid;
+                GetWindowThreadProcessId(root, out pid);
+                if (pid == myPid) return; // never activate Autoclicker itself
+                ActivateRoot(root, fg);
+            }
+            catch { }
+        }
+
+        static void ActivateRoot(IntPtr root, IntPtr fg)
+        {
+            try
+            {
+                if (root == IntPtr.Zero || root == failedRoot) return;
+                uint fgPid;
+                uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out fgPid);
+                uint me = GetCurrentThreadId();
+                bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+                try
+                {
+                    BringWindowToTop(root);
+                    SetForegroundWindow(root);
+                }
+                finally { if (attached) AttachThreadInput(me, fgThread, false); }
+
+                for (int i = 0; i < 15 && GetForegroundWindow() != root; i++) Thread.Sleep(20);
+                if (GetForegroundWindow() == root) Thread.Sleep(60); // let the app finish activating
+                else failedRoot = root;
+            }
+            catch { }
+        }
+
+        static void Buttons(int button, out uint down, out uint up)
+        {
+            if (button == 1) { down = 0x0008; up = 0x0010; }       // right
+            else if (button == 2) { down = 0x0020; up = 0x0040; }  // middle
+            else { down = 0x0002; up = 0x0004; }                   // left
+        }
+
+        /// <summary>Press and release, holding for <paramref name="holdMs"/>. The release is always sent.</summary>
+        static void Press(int button, int holdMs)
+        {
+            uint down, up;
+            Buttons(button, out down, out up);
+            SendMouse(down, 0, 0);
+            try
+            {
+                // long holds (hold-click mode) stay responsive to Stop / timers
+                var t = Stopwatch.StartNew();
+                while (holdMs > 0 && t.ElapsedMilliseconds < holdMs)
+                {
+                    int left = holdMs - (int)t.ElapsedMilliseconds;
+                    if (left > 0) Thread.Sleep(Math.Min(left, 25));
+                    if (!running || (hasDeadline && Environment.TickCount - deadline >= 0)) break;
+                }
+            }
+            finally { SendMouse(up, 0, 0); }
+        }
+
+        static void PressN(int button, bool dbl, int holdMs)
+        {
+            Press(button, holdMs);
+            if (dbl)
+            {
+                Thread.Sleep(Math.Max(1, Math.Min(60, holdMs)));
+                Press(button, holdMs);
+            }
+        }
+
+    }
+#pragma warning restore 649, 169
+}

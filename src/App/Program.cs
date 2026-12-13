@@ -1,0 +1,70 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace AC
+{
+    static class Program
+    {
+        // Named events: a second launch asks the running app to show itself;
+        // the installer asks it to exit before updating/uninstalling.
+        public const string ShowEventName = "Autoclicker.Show.5b8e";
+        public const string ExitEventName = "Autoclicker.Exit.5b8e";
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            try { Native.SetProcessDPIAware(); } catch { }
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.ThreadException += (s, e) => ShowError(e.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowError(e.ExceptionObject as Exception);
+
+            bool background = args.Any(a => a.Trim('-', '/').Equals("background", StringComparison.OrdinalIgnoreCase));
+
+            bool first;
+            using (var mtx = new Mutex(true, "Autoclicker.SingleInstance.5b8e", out first))
+            {
+                if (!first)
+                {
+                    EventWaitHandle h;
+                    if (EventWaitHandle.TryOpenExisting(ShowEventName, out h)) using (h) h.Set();
+                    return;
+                }
+
+                using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = Math.Max(1f, g.DpiX / 96f);
+                Application.AddMessageFilter(new WheelRedirect());
+
+                using (var showEvt = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName))
+                using (var exitEvt = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName))
+                {
+                    var form = new MainForm(background);
+                    var listener = new Thread(() =>
+                    {
+                        while (true)
+                        {
+                            int i = WaitHandle.WaitAny(new WaitHandle[] { showEvt, exitEvt });
+                            try
+                            {
+                                if (!form.IsHandleCreated || form.IsDisposed) continue;
+                                if (i == 0) form.BeginInvoke(new Action(form.ShowFromTray));
+                                else { form.BeginInvoke(new Action(form.ExitApp)); return; }
+                            }
+                            catch { return; }
+                        }
+                    }) { IsBackground = true };
+                    listener.Start();
+                    Application.Run(form);
+                }
+            }
+        }
+
+        static void ShowError(Exception ex)
+        {
+            MessageBox.Show("Something went wrong:\n\n" + (ex == null ? "Unknown error" : ex.Message),
+                "Autoclicker", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+}

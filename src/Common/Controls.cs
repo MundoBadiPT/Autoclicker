@@ -1,0 +1,697 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.Windows.Forms;
+
+namespace AC
+{
+    /// <summary>Base for all custom-drawn controls.</summary>
+    public class SkControl : Control
+    {
+        protected bool hover, pressed;
+        bool locked;
+
+        public event EventHandler Pressed;
+
+        public SkControl()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.Selectable, false);
+            TabStop = false;
+        }
+
+        public bool Locked
+        {
+            get { return locked; }
+            set { if (locked != value) { locked = value; OnLockedChanged(); Invalidate(); } }
+        }
+
+        public virtual bool Clickable { get { return true; } }
+        protected float Alpha { get { return locked ? 0.4f : 1f; } }
+
+        protected virtual void OnLockedChanged() { }
+        protected virtual bool Hit(Point p) { return true; }
+        protected virtual void OnPress(Point p) { RaisePressed(); }
+        protected void RaisePressed() { var h = Pressed; if (h != null) h(this, EventArgs.Empty); }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            bool h = Hit(e.Location);
+            Cursor = (h && Clickable && !locked) ? Cursors.Hand : Cursors.Default;
+            if (h != hover) { hover = h; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            if (hover || pressed) { hover = false; pressed = false; Invalidate(); }
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            // Clicking any custom control takes focus away from text boxes, so typed values commit.
+            var f = FindForm();
+            if (f != null && f.ActiveControl != null && !Contains(f.ActiveControl)) f.ActiveControl = null;
+            if (e.Button == MouseButtons.Left && Hit(e.Location) && !locked && Clickable) { pressed = true; Invalidate(); }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            bool was = pressed;
+            pressed = false;
+            Invalidate();
+            base.OnMouseUp(e);
+            if (was && e.Button == MouseButtons.Left && Hit(e.Location) && !locked) OnPress(e.Location);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(BackColor);
+            Theme.Hi(e.Graphics);
+            Draw(e.Graphics);
+        }
+
+        protected virtual void Draw(Graphics g) { }
+    }
+
+    /// <summary>Rounded card with a small caps title.</summary>
+    public class Card : Panel
+    {
+        public string Title = "";
+
+        public Card()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.Bg;
+            SetStyle(ControlStyles.ResizeRedraw, true);
+        }
+
+        public T Add<T>(T c, float x, float y, float w, float h) where T : Control
+        {
+            c.Bounds = new Rectangle(Theme.S(x), Theme.S(y), Theme.S(w), Theme.S(h));
+            c.BackColor = Theme.Card;
+            Controls.Add(c);
+            return c;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Theme.Hi(g);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var p = Theme.Round(r, Theme.SF(14)))
+            using (var b = new SolidBrush(Theme.Card))
+            using (var pen = new Pen(Theme.CardBorder, 1f))
+            {
+                g.FillPath(b, p);
+                g.DrawPath(pen, p);
+            }
+            Theme.DrawText(g, Title, Theme.F(11f, true), Theme.Muted,
+                new RectangleF(Theme.SF(16), Theme.SF(9), Width - Theme.SF(32), Theme.SF(22)), StringAlignment.Near);
+        }
+    }
+
+    /// <summary>Plain or clickable text.</summary>
+    public class TextLabel : SkControl
+    {
+        public Font TextFont = Theme.F(13);
+        public Color Color = Theme.Text;
+        public Color HoverColor = Theme.Accent2;
+        public StringAlignment Align = StringAlignment.Near;
+        public StringAlignment VAlign = StringAlignment.Center;
+        public bool Wrap;
+        public bool IsLink;
+
+        public override bool Clickable { get { return IsLink; } }
+
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
+
+        protected override void Draw(Graphics g)
+        {
+            Color c = (IsLink && hover) ? HoverColor : Color;
+            Theme.DrawText(g, Text, TextFont, Theme.Fade(c, Alpha), new RectangleF(0, 0, Width, Height), Align, VAlign, Wrap);
+        }
+    }
+
+    /// <summary>Pill-shaped segmented selector with a sliding highlight.</summary>
+    public class Segmented : SkControl
+    {
+        readonly string[] items;
+        int sel;
+        float pos;
+        int hov = -1;
+        readonly Timer anim = new Timer { Interval = 15 };
+        public float FontPx = 12.5f;
+        public string[] Icons;
+        public Color TrackColor = Theme.Track;
+        public bool Border;
+        public float[] Weights;          // relative widths (default: equal)
+        public string[] Tooltips;        // shown when hovering a segment
+        readonly ToolTip tip = new ToolTip();
+
+        public event EventHandler Changed;
+
+        public Segmented(params string[] items)
+        {
+            this.items = items;
+            anim.Tick += (s, e) =>
+            {
+                pos += (sel - pos) * 0.32f;
+                if (Math.Abs(sel - pos) < 0.01f) { pos = sel; anim.Stop(); }
+                Invalidate();
+            };
+        }
+
+        public int SelectedIndex
+        {
+            get { return sel; }
+            set
+            {
+                if (value < 0 || value >= items.Length || value == sel) return;
+                sel = value;
+                if (IsHandleCreated && Visible) anim.Start(); else pos = sel;
+                Invalidate();
+                var h = Changed; if (h != null) h(this, EventArgs.Empty);
+            }
+        }
+
+        float[] Edges()
+        {
+            int n = items.Length;
+            float pad = Theme.SF(3), total = Width - 2 * pad, sum = 0;
+            for (int i = 0; i < n; i++) sum += Weights != null && i < Weights.Length ? Weights[i] : 1f;
+            var e = new float[n + 1];
+            e[0] = pad;
+            float acc = 0;
+            for (int i = 0; i < n; i++)
+            {
+                acc += Weights != null && i < Weights.Length ? Weights[i] : 1f;
+                e[i + 1] = pad + total * acc / sum;
+            }
+            return e;
+        }
+
+        int IndexAt(Point p)
+        {
+            var e = Edges();
+            for (int i = 0; i < items.Length; i++) if (p.X < e[i + 1]) return i;
+            return items.Length - 1;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int i = IndexAt(e.Location);
+            if (i != hov)
+            {
+                hov = i;
+                Invalidate();
+                if (Tooltips != null) tip.SetToolTip(this, i >= 0 && i < Tooltips.Length ? Tooltips[i] : null);
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { hov = -1; base.OnMouseLeave(e); }
+
+        protected override void OnPress(Point p) { SelectedIndex = IndexAt(p); }
+
+        protected override void Draw(Graphics g)
+        {
+            float pad = Theme.SF(3);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var path = Theme.Round(r, Theme.SF(10)))
+            using (var b = new SolidBrush(TrackColor))
+            {
+                g.FillPath(b, path);
+                if (Border) using (var pen = new Pen(Theme.CardBorder, 1f)) g.DrawPath(pen, path);
+            }
+
+            var ed = Edges();
+            int i0 = Math.Max(0, Math.Min(items.Length - 1, (int)Math.Floor(pos)));
+            int i1 = Math.Min(items.Length - 1, i0 + 1);
+            float t = pos - i0;
+            float px = ed[i0] + (ed[i1] - ed[i0]) * t;
+            float pw = (ed[i0 + 1] - ed[i0]) + ((ed[i1 + 1] - ed[i1]) - (ed[i0 + 1] - ed[i0])) * t;
+            var pill = new RectangleF(px, pad, pw, Height - 2 * pad);
+            using (var path = Theme.Round(pill, Theme.SF(8)))
+            using (var b = Theme.Grad(pill, false, Alpha))
+                g.FillPath(b, path);
+
+            for (int i = 0; i < items.Length; i++)
+            {
+                var cell = new RectangleF(ed[i], 0, ed[i + 1] - ed[i], Height);
+                Color c = Theme.Fade(i == sel ? Color.White : (i == hov && !Locked ? Theme.Text : Theme.Muted), Alpha);
+                var font = Theme.F(FontPx, true);
+                if (Icons != null && i < Icons.Length && Icons[i] != null && items[i].Length == 0)
+                {
+                    float isz = Theme.SF(FontPx + 4);
+                    Glyphs.Draw(g, Icons[i], cell.X + cell.Width / 2f, cell.Y + cell.Height / 2f, isz, c);
+                }
+                else if (Icons != null && i < Icons.Length && Icons[i] != null)
+                {
+                    float isz = Theme.SF(FontPx + 3), gap = Theme.SF(FontPx < 12 ? 5 : 7);
+                    float tw = g.MeasureString(items[i], font).Width;
+                    float x0 = cell.X + (cell.Width - isz - gap - tw) / 2f;
+                    Glyphs.Draw(g, Icons[i], x0 + isz / 2f, cell.Y + cell.Height / 2f, isz, c);
+                    Theme.DrawText(g, items[i], font, c, new RectangleF(x0 + isz + gap, cell.Y, tw + Theme.SF(4), cell.Height), StringAlignment.Near);
+                }
+                else Theme.DrawText(g, items[i], font, c, cell);
+            }
+        }
+    }
+
+    /// <summary>iOS-style on/off switch.</summary>
+    public class ToggleSwitch : SkControl
+    {
+        bool on;
+        float k;
+        readonly Timer anim = new Timer { Interval = 15 };
+        public event EventHandler Changed;
+
+        public ToggleSwitch()
+        {
+            anim.Tick += (s, e) =>
+            {
+                float t = on ? 1f : 0f;
+                k += (t - k) * 0.3f;
+                if (Math.Abs(t - k) < 0.01f) { k = t; anim.Stop(); }
+                Invalidate();
+            };
+        }
+
+        public bool Checked
+        {
+            get { return on; }
+            set
+            {
+                if (on == value) return;
+                on = value;
+                if (IsHandleCreated && Visible) anim.Start(); else k = on ? 1 : 0;
+                Invalidate();
+                var h = Changed; if (h != null) h(this, EventArgs.Empty);
+            }
+        }
+
+        protected override void OnPress(Point p) { Checked = !Checked; }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            float rad = r.Height / 2f;
+            using (var path = Theme.Round(r, rad))
+            {
+                using (var b = new SolidBrush(Theme.Fade(hover && !Locked ? Theme.Mix(Theme.SwitchOff, Color.White, 0.08f) : Theme.SwitchOff, Alpha)))
+                    g.FillPath(b, path);
+                if (k > 0.01f)
+                    using (var b = Theme.Grad(r, false, k * Alpha))
+                        g.FillPath(b, path);
+            }
+            float m = Theme.SF(3);
+            float d = r.Height - 2 * m;
+            float x = r.X + m + k * (r.Width - 2 * m - d);
+            using (var b = new SolidBrush(Theme.Fade(Color.White, Alpha)))
+                g.FillEllipse(b, x, r.Y + m, d, d);
+        }
+    }
+
+    /// <summary>Number box with - and + buttons. Hold a button to repeat.</summary>
+    public class Stepper : SkControl
+    {
+        readonly TextBox tb;
+        double val, min = 0, max = 100;
+        public int Decimals = 0;
+        public Func<double, double> StepFn = v => 1;
+        public event EventHandler ValueChanged;
+        readonly Timer rep = new Timer();
+        int repDir, zone;
+
+        public Stepper()
+        {
+            tb = new TextBox
+            {
+                BorderStyle = BorderStyle.None,
+                TextAlign = HorizontalAlignment.Center,
+                BackColor = Theme.Track,
+                ForeColor = Theme.Text,
+                Font = Theme.F(15f, true),
+                TabStop = false
+            };
+            Controls.Add(tb);
+            tb.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter) { Commit(); e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Up) { Commit(); Step(1); e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Down) { Commit(); Step(-1); e.SuppressKeyPress = true; }
+                else if (e.Control && e.KeyCode == Keys.A) { tb.SelectAll(); e.SuppressKeyPress = true; }
+            };
+            tb.Leave += (s, e) => Commit();
+            // clicking into the box selects the whole number, so typing replaces it
+            bool selectOnUp = false;
+            tb.Enter += (s, e) => { selectOnUp = true; tb.BeginInvoke(new Action(tb.SelectAll)); };
+            tb.MouseUp += (s, e) => { if (selectOnUp) { tb.SelectAll(); selectOnUp = false; } };
+            rep.Tick += (s, e) => { rep.Interval = 55; Step(repDir); };
+        }
+
+        public float ZoneScale = 1f;
+        float Zone { get { return Height * ZoneScale; } }
+        public float FontPx { set { tb.Font = Theme.F(value, true); PerformLayout(); } }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int z = (int)Zone;
+            tb.Width = Math.Max(10, Width - 2 * z);
+            tb.Left = z;
+            tb.Top = (Height - tb.Height) / 2;
+        }
+
+        public void SetRange(double mn, double mx) { min = mn; max = mx; SetValue(val, false); }
+
+        public double Value
+        {
+            get { return val; }
+            set { SetValue(value, true); }
+        }
+
+        void SetValue(double v, bool raise)
+        {
+            if (double.IsNaN(v) || double.IsInfinity(v)) v = val;
+            v = Math.Max(min, Math.Min(max, Math.Round(v, Decimals)));
+            bool changed = v != val;
+            val = v;
+            tb.Text = Format(v);
+            Invalidate();
+            if (changed && raise) { var h = ValueChanged; if (h != null) h(this, EventArgs.Empty); }
+        }
+
+        string Format(double v)
+        {
+            string fmt = Decimals > 0 ? "#,##0." + new string('#', Decimals) : "#,##0";
+            return v.ToString(fmt, CultureInfo.CurrentCulture);
+        }
+
+        public void Commit()
+        {
+            string t = tb.Text.Trim().Replace(" ", "").Replace(" ", "");
+            double v;
+            if (!double.TryParse(t, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out v) &&
+                !double.TryParse(t.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+                v = val;
+            SetValue(v, true);
+        }
+
+        void Step(int dir)
+        {
+            if (Locked) return;
+            double s = StepFn(dir > 0 ? val : val - 1e-9);
+            double nv = Math.Round((val + dir * s) / s) * s;
+            SetValue(nv, true);
+        }
+
+        protected override void OnLockedChanged()
+        {
+            tb.ReadOnly = Locked;
+            tb.ForeColor = Locked ? Theme.Faint : Theme.Text;
+            if (Locked) rep.Stop();
+        }
+
+        int ZoneAt(Point p) { return p.X < Zone ? -1 : (p.X > Width - Zone ? 1 : 0); }
+        protected override bool Hit(Point p) { return ZoneAt(p) != 0; }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int z = ZoneAt(e.Location);
+            if (z != zone) { zone = z; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { zone = 0; rep.Stop(); base.OnMouseLeave(e); }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            int z = ZoneAt(e.Location);
+            if (e.Button == MouseButtons.Left && z != 0 && !Locked)
+            {
+                Commit();
+                repDir = z;
+                Step(z);
+                rep.Interval = 420;
+                rep.Start();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e) { rep.Stop(); base.OnMouseUp(e); }
+        protected override void OnPress(Point p) { }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            float rad = Theme.SF(10);
+            using (var path = Theme.Round(r, rad))
+            using (var b = new SolidBrush(Theme.Track))
+                g.FillPath(b, path);
+
+            float z = Zone;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var zr = side < 0 ? new RectangleF(r.X + Theme.SF(3), r.Y + Theme.SF(3), z - Theme.SF(6), r.Height - Theme.SF(6))
+                                  : new RectangleF(r.Right - z + Theme.SF(3), r.Y + Theme.SF(3), z - Theme.SF(6), r.Height - Theme.SF(6));
+                bool hz = zone == side && !Locked;
+                if (hz)
+                {
+                    using (var path = Theme.Round(zr, Theme.SF(8)))
+                    using (var b = new SolidBrush(pressed ? Theme.Mix(Theme.TrackHover, Color.White, 0.08f) : Theme.TrackHover))
+                        g.FillPath(b, path);
+                }
+                float cx = zr.X + zr.Width / 2f, cy = zr.Y + zr.Height / 2f, a = Math.Min(Theme.SF(5), zr.Width * 0.3f);
+                using (var pen = new Pen(Theme.Fade(hz ? Theme.Text : Theme.Muted, Alpha), Theme.SF(1.8f)))
+                {
+                    pen.StartCap = pen.EndCap = LineCap.Round;
+                    g.DrawLine(pen, cx - a, cy, cx + a, cy);
+                    if (side > 0) g.DrawLine(pen, cx, cy - a, cx, cy + a);
+                }
+            }
+        }
+    }
+
+    /// <summary>Rounded button. Primary/Danger use the gradient.</summary>
+    public class PillButton : SkControl
+    {
+        public bool Primary, Danger;
+        public string Icon;
+        public float FontPx = 12.5f;
+
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            if (pressed) r.Inflate(-Theme.SF(1), -Theme.SF(1));
+            using (var path = Theme.Round(r, Math.Min(Theme.SF(12), r.Height / 2f)))
+            {
+                if (Primary || Danger)
+                {
+                    using (var b = Theme.Grad(r, Danger, Alpha)) g.FillPath(b, path);
+                    if (hover && !Locked)
+                        using (var b = new SolidBrush(Color.FromArgb(pressed ? 10 : 28, 255, 255, 255))) g.FillPath(b, path);
+                }
+                else
+                {
+                    Color c = hover && !Locked ? Theme.TrackHover : Theme.Track;
+                    using (var b = new SolidBrush(c)) g.FillPath(b, path);
+                    using (var pen = new Pen(Theme.CardBorder, 1f)) g.DrawPath(pen, path);
+                }
+            }
+
+            Color fg = Theme.Fade((Primary || Danger) ? Color.White : Theme.Text, Alpha);
+            var font = Theme.F(FontPx, true);
+            string txt = Text ?? "";
+            float tw = txt.Length > 0 ? g.MeasureString(txt, font).Width : 0;
+            float isz = Theme.SF(FontPx + 2.5f);
+            float icon = Icon != null ? isz + (txt.Length > 0 ? Theme.SF(7) : 0) : 0;
+            float x = (Width - tw - icon) / 2f;
+            if (Icon != null) Glyphs.Draw(g, Icon, x + isz / 2f, Height / 2f, isz, fg);
+            if (txt.Length > 0)
+                Theme.DrawText(g, txt, font, fg, new RectangleF(x + icon, 0, tw + Theme.SF(4), Height), StringAlignment.Near);
+        }
+    }
+
+    /// <summary>Title bar buttons.</summary>
+    public class IconButton : SkControl
+    {
+        public enum Kind { Close, Minimize, Pin }
+        public Kind Glyph;
+        bool active;
+        public bool Active { get { return active; } set { active = value; Invalidate(); } }
+
+        protected override void Draw(Graphics g)
+        {
+            bool close = Glyph == Kind.Close;
+            if (hover)
+                using (var b = new SolidBrush(close ? Color.FromArgb(232, 17, 35) : Theme.TrackHover))
+                    g.FillRectangle(b, ClientRectangle);
+
+            Color c = hover ? (close ? Color.White : Theme.Text) : (active ? Theme.Accent2 : Theme.Muted);
+            float cx = Width / 2f, cy = Height / 2f, a = Theme.SF(5);
+            using (var pen = new Pen(c, Theme.SF(1.3f)))
+            {
+                if (Glyph == Kind.Close)
+                {
+                    g.DrawLine(pen, cx - a, cy - a, cx + a, cy + a);
+                    g.DrawLine(pen, cx - a, cy + a, cx + a, cy - a);
+                }
+                else if (Glyph == Kind.Minimize)
+                {
+                    g.DrawLine(pen, cx - a, cy, cx + a, cy);
+                }
+                else
+                {
+                    float s = Theme.SF(9);
+                    var back = new RectangleF(cx - s / 2 - Theme.SF(2.5f), cy - s / 2 - Theme.SF(2.5f), s, s);
+                    var front = new RectangleF(cx - s / 2 + Theme.SF(2.5f), cy - s / 2 + Theme.SF(2.5f), s, s);
+                    using (var p = Theme.Round(back, Theme.SF(2))) g.DrawPath(pen, p);
+                    using (var p = Theme.Round(front, Theme.SF(2)))
+                    {
+                        using (var b = new SolidBrush(hover ? Theme.TrackHover : BackColor)) g.FillPath(b, p);
+                        if (active) using (var b = new SolidBrush(Theme.Fade(Theme.Accent2, 0.35f))) g.FillPath(b, p);
+                        g.DrawPath(pen, p);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>The big round Start / Stop button.</summary>
+    public class StartButton : SkControl
+    {
+        public enum Mode { Idle, Countdown, Running }
+        Mode mode = Mode.Idle;
+        int count;
+        float hov;
+        string keyLabel = "F6";
+        public string KeyLabel { get { return keyLabel; } set { keyLabel = value ?? ""; Invalidate(); } }
+        readonly Timer anim = new Timer { Interval = 16 };
+
+        public StartButton()
+        {
+            anim.Tick += (s, e) =>
+            {
+                float t = (hover && !Locked) ? 1f : 0f;
+                hov += (t - hov) * 0.22f;
+                if (Math.Abs(t - hov) < 0.01f) hov = t;
+                Invalidate();
+                if (mode == Mode.Idle && hov == t) anim.Stop();
+            };
+        }
+
+        public void SetState(Mode m, int countdown)
+        {
+            if (m == mode && countdown == count) return;
+            mode = m;
+            count = countdown;
+            anim.Start();
+            Invalidate();
+        }
+
+        float R { get { return Math.Min(Width, Height) * 0.36f; } }
+
+        protected override bool Hit(Point p)
+        {
+            float dx = p.X - Width / 2f, dy = p.Y - Height / 2f;
+            return dx * dx + dy * dy <= R * R;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); anim.Start(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); anim.Start(); }
+
+        protected override void Draw(Graphics g)
+        {
+            bool danger = mode == Mode.Running;
+            float cx = Width / 2f, cy = Height / 2f;
+            float R0 = R * (pressed ? 0.97f : 1f);
+            Color glowC = danger ? Theme.Danger1 : Theme.Accent1;
+
+            // soft glow
+            float gr = Math.Min(Width, Height) / 2f - 1;
+            using (var gp = new GraphicsPath())
+            {
+                gp.AddEllipse(cx - gr, cy - gr, gr * 2, gr * 2);
+                using (var pb = new PathGradientBrush(gp))
+                {
+                    float glow = mode == Mode.Idle ? 0.30f + 0.25f * hov : 0.55f;
+                    pb.CenterColor = Theme.Fade(glowC, glow);
+                    pb.SurroundColors = new[] { Theme.Fade(glowC, 0f) };
+                    float f = R0 / gr;
+                    pb.FocusScales = new PointF(f, f);
+                    g.FillPath(pb, gp);
+                }
+            }
+
+            // pulse rings while running / counting down
+            if (mode != Mode.Idle)
+            {
+                int period = mode == Mode.Running ? 1300 : 1000;
+                for (int i = 0; i < 2; i++)
+                {
+                    float ph = ((Environment.TickCount + i * period / 2) % period) / (float)period;
+                    float rr = R0 + Theme.SF(4) + ph * (gr - R0 - Theme.SF(6));
+                    using (var pen = new Pen(Theme.Fade(danger ? Theme.Danger2 : Theme.Accent2, (1 - ph) * 0.7f), Theme.SF(2)))
+                        g.DrawEllipse(pen, cx - rr, cy - rr, rr * 2, rr * 2);
+                }
+            }
+
+            // button body
+            var body = new RectangleF(cx - R0, cy - R0, R0 * 2, R0 * 2);
+            using (var b = Theme.Grad(body, danger, Alpha)) g.FillEllipse(b, body);
+            if (hov > 0)
+                using (var b = new SolidBrush(Color.FromArgb((int)(26 * hov), 255, 255, 255))) g.FillEllipse(b, body);
+            var inner = body;
+            inner.Inflate(-Theme.SF(7), -Theme.SF(7));
+            using (var pen = new Pen(Color.FromArgb(45, 255, 255, 255), Theme.SF(1.5f))) g.DrawEllipse(pen, inner);
+
+            // label
+            string big, small;
+            if (mode == Mode.Countdown) { big = count.ToString(); small = "get ready"; }
+            else if (mode == Mode.Running) { big = "STOP"; small = keyLabel; }
+            else { big = "START"; small = keyLabel; }
+            float bigPx = mode == Mode.Countdown ? 44f : 22f;
+            Theme.DrawText(g, big, Theme.F(bigPx, true), Color.White,
+                new RectangleF(body.X, cy - Theme.SF(bigPx) * 0.85f, body.Width, Theme.SF(bigPx) * 1.4f));
+            Theme.DrawText(g, small, Theme.F(11.5f, true), Color.FromArgb(200, 255, 255, 255),
+                new RectangleF(body.X, cy + Theme.SF(mode == Mode.Countdown ? 24 : 16), body.Width, Theme.SF(18)));
+        }
+    }
+
+    /// <summary>Keycap hints: [F6] Start / Stop.</summary>
+    public class HotkeyHint : SkControl
+    {
+        public string[][] Rows = new string[0][];
+        public float RowH = 28;
+        public override bool Clickable { get { return false; } }
+
+        protected override void Draw(Graphics g)
+        {
+            float y = 0, rowH = Theme.SF(RowH);
+            foreach (var row in Rows)
+            {
+                float tw = g.MeasureString(row[0], Theme.F(11f, true)).Width;
+                var cap = new RectangleF(0.5f, y + Theme.SF(3), Math.Max(Theme.SF(32), tw + Theme.SF(12)), Theme.SF(22));
+                using (var p = Theme.Round(cap, Theme.SF(6)))
+                using (var b = new SolidBrush(Theme.Card))
+                using (var pen = new Pen(Theme.CardBorder, 1f))
+                {
+                    g.FillPath(b, p);
+                    g.DrawPath(pen, p);
+                }
+                Theme.DrawText(g, row[0], Theme.F(11f, true), Theme.Text, cap);
+                Theme.DrawText(g, row[1], Theme.F(12.5f), Theme.Muted,
+                    new RectangleF(cap.Right + Theme.SF(10), y, Width - cap.Right - Theme.SF(10), rowH), StringAlignment.Near);
+                y += rowH;
+            }
+        }
+    }
+}

@@ -1,0 +1,159 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Web.Script.Serialization;
+
+namespace AC
+{
+    /// <summary>Checks GitHub releases for a newer version and downloads its installer.</summary>
+    static class Updater
+    {
+        public class Release
+        {
+            public Version Ver;
+            public string Tag, Name, Notes, Page, AssetUrl;
+            public long AssetSize;
+        }
+
+        public static Version Current { get { return Parse(AppInfo.Version); } }
+
+        public static Version Parse(string tag)
+        {
+            tag = (tag ?? "").Trim().TrimStart('v', 'V');
+            int cut = tag.IndexOfAny(new[] { '-', '+', ' ' });
+            if (cut > 0) tag = tag.Substring(0, cut);
+            Version v;
+            if (!Version.TryParse(tag.Contains(".") ? tag : tag + ".0", out v)) return null;
+            return new Version(v.Major, v.Minor, Math.Max(0, v.Build));
+        }
+
+        static void Prepare()
+        {
+            try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072 | (SecurityProtocolType)12288; } // TLS 1.2 / 1.3
+            catch { try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { } }
+        }
+
+        /// <summary>Latest published release, or null if none. Throws on network problems. Runs on a background thread.</summary>
+        public static Release Latest()
+        {
+            Prepare();
+            var req = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/" + AppInfo.Repo + "/releases/latest");
+            req.UserAgent = "Autoclicker-Updater/" + AppInfo.Version;
+            req.Accept = "application/vnd.github+json";
+            req.Timeout = 15000;
+            req.ReadWriteTimeout = 15000;
+            try
+            {
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream()))
+                    return FromJson(sr.ReadToEnd());
+            }
+            catch (WebException ex)
+            {
+                var r = ex.Response as HttpWebResponse;
+                if (r != null && r.StatusCode == HttpStatusCode.NotFound) return null;   // no releases yet
+                throw;
+            }
+        }
+
+        /// <summary>Reads GitHub's release JSON. Only accepts an installer hosted in this repo's releases.</summary>
+        public static Release FromJson(string json)
+        {
+            var js = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
+            var d = js.DeserializeObject(json) as Dictionary<string, object>;
+            if (d == null) return null;
+            if (Bool(d, "draft") || Bool(d, "prerelease")) return null;
+            var rel = new Release
+            {
+                Tag = Str(d, "tag_name"),
+                Name = Str(d, "name"),
+                Notes = Str(d, "body"),
+                Page = Str(d, "html_url")
+            };
+            rel.Ver = Parse(rel.Tag);
+            if (rel.Ver == null) return null;
+            if (!rel.Page.StartsWith(AppInfo.RepoUrl + "/", StringComparison.OrdinalIgnoreCase)) rel.Page = AppInfo.RepoUrl + "/releases";
+            string prefix = AppInfo.RepoUrl + "/releases/download/";
+            var assets = d.ContainsKey("assets") ? d["assets"] as IEnumerable : null;
+            if (assets != null)
+                foreach (var o in assets)
+                {
+                    var a = o as Dictionary<string, object>;
+                    if (a == null) continue;
+                    string name = Str(a, "name"), url = Str(a, "browser_download_url");
+                    if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.IndexOf("setup", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                    rel.AssetUrl = url;
+                    object sz;
+                    if (a.TryGetValue("size", out sz)) try { rel.AssetSize = Convert.ToInt64(sz); } catch { }
+                    break;
+                }
+            return rel;
+        }
+
+        static string Str(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? v.ToString() : ""; }
+        static bool Bool(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v is bool && (bool)v; }
+
+        public static bool IsNewer(Release r) { return r != null && r.Ver != null && r.Ver > Current; }
+
+        /// <summary>Downloads the installer to a temp folder and checks it. Returns its path.</summary>
+        public static string Download(Release r, Action<int> progress, Func<bool> cancelled)
+        {
+            if (string.IsNullOrEmpty(r.AssetUrl)) throw new Exception("This release has no installer attached.");
+            Prepare();
+            string dir = Path.Combine(Path.GetTempPath(), "Autoclicker Update");
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, "Autoclicker Setup " + r.Ver + ".exe");
+            string part = path + ".part";
+            var req = (HttpWebRequest)WebRequest.Create(r.AssetUrl);
+            req.UserAgent = "Autoclicker-Updater/" + AppInfo.Version;
+            req.Timeout = 20000;
+            req.ReadWriteTimeout = 30000;
+            req.AllowAutoRedirect = true;
+            using (var resp = (HttpWebResponse)req.GetResponse())
+            using (var src = resp.GetResponseStream())
+            using (var dst = File.Create(part))
+            {
+                long total = r.AssetSize > 0 ? r.AssetSize : resp.ContentLength;
+                var buf = new byte[65536];
+                long got = 0;
+                int n, last = -1;
+                while ((n = src.Read(buf, 0, buf.Length)) > 0)
+                {
+                    if (cancelled()) throw new OperationCanceledException();
+                    dst.Write(buf, 0, n);
+                    got += n;
+                    if (got > 200L * 1024 * 1024) throw new Exception("The download is too big.");
+                    int pct = total > 0 ? (int)(got * 100 / total) : 0;
+                    if (pct != last) { last = pct; progress(Math.Min(100, pct)); }
+                }
+                if (r.AssetSize > 0 && got != r.AssetSize) throw new Exception("The download was incomplete. Please try again.");
+            }
+            Check(part, r);
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(part, path);
+            return path;
+        }
+
+        /// <summary>The file must be a Windows program that says it's the Autoclicker installer for that version.</summary>
+        static void Check(string file, Release r)
+        {
+            using (var f = File.OpenRead(file))
+                if (f.Length < 4096 || f.ReadByte() != 'M' || f.ReadByte() != 'Z') throw new Exception("The download isn't a valid installer.");
+            var vi = FileVersionInfo.GetVersionInfo(file);
+            if (!string.Equals(vi.ProductName, "Autoclicker", StringComparison.OrdinalIgnoreCase))
+                throw new Exception("The download isn't the Autoclicker installer.");
+            var pv = Parse(vi.ProductVersion);
+            if (pv == null || pv < r.Ver) throw new Exception("The installer's version doesn't match the release.");
+        }
+
+        /// <summary>Starts the installer in update mode. It closes this app, updates and reopens it.</summary>
+        public static void RunInstaller(string path)
+        {
+            Process.Start(new ProcessStartInfo(path, "/update") { UseShellExecute = true });
+        }
+    }
+}

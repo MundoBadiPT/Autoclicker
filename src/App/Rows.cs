@@ -1,0 +1,558 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace AC
+{
+    static class RowColors
+    {
+        public static readonly Color Raised = Color.FromArgb(33, 35, 46);
+        public static readonly Color RaisedHover = Color.FromArgb(39, 42, 55);
+    }
+
+    /// <summary>One point in the sequence: number, position, button, extra wait, and edit actions.</summary>
+    class PointRow : SkControl
+    {
+        public readonly int Index;
+        public readonly ClickPoint P;
+        bool active;
+        readonly Stepper wait;
+        int zone = -1; // 0 coords, 1 button, 2 pick, 3 up, 4 down, 5 delete
+
+        public event Action<PointRow, string> Act;
+        static readonly string[] BtnNames = { "Left", "Right", "Middle" };
+        static readonly string[] IconKinds = { "crosshair", "up", "down", "trash" };
+
+        public PointRow(int index, ClickPoint p, bool last)
+        {
+            Index = index;
+            P = p;
+            wait = new Stepper { ZoneScale = 0.78f, Decimals = 0, BackColor = RowColors.Raised };
+            wait.FontPx = 12.5f;
+            wait.SetRange(0, 60000);
+            wait.StepFn = v => v < 100 ? 10 : v < 1000 ? 50 : v < 10000 ? 500 : 1000;
+            wait.Value = p.ExtraMs;
+            wait.ValueChanged += (s, e) => { P.ExtraMs = (int)wait.Value; Raise("changed"); };
+            Controls.Add(wait);
+            isLast = last;
+        }
+
+        readonly bool isLast;
+
+        public bool Active
+        {
+            get { return active; }
+            set { if (active != value) { active = value; Invalidate(); } }
+        }
+
+        void Raise(string what) { var h = Act; if (h != null) h(this, what); }
+
+        protected override void OnLockedChanged() { wait.Locked = Locked; }
+
+        RectangleF Badge { get { return new RectangleF(Theme.SF(8), (Height - Theme.SF(24)) / 2f, Theme.SF(24), Theme.SF(24)); } }
+        RectangleF Coords { get { return new RectangleF(Theme.SF(38), 0, Theme.SF(92), Height); } }
+        RectangleF Pill { get { return new RectangleF(Theme.SF(134), (Height - Theme.SF(26)) / 2f, Theme.SF(54), Theme.SF(26)); } }
+        RectangleF Icon(int k)
+        {
+            float s = Theme.SF(26);
+            return new RectangleF(Width - Theme.SF(6) - (4 - k) * Theme.SF(27), (Height - s) / 2f, s, s);
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            wait.SetBounds(Theme.S(194), (Height - Theme.S(28)) / 2, Theme.S(86), Theme.S(28));
+        }
+
+        int ZoneAt(Point p)
+        {
+            if (Coords.Contains(p)) return 0;
+            if (Pill.Contains(p)) return 1;
+            for (int k = 0; k < 4; k++) if (Icon(k).Contains(p)) return 2 + k;
+            return -1;
+        }
+
+        bool ZoneOn(int z)
+        {
+            if (z == 3) return Index > 0;
+            if (z == 4) return !isLast;
+            return z >= 0;
+        }
+
+        protected override bool Hit(Point p) { int z = ZoneAt(p); return z >= 0 && ZoneOn(z) && (!Locked || z == 0); }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int z = ZoneAt(e.Location);
+            if (z != zone) { zone = z; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { zone = -1; base.OnMouseLeave(e); }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            // coords stay clickable (to show the spot) even while clicking is running
+            if (Locked && pressed == false && e.Button == MouseButtons.Left && ZoneAt(e.Location) == 0) { Raise("ping"); return; }
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnPress(Point p)
+        {
+            switch (ZoneAt(p))
+            {
+                case 0: Raise("ping"); break;
+                case 1: P.Button = (P.Button + 1) % 3; Invalidate(); Raise("changed"); break;
+                case 2: Raise("pick"); break;
+                case 3: Raise("up"); break;
+                case 4: Raise("down"); break;
+                case 5: Raise("delete"); break;
+            }
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var path = Theme.Round(r, Theme.SF(10)))
+            {
+                using (var b = new SolidBrush(hover || zone >= 0 ? RowColors.RaisedHover : RowColors.Raised)) g.FillPath(b, path);
+                if (active) using (var pen = new Pen(Theme.Accent2, Theme.SF(1.5f))) g.DrawPath(pen, path);
+            }
+
+            // number badge
+            var bd = Badge;
+            if (active) using (var b = Theme.Grad(bd, false)) g.FillEllipse(b, bd);
+            else using (var b = new SolidBrush(Theme.Track)) g.FillEllipse(b, bd);
+            Theme.DrawText(g, (Index + 1).ToString(), Theme.F(11.5f, true), active ? Color.White : Theme.Text, bd);
+
+            // position (click to show it on screen)
+            Theme.DrawText(g, P.X + ", " + P.Y, Theme.F(12.5f, true), zone == 0 ? Theme.Accent2 : Theme.Text, Coords, StringAlignment.Near);
+
+            // mouse button (click to change)
+            var pl = Pill;
+            using (var path = Theme.Round(pl, Theme.SF(8)))
+            using (var b = new SolidBrush(zone == 1 && !Locked ? Theme.TrackHover : Theme.Track))
+                g.FillPath(b, path);
+            Theme.DrawText(g, BtnNames[P.Button], Theme.F(11.5f, true), Theme.Fade(zone == 1 ? Theme.Text : Theme.Muted, Alpha), pl);
+
+            Theme.DrawText(g, "ms", Theme.F(11f), Theme.Faint, new RectangleF(Theme.SF(283), 0, Theme.SF(22), Height), StringAlignment.Near);
+
+            // actions
+            for (int k = 0; k < 4; k++)
+            {
+                var ir = Icon(k);
+                int z = 2 + k;
+                bool en = ZoneOn(z) && !Locked;
+                bool hz = zone == z && en;
+                if (hz)
+                    using (var b = new SolidBrush(k == 3 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover))
+                        g.FillEllipse(b, ir);
+                Color c = !en ? Theme.Fade(Theme.Faint, 0.5f) : hz ? (k == 3 ? Theme.Danger1 : Theme.Text) : Theme.Muted;
+                Glyphs.Draw(g, IconKinds[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(14), c);
+            }
+        }
+    }
+
+    /// <summary>A saved session: name, summary, Load, auto-load link, export, delete (click twice to confirm).</summary>
+    class SessionRow : SkControl
+    {
+        public readonly SessionInfo Info;
+        int zone = -1;      // 0 load, 1 link, 2 export, 3 delete
+        bool confirm;
+        readonly Timer revert = new Timer { Interval = 3000 };
+        static readonly string[] Icons = { "link", "export", "trash" };
+
+        public event Action<SessionRow, string> Act;
+
+        public SessionRow(SessionInfo info)
+        {
+            Info = info;
+            revert.Tick += (s, e) => { revert.Stop(); confirm = false; Invalidate(); };
+        }
+
+        RectangleF IconR(int k)   // k: 0 link, 1 export, 2 delete
+        {
+            float s = Theme.SF(28);
+            return new RectangleF(Width - Theme.SF(8) - (3 - k) * Theme.SF(30), (Height - s) / 2f, s, s);
+        }
+        RectangleF LoadR { get { return new RectangleF(IconR(0).X - Theme.SF(8) - Theme.SF(70), (Height - Theme.SF(32)) / 2f, Theme.SF(70), Theme.SF(32)); } }
+
+        int ZoneAt(Point p)
+        {
+            if (LoadR.Contains(p)) return 0;
+            for (int k = 0; k < 3; k++) if (IconR(k).Contains(p)) return 1 + k;
+            return -1;
+        }
+        protected override bool Hit(Point p) { return ZoneAt(p) >= 0; }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int z = ZoneAt(e.Location);
+            if (z != zone) { zone = z; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { zone = -1; base.OnMouseLeave(e); }
+
+        void Raise(string w) { var h = Act; if (h != null) h(this, w); }
+
+        protected override void OnPress(Point p)
+        {
+            int z = ZoneAt(p);
+            if (z == 3 || (z == 0 && confirm))
+            {
+                if (!confirm) { confirm = true; revert.Start(); Invalidate(); return; }
+                revert.Stop();
+                Raise("delete");
+                return;
+            }
+            if (z == 0) Raise("load");
+            else if (z == 1) Raise("link");
+            else if (z == 2) Raise("export");
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var path = Theme.Round(r, Theme.SF(10)))
+            using (var b = new SolidBrush(zone >= 0 ? RowColors.RaisedHover : RowColors.Raised))
+                g.FillPath(b, path);
+
+            bool linked = !string.IsNullOrEmpty(Info.AutoApp);
+            float textW = LoadR.X - Theme.SF(20);
+            Theme.DrawText(g, Info.Name, Theme.F(13.5f, true), Theme.Text,
+                new RectangleF(Theme.SF(14), Theme.SF(7), textW, Height / 2f - Theme.SF(5)), StringAlignment.Near, StringAlignment.Far);
+            string sub = confirm ? "Click Delete again to remove it"
+                       : linked ? "Auto-loads with " + Info.AutoApp + "  \u00b7  " + Info.Summary
+                       : Info.Summary;
+            Theme.DrawText(g, sub, Theme.F(11.5f), confirm ? Theme.Danger1 : linked ? Theme.Accent2 : Theme.Muted,
+                new RectangleF(Theme.SF(14), Height / 2f + Theme.SF(1), textW, Height / 2f - Theme.SF(6)), StringAlignment.Near, StringAlignment.Near);
+
+            var lr = LoadR;
+            using (var path = Theme.Round(lr, Theme.SF(9)))
+            {
+                using (var b = Theme.Grad(lr, confirm, Alpha)) g.FillPath(b, path);
+                if (zone == 0 && !Locked) using (var b = new SolidBrush(Color.FromArgb(28, 255, 255, 255))) g.FillPath(b, path);
+            }
+            Theme.DrawText(g, confirm ? "Delete" : "Load", Theme.F(12.5f, true), Theme.Fade(Color.White, Alpha), lr);
+
+            for (int k = 0; k < 3; k++)
+            {
+                var ir = IconR(k);
+                bool hz = zone == k + 1 && !Locked;
+                if (hz) using (var b = new SolidBrush(k == 2 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover)) g.FillEllipse(b, ir);
+                Color c = k == 2 ? ((hz || confirm) ? Theme.Danger1 : Theme.Muted)
+                        : k == 0 && linked ? Theme.Accent2
+                        : hz ? Theme.Text : Theme.Muted;
+                Glyphs.Draw(g, Icons[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(15), Theme.Fade(c, Alpha));
+            }
+        }
+    }
+}
+
+namespace AC
+{
+    /// <summary>An image/color target: thumbnail, name, on/off, test (find it now) and delete.</summary>
+    class TargetRow : SkControl
+    {
+        public readonly Template T;
+        public readonly ToggleSwitch On;
+        readonly bool tooBig;
+        int zone = -1;     // 0 test, 1 delete
+        bool confirm;
+        readonly Timer revert = new Timer { Interval = 3000 };
+
+        public event Action<TargetRow, string> Act;
+
+        public TargetRow(Template t, bool enabled, bool tooBig)
+        {
+            T = t;
+            this.tooBig = tooBig;
+            On = new ToggleSwitch { BackColor = RowColors.Raised };
+            On.Checked = enabled;
+            On.Changed += (s, e) => Raise("toggle");
+            Controls.Add(On);
+            revert.Tick += (s, e) => { revert.Stop(); confirm = false; Invalidate(); };
+        }
+
+        void Raise(string w) { var h = Act; if (h != null) h(this, w); }
+
+        RectangleF Thumb { get { float s = Theme.SF(36); return new RectangleF(Theme.SF(8), (Height - s) / 2f, s, s); } }
+        RectangleF IconR(int k) { float s = Theme.SF(28); return new RectangleF(Width - Theme.SF(8) - (2 - k) * Theme.SF(30), (Height - s) / 2f, s, s); }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            On.SetBounds(Width - Theme.S(8) - Theme.S(60) - Theme.S(10) - Theme.S(40), (Height - Theme.S(22)) / 2, Theme.S(40), Theme.S(22));
+        }
+
+        protected override void OnLockedChanged() { On.Locked = Locked; }
+
+        int ZoneAt(Point p) { return IconR(0).Contains(p) ? 0 : IconR(1).Contains(p) ? 1 : -1; }
+        protected override bool Hit(Point p) { return ZoneAt(p) >= 0; }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int z = ZoneAt(e.Location);
+            if (z != zone) { zone = z; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { zone = -1; base.OnMouseLeave(e); }
+
+        protected override void OnPress(Point p)
+        {
+            int z = ZoneAt(p);
+            if (z == 0) Raise("test");
+            else if (z == 1)
+            {
+                if (!confirm) { confirm = true; revert.Start(); Invalidate(); return; }
+                revert.Stop();
+                Raise("delete");
+            }
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var path = Theme.Round(r, Theme.SF(10)))
+            using (var b = new SolidBrush(zone >= 0 ? RowColors.RaisedHover : RowColors.Raised))
+                g.FillPath(b, path);
+
+            // thumbnail on a checkerboard (shows transparency)
+            var th = Thumb;
+            using (var path = Theme.Round(th, Theme.SF(6)))
+            {
+                var st = g.Save();
+                g.SetClip(path);
+                float c = Theme.SF(6);
+                using (var b1 = new SolidBrush(Color.FromArgb(48, 50, 62)))
+                using (var b2 = new SolidBrush(Color.FromArgb(36, 38, 48)))
+                    for (float yy = th.Y; yy < th.Bottom; yy += c)
+                        for (float xx = th.X; xx < th.Right; xx += c)
+                            g.FillRectangle(((int)((xx - th.X) / c) + (int)((yy - th.Y) / c)) % 2 == 0 ? b1 : b2, xx, yy, c, c);
+                if (T.IsColor)
+                    using (var b = new SolidBrush(Color.FromArgb(255, Color.FromArgb(T.Color)))) g.FillRectangle(b, th);
+                else if (T.Thumb != null)
+                    g.DrawImage(T.Thumb, th);
+                g.Restore(st);
+            }
+
+            float tx = th.Right + Theme.SF(12);
+            float tw = On.Left - tx - Theme.SF(8);
+            Color fade = On.Checked ? Theme.Text : Theme.Muted;
+            Theme.DrawText(g, T.Name, Theme.F(13f, true), fade, new RectangleF(tx, Theme.SF(5), tw, Height / 2f - Theme.SF(3)), StringAlignment.Near, StringAlignment.Far);
+            string sub = confirm ? "Click delete again to remove the file" : tooBig ? "Too big for the search area. Crop it smaller" : T.Describe();
+            Theme.DrawText(g, sub, Theme.F(11.5f), confirm || tooBig ? Theme.Danger1 : Theme.Muted,
+                new RectangleF(tx, Height / 2f + Theme.SF(1), tw, Height / 2f - Theme.SF(4)), StringAlignment.Near, StringAlignment.Near);
+
+            string[] icons = { "eye", "trash" };
+            for (int k = 0; k < 2; k++)
+            {
+                var ir = IconR(k);
+                bool hz = zone == k && !Locked;
+                if (hz) using (var b = new SolidBrush(k == 1 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover)) g.FillEllipse(b, ir);
+                Color col = (k == 1 && (hz || confirm)) ? Theme.Danger1 : hz ? Theme.Text : Theme.Muted;
+                Glyphs.Draw(g, icons[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(15), Theme.Fade(col, Alpha));
+            }
+        }
+    }
+}
+
+namespace AC
+{
+    /// <summary>One macro step: number, type (click to change), its settings, and move/delete.</summary>
+    class StepRow : SkControl
+    {
+        public readonly int Index;
+        public readonly MacroStep S;
+        public KeyCapture Kc;
+        Stepper num;
+        InputBox text;
+        bool active;
+        readonly bool isLast;
+        int zone = -1;      // 0 type pill, 1 click-button pill, 2 up, 3 down, 4 delete
+        static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click" };
+        static readonly string[] BtnNames = { "Left", "Right", "Middle" };
+        static readonly string[] IconKinds = { "up", "down", "trash" };
+
+        public event Action<StepRow, string> Act;
+
+        public StepRow(int index, MacroStep s, bool last)
+        {
+            Index = index;
+            S = s;
+            isLast = last;
+            var k = s.Kind;
+            if (k == StepKind.Press || k == StepKind.Hold || k == StepKind.Down || k == StepKind.Up)
+            {
+                Kc = new KeyCapture { BackColor = RowColors.Raised, Key = s.Vk };
+                Kc.Namer = v => MacroStep.KeyText(v, S.Mods);
+                Kc.CaptureStarted += (o, e) => Raise("key");
+                Controls.Add(Kc);
+            }
+            if (k == StepKind.Hold || k == StepKind.Wait)
+            {
+                num = new Stepper { BackColor = RowColors.Raised, ZoneScale = 0.78f };
+                num.FontPx = 12.5f;
+                if (k == StepKind.Hold)
+                {
+                    num.Decimals = 2;
+                    num.SetRange(0.05, 600);
+                    num.StepFn = v => v < 1 ? 0.1 : v < 10 ? 0.5 : 5;
+                    num.Value = Math.Max(50, s.Ms) / 1000.0;
+                    num.ValueChanged += (o, e) => { S.Ms = (int)Math.Round(num.Value * 1000); Raise("changed"); };
+                }
+                else
+                {
+                    num.Decimals = 0;
+                    num.SetRange(0, 600000);
+                    num.StepFn = v => v < 100 ? 10 : v < 1000 ? 50 : v < 10000 ? 500 : 5000;
+                    num.Value = s.Ms;
+                    num.ValueChanged += (o, e) => { S.Ms = (int)num.Value; Raise("changed"); };
+                }
+                Controls.Add(num);
+            }
+            if (k == StepKind.Type)
+            {
+                text = new InputBox { BackColor = RowColors.Raised, Placeholder = "Text to type" };
+                text.Box.Font = Theme.F(12.5f);
+                text.Box.MaxLength = 500;
+                text.Box.Text = s.Text ?? "";
+                text.Box.TextChanged += (o, e) => { S.Text = text.Box.Text; };
+                text.Box.Leave += (o, e) => Raise("changed");
+                Controls.Add(text);
+            }
+        }
+
+        public bool Active
+        {
+            get { return active; }
+            set { if (active != value) { active = value; Invalidate(); } }
+        }
+
+        void Raise(string w) { var h = Act; if (h != null) h(this, w); }
+
+        float DetailsEnd { get { return Width - Theme.SF(8) - 3 * Theme.SF(27) - Theme.SF(6); } }
+        RectangleF Badge { get { return new RectangleF(Theme.SF(8), (Height - Theme.SF(24)) / 2f, Theme.SF(24), Theme.SF(24)); } }
+        RectangleF KindPill { get { return new RectangleF(Theme.SF(38), (Height - Theme.SF(28)) / 2f, Theme.SF(72), Theme.SF(28)); } }
+        RectangleF BtnPill { get { return new RectangleF(Theme.SF(116), (Height - Theme.SF(28)) / 2f, Theme.SF(70), Theme.SF(28)); } }
+        RectangleF Icon(int k) { float s = Theme.SF(26); return new RectangleF(Width - Theme.SF(6) - (3 - k) * Theme.SF(27), (Height - s) / 2f, s, s); }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int h = Theme.S(28), y = (Height - h) / 2, x = Theme.S(116);
+            int end = (int)DetailsEnd;
+            switch (S.Kind)
+            {
+                case StepKind.Hold:
+                    if (Kc != null) Kc.SetBounds(x, y, Theme.S(112), h);
+                    if (num != null) num.SetBounds(x + Theme.S(118), y, Math.Max(Theme.S(60), end - (x + Theme.S(118)) - Theme.S(14)), h);
+                    break;
+                case StepKind.Wait:
+                    if (num != null) num.SetBounds(x, y, Theme.S(124), h);
+                    break;
+                case StepKind.Type:
+                    if (text != null) text.SetBounds(x, y, Math.Max(Theme.S(60), end - x), h);
+                    break;
+                default:
+                    if (Kc != null) Kc.SetBounds(x, y, Math.Min(Theme.S(190), end - x), h);
+                    break;
+            }
+        }
+
+        protected override void OnLockedChanged()
+        {
+            if (Kc != null) Kc.Locked = Locked;
+            if (num != null) num.Locked = Locked;
+            if (text != null) { text.Locked = Locked; text.Box.ReadOnly = Locked; }
+        }
+
+        int ZoneAt(Point p)
+        {
+            if (KindPill.Contains(p)) return 0;
+            if (S.Kind == StepKind.Click && BtnPill.Contains(p)) return 1;
+            for (int k = 0; k < 3; k++) if (Icon(k).Contains(p)) return 2 + k;
+            return -1;
+        }
+
+        bool ZoneOn(int z)
+        {
+            if (z == 2) return Index > 0;
+            if (z == 3) return !isLast;
+            return z >= 0;
+        }
+
+        protected override bool Hit(Point p) { int z = ZoneAt(p); return z >= 0 && ZoneOn(z); }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int z = ZoneAt(e.Location);
+            if (z != zone) { zone = z; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { zone = -1; base.OnMouseLeave(e); }
+
+        protected override void OnPress(Point p)
+        {
+            switch (ZoneAt(p))
+            {
+                case 0: Raise("kind"); break;
+                case 1: S.Button = (S.Button + 1) % 3; Invalidate(); Raise("changed"); break;
+                case 2: Raise("up"); break;
+                case 3: Raise("down"); break;
+                case 4: Raise("delete"); break;
+            }
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var path = Theme.Round(r, Theme.SF(10)))
+            {
+                using (var b = new SolidBrush(hover || zone >= 0 ? RowColors.RaisedHover : RowColors.Raised)) g.FillPath(b, path);
+                if (active) using (var pen = new Pen(Theme.Accent2, Theme.SF(1.5f))) g.DrawPath(pen, path);
+            }
+
+            var bd = Badge;
+            if (active) using (var b = Theme.Grad(bd, false)) g.FillEllipse(b, bd);
+            else using (var b = new SolidBrush(Theme.Track)) g.FillEllipse(b, bd);
+            Theme.DrawText(g, (Index + 1).ToString(), Theme.F(Index >= 99 ? 9.5f : 11.5f, true), active ? Color.White : Theme.Text, bd);
+
+            var kp = KindPill;
+            using (var path = Theme.Round(kp, Theme.SF(8)))
+            {
+                using (var b = Theme.Grad(kp, false, zone == 0 && !Locked ? 0.55f : 0.3f)) g.FillPath(b, path);
+            }
+            Theme.DrawText(g, KindNames[(int)S.Kind], Theme.F(11.5f, true), Theme.Fade(Color.White, Alpha), kp);
+
+            if (S.Kind == StepKind.Click)
+            {
+                var bp = BtnPill;
+                using (var path = Theme.Round(bp, Theme.SF(8)))
+                using (var b = new SolidBrush(zone == 1 && !Locked ? Theme.TrackHover : Theme.Track))
+                    g.FillPath(b, path);
+                Theme.DrawText(g, BtnNames[S.Button], Theme.F(11.5f, true), Theme.Fade(zone == 1 ? Theme.Text : Theme.Muted, Alpha), bp);
+                Theme.DrawText(g, "click where the mouse is", Theme.F(11.5f), Theme.Faint,
+                    new RectangleF(bp.Right + Theme.SF(8), 0, DetailsEnd - bp.Right - Theme.SF(8), Height), StringAlignment.Near);
+            }
+            else if (S.Kind == StepKind.Hold && num != null)
+                Theme.DrawText(g, "s", Theme.F(11f), Theme.Faint, new RectangleF(num.Right + Theme.SF(3), 0, Theme.SF(12), Height), StringAlignment.Near);
+            else if (S.Kind == StepKind.Wait && num != null)
+                Theme.DrawText(g, "ms", Theme.F(11f), Theme.Faint, new RectangleF(num.Right + Theme.SF(4), 0, Theme.SF(24), Height), StringAlignment.Near);
+
+            for (int k = 0; k < 3; k++)
+            {
+                var ir = Icon(k);
+                int z = 2 + k;
+                bool en = ZoneOn(z) && !Locked;
+                bool hz = zone == z && en;
+                if (hz) using (var b = new SolidBrush(k == 2 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover)) g.FillEllipse(b, ir);
+                Color c = !en ? Theme.Fade(Theme.Faint, 0.5f) : hz ? (k == 2 ? Theme.Danger1 : Theme.Text) : Theme.Muted;
+                Glyphs.Draw(g, IconKinds[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(14), c);
+            }
+        }
+    }
+}

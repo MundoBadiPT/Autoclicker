@@ -1,0 +1,463 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+namespace AC
+{
+    /// <summary>Small line icons drawn with GDI+ (no icon fonts needed).</summary>
+    static class Glyphs
+    {
+        public static void Draw(Graphics g, string kind, float cx, float cy, float s, Color c)
+        {
+            float h = s / 2f;
+            float w = Math.Max(1.2f, s * 0.1f);
+            var old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var pen = new Pen(c, w))
+            using (var br = new SolidBrush(c))
+            {
+                pen.StartCap = pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+                switch (kind)
+                {
+                    case "target":
+                        g.DrawEllipse(pen, cx - h * 0.82f, cy - h * 0.82f, h * 1.64f, h * 1.64f);
+                        g.FillEllipse(br, cx - h * 0.3f, cy - h * 0.3f, h * 0.6f, h * 0.6f);
+                        break;
+                    case "crosshair":
+                    {
+                        float r = h * 0.6f, a = h, b = h * 0.32f;
+                        g.DrawEllipse(pen, cx - r, cy - r, 2 * r, 2 * r);
+                        g.DrawLine(pen, cx - a, cy, cx - b, cy);
+                        g.DrawLine(pen, cx + b, cy, cx + a, cy);
+                        g.DrawLine(pen, cx, cy - a, cx, cy - b);
+                        g.DrawLine(pen, cx, cy + b, cx, cy + a);
+                        break;
+                    }
+                    case "list":
+                        for (int i = 0; i < 3; i++)
+                        {
+                            float y = cy - h * 0.62f + i * h * 0.62f;
+                            float d = w * 1.9f;
+                            g.FillEllipse(br, cx - h * 0.85f - d / 2f, y - d / 2f, d, d);
+                            g.DrawLine(pen, cx - h * 0.35f, y, cx + h * 0.85f, y);
+                        }
+                        break;
+                    case "bookmark":
+                        using (var p = new GraphicsPath())
+                        {
+                            p.AddLines(new[]
+                            {
+                                new PointF(cx - h * 0.6f, cy - h * 0.85f), new PointF(cx + h * 0.6f, cy - h * 0.85f),
+                                new PointF(cx + h * 0.6f, cy + h * 0.85f), new PointF(cx, cy + h * 0.38f),
+                                new PointF(cx - h * 0.6f, cy + h * 0.85f)
+                            });
+                            p.CloseFigure();
+                            g.DrawPath(pen, p);
+                        }
+                        break;
+                    case "gear":
+                    {
+                        var pts = new List<PointF>();
+                        float r1 = h * 0.92f, r2 = h * 0.66f;
+                        for (int i = 0; i < 8; i++)
+                        {
+                            double t = i * Math.PI / 4;
+                            double d1 = 0.2, d2 = 0.11;
+                            pts.Add(P(cx, cy, r2, t - d1 - 0.05));
+                            pts.Add(P(cx, cy, r1, t - d2));
+                            pts.Add(P(cx, cy, r1, t + d2));
+                            pts.Add(P(cx, cy, r2, t + d1 + 0.05));
+                        }
+                        g.DrawPolygon(pen, pts.ToArray());
+                        float ri = h * 0.28f;
+                        g.DrawEllipse(pen, cx - ri, cy - ri, ri * 2, ri * 2);
+                        break;
+                    }
+                    case "plus":
+                        g.DrawLine(pen, cx - h * 0.7f, cy, cx + h * 0.7f, cy);
+                        g.DrawLine(pen, cx, cy - h * 0.7f, cx, cy + h * 0.7f);
+                        break;
+                    case "eye":
+                        g.DrawBezier(pen, cx - h * 0.95f, cy, cx - h * 0.45f, cy - h * 0.8f, cx + h * 0.45f, cy - h * 0.8f, cx + h * 0.95f, cy);
+                        g.DrawBezier(pen, cx - h * 0.95f, cy, cx - h * 0.45f, cy + h * 0.8f, cx + h * 0.45f, cy + h * 0.8f, cx + h * 0.95f, cy);
+                        g.FillEllipse(br, cx - h * 0.26f, cy - h * 0.26f, h * 0.52f, h * 0.52f);
+                        break;
+                    case "trash":
+                        g.DrawLine(pen, cx - h * 0.78f, cy - h * 0.52f, cx + h * 0.78f, cy - h * 0.52f);
+                        g.DrawLine(pen, cx - h * 0.26f, cy - h * 0.82f, cx + h * 0.26f, cy - h * 0.82f);
+                        g.DrawLines(pen, new[]
+                        {
+                            new PointF(cx - h * 0.56f, cy - h * 0.52f), new PointF(cx - h * 0.44f, cy + h * 0.85f),
+                            new PointF(cx + h * 0.44f, cy + h * 0.85f), new PointF(cx + h * 0.56f, cy - h * 0.52f)
+                        });
+                        break;
+                    case "x":
+                        g.DrawLine(pen, cx - h * 0.55f, cy - h * 0.55f, cx + h * 0.55f, cy + h * 0.55f);
+                        g.DrawLine(pen, cx - h * 0.55f, cy + h * 0.55f, cx + h * 0.55f, cy - h * 0.55f);
+                        break;
+                    case "up":
+                        g.DrawLines(pen, new[] { new PointF(cx - h * 0.55f, cy + h * 0.28f), new PointF(cx, cy - h * 0.28f), new PointF(cx + h * 0.55f, cy + h * 0.28f) });
+                        break;
+                    case "down":
+                        g.DrawLines(pen, new[] { new PointF(cx - h * 0.55f, cy - h * 0.28f), new PointF(cx, cy + h * 0.28f), new PointF(cx + h * 0.55f, cy - h * 0.28f) });
+                        break;
+                    case "folder":
+                        using (var p = new GraphicsPath())
+                        {
+                            p.AddLines(new[]
+                            {
+                                new PointF(cx - h * 0.85f, cy + h * 0.7f), new PointF(cx - h * 0.85f, cy - h * 0.7f),
+                                new PointF(cx - h * 0.25f, cy - h * 0.7f), new PointF(cx - h * 0.05f, cy - h * 0.45f),
+                                new PointF(cx + h * 0.85f, cy - h * 0.45f), new PointF(cx + h * 0.85f, cy + h * 0.7f)
+                            });
+                            p.CloseFigure();
+                            g.DrawPath(pen, p);
+                        }
+                        break;
+                    case "image":
+                        using (var p = Theme.Round(new RectangleF(cx - h * 0.88f, cy - h * 0.72f, h * 1.76f, h * 1.44f), h * 0.22f))
+                            g.DrawPath(pen, p);
+                        g.DrawLines(pen, new[]
+                        {
+                            new PointF(cx - h * 0.62f, cy + h * 0.45f), new PointF(cx - h * 0.18f, cy - h * 0.05f),
+                            new PointF(cx + h * 0.12f, cy + h * 0.22f), new PointF(cx + h * 0.32f, cy + h * 0.05f),
+                            new PointF(cx + h * 0.62f, cy + h * 0.45f)
+                        });
+                        g.FillEllipse(br, cx + h * 0.22f, cy - h * 0.48f, h * 0.3f, h * 0.3f);
+                        break;
+                    case "link":
+                    {
+                        var st = g.Save();
+                        g.TranslateTransform(cx, cy);
+                        g.RotateTransform(-45);
+                        float lw = h * 0.95f, lh = h * 0.62f;
+                        using (var p1 = Theme.Round(new RectangleF(-lw - h * 0.12f, -lh / 2f, lw, lh), lh / 2f)) g.DrawPath(pen, p1);
+                        using (var p2 = Theme.Round(new RectangleF(h * 0.12f, -lh / 2f, lw, lh), lh / 2f)) g.DrawPath(pen, p2);
+                        g.DrawLine(pen, -h * 0.4f, 0, h * 0.4f, 0);
+                        g.Restore(st);
+                        break;
+                    }
+                    case "export":
+                        g.DrawLines(pen, new[] { new PointF(cx - h * 0.8f, cy + h * 0.1f), new PointF(cx - h * 0.8f, cy + h * 0.85f), new PointF(cx + h * 0.8f, cy + h * 0.85f), new PointF(cx + h * 0.8f, cy + h * 0.1f) });
+                        g.DrawLine(pen, cx, cy + h * 0.4f, cx, cy - h * 0.85f);
+                        g.DrawLines(pen, new[] { new PointF(cx - h * 0.4f, cy - h * 0.45f), new PointF(cx, cy - h * 0.85f), new PointF(cx + h * 0.4f, cy - h * 0.45f) });
+                        break;
+                    case "import":
+                        g.DrawLines(pen, new[] { new PointF(cx - h * 0.8f, cy + h * 0.1f), new PointF(cx - h * 0.8f, cy + h * 0.85f), new PointF(cx + h * 0.8f, cy + h * 0.85f), new PointF(cx + h * 0.8f, cy + h * 0.1f) });
+                        g.DrawLine(pen, cx, cy - h * 0.85f, cx, cy + h * 0.4f);
+                        g.DrawLines(pen, new[] { new PointF(cx - h * 0.4f, cy), new PointF(cx, cy + h * 0.4f), new PointF(cx + h * 0.4f, cy) });
+                        break;
+                    case "keyboard":
+                    {
+                        using (var p1 = Theme.Round(new RectangleF(cx - h * 0.95f, cy - h * 0.6f, h * 1.9f, h * 1.2f), h * 0.2f)) g.DrawPath(pen, p1);
+                        float d = Math.Max(1.2f, w * 1.1f);
+                        for (int row = 0; row < 2; row++)
+                            for (int col = 0; col < 4; col++)
+                                g.FillRectangle(br, cx - h * 0.62f + col * h * 0.4f - d / 2f, cy - h * 0.28f + row * h * 0.32f - d / 2f, d, d);
+                        g.DrawLine(pen, cx - h * 0.4f, cy + h * 0.33f, cx + h * 0.4f, cy + h * 0.33f);
+                        break;
+                    }
+                    case "record":
+                        g.FillEllipse(br, cx - h * 0.55f, cy - h * 0.55f, h * 1.1f, h * 1.1f);
+                        break;
+                    case "stop":
+                        g.FillRectangle(br, cx - h * 0.45f, cy - h * 0.45f, h * 0.9f, h * 0.9f);
+                        break;
+                    case "chart":
+                        g.DrawLine(pen, cx - h * 0.6f, cy + h * 0.8f, cx - h * 0.6f, cy + h * 0.05f);
+                        g.DrawLine(pen, cx, cy + h * 0.8f, cx, cy - h * 0.75f);
+                        g.DrawLine(pen, cx + h * 0.6f, cy + h * 0.8f, cx + h * 0.6f, cy - h * 0.3f);
+                        break;
+                    case "save":
+                        using (var p = Theme.Round(new RectangleF(cx - h * 0.8f, cy - h * 0.8f, h * 1.6f, h * 1.6f), h * 0.25f))
+                            g.DrawPath(pen, p);
+                        g.DrawLine(pen, cx - h * 0.35f, cy - h * 0.8f, cx - h * 0.35f, cy - h * 0.3f);
+                        g.DrawLine(pen, cx - h * 0.35f, cy - h * 0.3f, cx + h * 0.3f, cy - h * 0.3f);
+                        g.DrawLine(pen, cx + h * 0.3f, cy - h * 0.3f, cx + h * 0.3f, cy - h * 0.8f);
+                        break;
+                }
+            }
+            g.SmoothingMode = old;
+        }
+
+        static PointF P(float cx, float cy, float r, double a)
+        {
+            return new PointF(cx + (float)(Math.Cos(a) * r), cy + (float)(Math.Sin(a) * r));
+        }
+    }
+
+    /// <summary>Two-line label: bold title + muted description.</summary>
+    public class InfoLabel : SkControl
+    {
+        public string Title = "", Sub = "";
+        public override bool Clickable { get { return false; } }
+
+        protected override void Draw(Graphics g)
+        {
+            float half = Height / 2f;
+            Theme.DrawText(g, Title, Theme.F(13f, true), Theme.Fade(Theme.Text, Alpha),
+                new RectangleF(0, 0, Width, half + Theme.SF(1)), StringAlignment.Near, StringAlignment.Far);
+            Theme.DrawText(g, Sub, Theme.F(11.5f), Theme.Fade(Theme.Muted, Alpha),
+                new RectangleF(0, half + Theme.SF(1), Width, half), StringAlignment.Near, StringAlignment.Near);
+        }
+    }
+
+    /// <summary>Rounded text input with placeholder.</summary>
+    public class InputBox : SkControl
+    {
+        public readonly TextBox Box;
+        public string Placeholder = "";
+        public event EventHandler Submit;
+
+        public InputBox()
+        {
+            Box = new TextBox
+            {
+                BorderStyle = BorderStyle.None,
+                BackColor = Theme.Track,
+                ForeColor = Theme.Text,
+                Font = Theme.F(13.5f),
+                MaxLength = 60
+            };
+            Controls.Add(Box);
+            Box.GotFocus += (s, e) => Invalidate();
+            Box.LostFocus += (s, e) => Invalidate();
+            Box.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; var h = Submit; if (h != null) h(this, EventArgs.Empty); }
+                else if (e.Control && e.KeyCode == Keys.A) { Box.SelectAll(); e.SuppressKeyPress = true; }
+            };
+            Box.HandleCreated += (s, e) => { try { Native.SetCueBanner(Box.Handle, Placeholder); } catch { } };
+        }
+
+        public override bool Clickable { get { return false; } }
+
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Box.Focus(); }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int pad = Theme.S(12);
+            Box.Width = Math.Max(10, Width - 2 * pad);
+            Box.Left = pad;
+            Box.Top = (Height - Box.Height) / 2;
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var p = Theme.Round(r, Theme.SF(10)))
+            {
+                using (var b = new SolidBrush(Theme.Track)) g.FillPath(b, p);
+                Color bc = Box.Focused ? Theme.Accent1 : Theme.CardBorder;
+                using (var pen = new Pen(bc, Box.Focused ? Theme.SF(1.5f) : 1f)) g.DrawPath(pen, p);
+            }
+        }
+    }
+
+    public interface IWheelTarget { void Wheel(int delta); }
+
+    /// <summary>Vertical list of row controls with smooth wheel scrolling and a slim dark scrollbar.</summary>
+    public class ScrollList : Control, IWheelTarget
+    {
+        readonly List<Control> rows = new List<Control>();
+        public int RowH = 44, Gap = 6;
+        public string EmptyText = "";
+        int scroll;
+        bool dragging;
+        int dragY, dragScroll;
+
+        public ScrollList()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.Selectable, false);
+        }
+
+        public IList<Control> Rows { get { return rows; } }
+
+        public void SetRows(IEnumerable<Control> newRows)
+        {
+            SuspendLayout();
+            foreach (var c in rows) { Controls.Remove(c); c.Dispose(); }
+            rows.Clear();
+            foreach (var c in newRows)
+            {
+                c.BackColor = BackColor;
+                rows.Add(c);
+                Controls.Add(c);
+            }
+            ResumeLayout(false);
+            Clamp();
+            LayoutRows();
+            Invalidate();
+        }
+
+        int ContentH { get { return rows.Count == 0 ? 0 : rows.Count * (RowH + Gap) - Gap; } }
+        int MaxScroll { get { return Math.Max(0, ContentH - Height); } }
+        bool HasBar { get { return MaxScroll > 0; } }
+        int BarW { get { return Theme.S(6); } }
+
+        void Clamp() { scroll = Math.Max(0, Math.Min(MaxScroll, scroll)); }
+
+        void LayoutRows()
+        {
+            int w = Width - (HasBar ? BarW + Theme.S(8) : 0);
+            for (int i = 0; i < rows.Count; i++)
+                rows[i].SetBounds(0, i * (RowH + Gap) - scroll, w, RowH);
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); Clamp(); LayoutRows(); }
+
+        public void Wheel(int delta)
+        {
+            scroll -= Math.Sign(delta) * (RowH + Gap);
+            Clamp();
+            LayoutRows();
+            Invalidate();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e) { Wheel(e.Delta); }
+
+        public void ScrollTo(int index)
+        {
+            if (index < 0 || index >= rows.Count) return;
+            int top = index * (RowH + Gap), bottom = top + RowH;
+            if (top < scroll) scroll = top;
+            else if (bottom > scroll + Height) scroll = bottom - Height;
+            else return;
+            Clamp();
+            LayoutRows();
+            Invalidate();
+        }
+
+        public void ScrollToEnd() { scroll = MaxScroll; LayoutRows(); Invalidate(); }
+
+        RectangleF Thumb()
+        {
+            float th = Math.Max(Theme.SF(28), Height * (float)Height / Math.Max(1, ContentH));
+            float ty = MaxScroll == 0 ? 0 : scroll * (Height - th) / MaxScroll;
+            return new RectangleF(Width - BarW, ty, BarW, th);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (!HasBar || e.X < Width - BarW - Theme.S(4)) return;
+            var t = Thumb();
+            if (e.Y < t.Top || e.Y > t.Bottom)
+            {
+                scroll = (int)((e.Y - t.Height / 2f) * MaxScroll / Math.Max(1f, Height - t.Height));
+                Clamp(); LayoutRows(); Invalidate();
+            }
+            dragging = true; dragY = e.Y; dragScroll = scroll;
+            Capture = true;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!dragging) return;
+            float th = Thumb().Height;
+            scroll = dragScroll + (int)((e.Y - dragY) * MaxScroll / Math.Max(1f, Height - th));
+            Clamp(); LayoutRows(); Invalidate();
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragging = false; Capture = false; }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            Theme.Hi(g);
+            if (rows.Count == 0 && EmptyText.Length > 0)
+                Theme.DrawText(g, EmptyText, Theme.F(12.5f), Theme.Muted, new RectangleF(Theme.SF(20), 0, Width - Theme.SF(40), Height),
+                    StringAlignment.Center, StringAlignment.Center, true);
+            if (HasBar)
+            {
+                var track = new RectangleF(Width - BarW, 0, BarW, Height);
+                using (var p = Theme.Round(track, BarW / 2f)) using (var b = new SolidBrush(Theme.Track)) g.FillPath(b, p);
+                using (var p = Theme.Round(Thumb(), BarW / 2f)) using (var b = new SolidBrush(dragging ? Theme.Muted : Theme.Faint)) g.FillPath(b, p);
+            }
+        }
+    }
+
+    /// <summary>Sends mouse-wheel to whatever is under the cursor (scroll lists without clicking them first).</summary>
+    class WheelRedirect : IMessageFilter
+    {
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg != 0x020A) return false;
+            long lp = m.LParam.ToInt64();
+            var pos = new Point((short)(lp & 0xffff), (short)((lp >> 16) & 0xffff));
+            IntPtr h = Native.WindowFromPoint(pos);
+            Control c = h == IntPtr.Zero ? null : Control.FromChildHandle(h);
+            while (c != null && !(c is IWheelTarget)) c = c.Parent;
+            if (c == null) return false;
+            int delta = (short)((m.WParam.ToInt64() >> 16) & 0xffff);
+            ((IWheelTarget)c).Wheel(delta);
+            return true;
+        }
+    }
+}
+
+namespace AC
+{
+    /// <summary>Shows a hotkey; click it, then press a new key.</summary>
+    public class KeyCapture : SkControl
+    {
+        int vk;
+        bool capturing;
+        public Func<int, string> Namer = k => k.ToString();
+        public event EventHandler CaptureStarted;
+
+        public int Key { get { return vk; } set { vk = value; Invalidate(); } }
+        public bool Capturing { get { return capturing; } set { capturing = value; Invalidate(); } }
+
+        protected override void OnPress(Point p)
+        {
+            Capturing = true;
+            var h = CaptureStarted; if (h != null) h(this, EventArgs.Empty);
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var path = Theme.Round(r, Theme.SF(9)))
+            {
+                using (var b = new SolidBrush(hover && !Locked ? Theme.TrackHover : Theme.Track)) g.FillPath(b, path);
+                using (var pen = new Pen(capturing ? Theme.Accent2 : Theme.CardBorder, capturing ? Theme.SF(1.6f) : 1f)) g.DrawPath(pen, path);
+            }
+            string t = capturing ? "Press a key..." : Namer(vk);
+            Theme.DrawText(g, t, Theme.F(capturing ? 12f : 13f, !capturing), Theme.Fade(capturing ? Theme.Accent2 : Theme.Text, Alpha), r);
+        }
+    }
+
+    /// <summary>A big number with a small label underneath.</summary>
+    public class StatTile : SkControl
+    {
+        public string Value = "0", Label = "";
+        public Color ValueColor = Theme.Text;
+        public override bool Clickable { get { return false; } }
+
+        public void Set(string v)
+        {
+            if (v == Value) return;
+            Value = v;
+            Invalidate();
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var path = Theme.Round(r, Theme.SF(10)))
+            using (var b = new SolidBrush(Color.FromArgb(33, 35, 46)))
+                g.FillPath(b, path);
+            Theme.DrawText(g, Value, Theme.F(Value.Length > 9 ? 15f : 21f, true), ValueColor, new RectangleF(0, Theme.SF(6), Width, Height * 0.58f));
+            Theme.DrawText(g, Label, Theme.F(11.5f), Theme.Muted, new RectangleF(0, Height * 0.58f, Width, Height * 0.36f), StringAlignment.Center, StringAlignment.Near);
+        }
+    }
+}

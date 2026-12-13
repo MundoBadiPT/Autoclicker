@@ -1,0 +1,2382 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace AC
+{
+    /// <summary>A tab page: dark panel that also lets you drag the window.</summary>
+    class Page : Panel
+    {
+        public Page() { DoubleBuffered = true; BackColor = Theme.Bg; }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            var f = FindForm();
+            if (f != null) { f.ActiveControl = null; if (e.Button == MouseButtons.Left) Native.DragWindow(f.Handle); }
+            base.OnMouseDown(e);
+        }
+    }
+
+    /// <summary>A page that scrolls when its content is taller than the window (mouse wheel or drag the bar).</summary>
+    class ScrollPanel : Control, IWheelTarget
+    {
+        public readonly Page Content = new Page();
+        int contentH, scroll;
+        bool dragging;
+        int dragY, dragScroll;
+
+        public ScrollPanel()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.Selectable, false);
+            BackColor = Theme.Bg;
+            Controls.Add(Content);
+        }
+
+        /// <summary>Content height in unscaled pixels.</summary>
+        public float ContentHeight { set { contentH = Theme.S(value); PlaceContent(); } }
+
+        int BarW { get { return Theme.S(6); } }
+        int MaxScroll { get { return Math.Max(0, contentH - Height); } }
+
+        void PlaceContent()
+        {
+            scroll = Math.Max(0, Math.Min(MaxScroll, scroll));
+            Content.SetBounds(0, -scroll, Theme.S(472), Math.Max(contentH, Height));
+            Invalidate();
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); PlaceContent(); }
+
+        public void Wheel(int delta)
+        {
+            scroll -= Math.Sign(delta) * Theme.S(70);
+            PlaceContent();
+        }
+
+        RectangleF Thumb()
+        {
+            float th = Math.Max(Theme.SF(30), Height * (float)Height / Math.Max(1, contentH));
+            float ty = MaxScroll == 0 ? 0 : scroll * (Height - th) / MaxScroll;
+            return new RectangleF(Width - BarW, ty, BarW, th);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (MaxScroll == 0 || e.X < Width - BarW - Theme.S(4)) return;
+            var t = Thumb();
+            if (e.Y < t.Top || e.Y > t.Bottom)
+            {
+                scroll = (int)((e.Y - t.Height / 2f) * MaxScroll / Math.Max(1f, Height - t.Height));
+                PlaceContent();
+            }
+            dragging = true; dragY = e.Y; dragScroll = scroll; Capture = true;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!dragging) return;
+            float th = Thumb().Height;
+            scroll = dragScroll + (int)((e.Y - dragY) * MaxScroll / Math.Max(1f, Height - th));
+            PlaceContent();
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragging = false; Capture = false; }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            if (MaxScroll == 0) return;
+            Theme.Hi(g);
+            var track = new RectangleF(Width - BarW, 0, BarW, Height);
+            using (var p = Theme.Round(track, BarW / 2f)) using (var b = new SolidBrush(Theme.Track)) g.FillPath(b, p);
+            using (var p = Theme.Round(Thumb(), BarW / 2f)) using (var b = new SolidBrush(dragging ? Theme.Muted : Theme.Faint)) g.FillPath(b, p);
+        }
+    }
+
+    class MainForm : Form
+    {
+        readonly Settings cfg;
+        readonly Bitmap titleIcon;
+        readonly ToolTip tips = new ToolTip();
+        readonly Tray tray = new Tray();
+        readonly KeyHook keys = new KeyHook();
+        bool startHidden, exiting;
+
+        // title + left column
+        IconButton btnClose, btnMin, btnPin;
+        StartButton startBtn;
+        TextLabel countLbl, countCap, statusLbl, modeLbl;
+        HotkeyHint hotkeys;
+
+        // tabs
+        Segmented tabs;
+        readonly Page[] pages = new Page[7];
+        const int TabClick = 0, TabSequence = 1, TabImage = 2, TabKeys = 3, TabSessions = 4, TabSettings = 5, TabStats = 6;
+
+        // Keys tab (keyboard macro)
+        TextLabel keysInfo;
+        PillButton btnRecord, btnAddStep, btnClearSteps;
+        ScrollList stepList;
+        Stepper stepGap;
+        ToggleSwitch tglUseMacro;
+        StepRow stepCap;                 // step waiting for a key
+        int capMods;
+        bool recording, clearStepsArmed;
+        List<MacroRecorder.Ev> rec;
+        int lastNonMacro, lastActiveStep = -1;
+        IntPtr lastOtherFg;              // last window in front that isn't Autoclicker (your game)
+
+        // updates
+        PillButton btnUpdateBadge, btnCheckNow;
+        ToggleSwitch tglAutoUpdate;
+        TextLabel lblVersion;
+        Updater.Release pendingUpdate;
+        bool checkingUpdate, updateWaiting, updatePrompted, updateOpen, balloonIsUpdate;
+        readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer { Interval = 5000 };
+        readonly System.Windows.Forms.Timer clearStepsTimer = new System.Windows.Forms.Timer { Interval = 3000 };
+
+        // Click tab: hold, timer, humanize
+        ToggleSwitch tglHold, tglRunFor, tglStopAt, tglHuman;
+        Stepper stepHold, stepDelay, stepRunFor, stepHumanPct, stepHumanPx;
+        InputBox stopAtBox;
+
+        // Settings tab: sounds, hotkeys, auto-load
+        ToggleSwitch tglSoundFound, tglSoundDone, tglAutoLoad;
+        KeyCapture kcStart, kcFixed, kcAdd, capturing;
+        InfoLabel bgInfo;
+
+        // Sessions tab
+        PillButton btnImport;
+
+        // Stats tab
+        StatTile tRunClicks, tRunTime, tRunFinds, tAllClicks, tAllTime, tAllFinds, tAllRuns, tAllAvg, tSince;
+        PillButton btnResetStats;
+        bool resetArmed;
+        readonly System.Windows.Forms.Timer resetTimer = new System.Windows.Forms.Timer { Interval = 3000 };
+
+        // auto-load, sounds
+        string lastFgName = "", lastAutoLoaded = "";
+        bool applying;
+        int lastFgCheck;
+        List<SessionInfo> sessionCache;
+        byte[] sndFound, sndDone;
+        long lastFinds;
+
+        // Image tab
+        TextLabel imgInfo;
+        PillButton btnCapture, btnFolder, btnArea;
+        ScrollList targetList;
+        Segmented segLevel, segOnce, segArea;
+        ToggleSwitch tglReturn;
+        List<Template> targets = new List<Template>();
+        FileSystemWatcher watcher;
+        readonly System.Windows.Forms.Timer watchTimer = new System.Windows.Forms.Timer { Interval = 500 };
+
+        // Click tab
+        Card cardPos, cardSpeed, cardOpt;
+        Segmented segMode, segUnit, segButton;
+        TextLabel coordLbl, speedHint, lblLimit;
+        PillButton actionBtn;
+        Stepper stepSpeed, stepLimit;
+        ToggleSwitch tglDouble, tglLimit;
+
+        // Sequence tab
+        TextLabel seqInfo;
+        PillButton btnAdd, btnShow, btnClear;
+        ScrollList pointList;
+
+        // Sessions tab
+        InputBox nameBox;
+        PillButton btnSave;
+        ScrollList sessionList;
+
+        // Settings tab
+        ToggleSwitch tglBackground, tglHide, tglStartup, tglTop;
+
+        readonly System.Windows.Forms.Timer ui = new System.Windows.Forms.Timer { Interval = 33 };
+        readonly System.Windows.Forms.Timer clearTimer = new System.Windows.Forms.Timer { Interval = 3000 };
+        readonly System.Windows.Forms.Timer showTimer = new System.Windows.Forms.Timer { Interval = 170 };
+        bool prevF6, prevF7, prevF8, wasRunning, everRan, clearArmed;
+        EndReason lastEnd = EndReason.User;
+        int unitNow, lastActive = -1, showIdx, flashUntil, lastTray;
+        string flashText = "";
+
+        const int W = 760, H = 528;
+
+        public MainForm(bool startInTray)
+        {
+            startHidden = startInTray;
+            cfg = Settings.Load();
+
+            Text = "Autoclicker";
+            Icon = Theme.AppIcon();
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            AutoScaleMode = AutoScaleMode.None;
+            BackColor = Theme.Bg;
+            DoubleBuffered = true;
+            ClientSize = new Size(Theme.S(W), Theme.S(H));
+            titleIcon = Theme.AppBitmap(Theme.S(20));
+
+            BuildUi();
+            ApplyAll();
+            PlaceWindow();
+
+            tray.IsRunning = () => ClickEngine.IsRunning;
+            tray.StartKey = () => Settings.KeyName(cfg.HkStart);
+            tray.OpenRequested += ShowFromTray;
+            tray.ToggleRequested += () => { if (ClickEngine.IsRunning) ClickEngine.Stop(); else StartClicking(0); };
+            tray.ExitRequested += ExitApp;
+            tray.SessionRequested += LoadSession;
+            tray.BalloonClicked += () =>
+            {
+                if (!balloonIsUpdate || pendingUpdate == null) return;
+                ShowFromTray();
+                ShowUpdate();
+            };
+            updateTimer.Tick += (s, e) =>
+            {
+                updateTimer.Interval = 6 * 60 * 60 * 1000;   // first check shortly after start, then every 6 hours
+                if (cfg.AutoUpdate) CheckForUpdate(false);
+            };
+            updateTimer.Start();
+
+            keys.KeyPressed += vk =>
+            {
+                if (!IsHandleCreated) return;
+                if (recording) { int t = Environment.TickCount; bool ours = OursInFront(); BeginInvoke(new Action(() => RecKey(vk, true, t, ours))); return; }
+                if (stepCap != null) { BeginInvoke(new Action(() => StepCapKey(vk, true))); return; }
+                if (capturing != null) { BeginInvoke(new Action(() => FinishCapture(vk))); return; }
+                if (vk != cfg.HkStart && vk != cfg.HkFixed && vk != cfg.HkAdd) return;
+                BeginInvoke(new Action(() => OnHotkey(vk)));
+            };
+            keys.KeyReleased += vk =>
+            {
+                if (!IsHandleCreated) return;
+                if (recording) { int t = Environment.TickCount; bool ours = OursInFront(); BeginInvoke(new Action(() => RecKey(vk, false, t, ours))); return; }
+                if (stepCap != null) BeginInvoke(new Action(() => StepCapKey(vk, false)));
+            };
+            clearStepsTimer.Tick += (s, e) => DisarmClearSteps();
+            resetTimer.Tick += (s, e) => DisarmReset();
+            sndFound = ReadSound("found.wav");
+            sndDone = ReadSound("done.wav");
+            clearTimer.Tick += (s, e) => DisarmClear();
+            showTimer.Tick += (s, e) => ShowNextPoint();
+            ui.Tick += (s, e) => Tick();
+            ui.Start();
+        }
+
+        // ---------------- Window chrome ----------------
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ClassStyle |= 0x20000;  // CS_DROPSHADOW
+                cp.Style |= 0x00020000;    // WS_MINIMIZEBOX
+                return cp;
+            }
+        }
+
+        protected override void SetVisibleCore(bool value)
+        {
+            if (startHidden)
+            {
+                startHidden = false;
+                if (!IsHandleCreated) CreateHandle();
+                value = false;
+            }
+            base.SetVisibleCore(value);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Native.RoundCorners(Handle);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            ActiveControl = null;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            ActiveControl = null;
+            if (e.Button == MouseButtons.Left) Native.DragWindow(Handle);
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Theme.Hi(g);
+            g.DrawImage(titleIcon, Theme.S(16), Theme.S(12));
+            Theme.DrawText(g, "Autoclicker", Theme.F(13.5f, true), Theme.Text,
+                new RectangleF(Theme.SF(44), 0, Theme.SF(200), Theme.SF(44)), StringAlignment.Near);
+            using (var pen = new Pen(Theme.CardBorder, 1f))
+                g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        }
+
+        public void ShowFromTray()
+        {
+            Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            TopMost = cfg.OnTop;
+            Activate();
+            BringToFront();
+        }
+
+        void HideToTray()
+        {
+            CollectSettings();
+            cfg.Save();
+            Hide();
+            if (!cfg.TrayTipShown)
+            {
+                TrayNote("Autoclicker is still running",
+                    "It's in the tray (bottom right). " + Settings.KeyName(cfg.HkStart) + " starts and stops clicking. Right-click the icon to exit.");
+                cfg.TrayTipShown = true;
+                cfg.Save();
+            }
+        }
+
+        public void ExitApp()
+        {
+            exiting = true;
+            Close();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!exiting && cfg.Background && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                HideToTray();
+                return;
+            }
+            ui.Stop();
+            keys.Dispose();
+            ClickEngine.Stop();
+            CollectSettings();
+            cfg.Save();
+            tray.Dispose();
+            base.OnFormClosing(e);
+        }
+
+        // ---------------- Layout ----------------
+
+        static T At<T>(Control parent, T c, float x, float y, float w, float h, Color back) where T : Control
+        {
+            c.Bounds = new Rectangle(Theme.S(x), Theme.S(y), Theme.S(w), Theme.S(h));
+            c.BackColor = back;
+            parent.Controls.Add(c);
+            return c;
+        }
+
+        T Put<T>(T c, float x, float y, float w, float h) where T : Control { return At(this, c, x, y, w, h, Theme.Bg); }
+
+        void BuildUi()
+        {
+            // ----- title bar
+            btnClose = Put(new IconButton { Glyph = IconButton.Kind.Close }, W - 46, 0, 46, 40);
+            btnMin = Put(new IconButton { Glyph = IconButton.Kind.Minimize }, W - 92, 0, 46, 40);
+            btnPin = Put(new IconButton { Glyph = IconButton.Kind.Pin }, W - 138, 0, 46, 40);
+            btnClose.Pressed += (s, e) => Close();
+            btnMin.Pressed += (s, e) => WindowState = FormWindowState.Minimized;
+            btnPin.Pressed += (s, e) => SetTopMost(!TopMost);
+            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 238, 8, 94, 26);
+            btnUpdateBadge.Visible = false;
+            btnUpdateBadge.Pressed += (s, e) => ShowUpdate();
+            tips.SetToolTip(btnPin, "Keep this window on top");
+            tips.SetToolTip(btnMin, "Minimize");
+            tips.SetToolTip(btnClose, "Close (keeps running in the tray if that's turned on)");
+
+            // ----- left column (always visible)
+            startBtn = Put(new StartButton(), 44, 62, 184, 184);
+            startBtn.Pressed += (s, e) => ToggleFromButton();
+            countLbl = Put(new TextLabel { TextFont = Theme.F(30f, true), Align = StringAlignment.Center, Text = "0" }, 16, 250, 240, 40);
+            countCap = Put(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Center, Text = "clicks" }, 16, 288, 240, 18);
+            statusLbl = Put(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted, Align = StringAlignment.Center, Wrap = true }, 16, 314, 240, 42);
+            modeLbl = Put(new TextLabel { TextFont = Theme.F(11.5f, true), Color = Theme.Faint, Align = StringAlignment.Center }, 16, 360, 240, 20);
+            hotkeys = Put(new HotkeyHint(), 40, 418, 222, 86);
+
+            // ----- tabs
+            tabs = Put(new Segmented("Click", "Sequence", "Image", "Keys", "Sessions", "", "")
+            {
+                Icons = new[] { "target", "list", "image", "keyboard", "bookmark", "gear", "chart" },
+                Weights = new[] { 1f, 1.3f, 1.05f, 1f, 1.25f, 0.62f, 0.62f },
+                Tooltips = new[] { null, null, null, "Keyboard macro", null, "Settings", "Stats" },
+                TrackColor = Theme.Card,
+                Border = true,
+                FontPx = 11.5f
+            }, 272, 52, 472, 40);
+            tabs.Changed += (s, e) => SelectTab(tabs.SelectedIndex);
+            for (int i = 0; i < pages.Length; i++)
+            {
+                pages[i] = Put(new Page(), 272, 104, 486, 408);
+                pages[i].Visible = false;
+            }
+
+            var clickScroll = At(pages[TabClick], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
+            clickScroll.ContentHeight = 794;
+            BuildClickPage(clickScroll.Content);
+            BuildSequencePage(pages[TabSequence]);
+            BuildImagePage(pages[TabImage]);
+            BuildKeysPage(pages[TabKeys]);
+            BuildSessionsPage(pages[TabSessions]);
+            var setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
+            setScroll.ContentHeight = 838;
+            BuildSettingsPage(setScroll.Content);
+            BuildStatsPage(pages[TabStats]);
+            UpdateHotkeyLabels();
+        }
+
+        void BuildClickPage(Control pg)
+        {
+            cardPos = At(pg, new Card { Title = "CLICK POSITION" }, 0, 0, 472, 122, Theme.Bg);
+            segMode = cardPos.Add(new Segmented("Follow mouse", "Fixed spot", "Sequence", "Find image", "Macro")
+            {
+                FontPx = 11.5f,
+                Weights = new[] { 1.14f, 1f, 1f, 1.06f, 0.8f },
+                Tooltips = new[] { null, null, null, null, "Play your keyboard macro (Keys tab)" }
+            }, 16, 36, 440, 34);
+            segMode.Changed += (s, e) =>
+            {
+                if (segMode.SelectedIndex != 4) lastNonMacro = segMode.SelectedIndex;
+                if (tglUseMacro != null && tglUseMacro.Checked != (segMode.SelectedIndex == 4)) tglUseMacro.Checked = segMode.SelectedIndex == 4;
+            };
+            coordLbl = cardPos.Add(new TextLabel { TextFont = Theme.F(13f, true) }, 16, 80, 290, 30);
+            actionBtn = cardPos.Add(new PillButton { Text = "Pick spot", Icon = "crosshair" }, 316, 80, 140, 30);
+            segMode.Changed += (s, e) => { UpdatePositionUi(); UpdateLocks(); UpdateLimitLabel(); UpdateSpeedHint(); };
+            actionBtn.Pressed += (s, e) =>
+            {
+                if (segMode.SelectedIndex == 2) SelectTab(TabSequence);
+                else if (segMode.SelectedIndex == 3) SelectTab(TabImage);
+                else if (segMode.SelectedIndex == 4) SelectTab(TabKeys);
+                else PickFixed();
+            };
+            coordLbl.Pressed += (s, e) => { if (segMode.SelectedIndex == 1) Marker.Ping(new Point(cfg.X, cfg.Y)); };
+            tips.SetToolTip(coordLbl, "Click to show this spot on screen");
+
+            cardSpeed = At(pg, new Card { Title = "SPEED" }, 0, 134, 472, 108, Theme.Bg);
+            stepSpeed = cardSpeed.Add(new Stepper(), 16, 36, 196, 36);
+            segUnit = cardSpeed.Add(new Segmented("per second", "ms delay"), 224, 37, 232, 34);
+            speedHint = cardSpeed.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted }, 16, 78, 440, 22);
+            stepSpeed.ValueChanged += (s, e) => UpdateSpeedHint();
+            segUnit.Changed += (s, e) => OnUnitChanged();
+
+            cardOpt = At(pg, new Card { Title = "OPTIONS" }, 0, 254, 472, 194, Theme.Bg);
+            cardOpt.Add(new TextLabel { Text = "Mouse button" }, 16, 36, 180, 32);
+            segButton = cardOpt.Add(new Segmented("Left", "Right", "Middle"), 236, 36, 220, 32);
+            cardOpt.Add(new TextLabel { Text = "Double click" }, 16, 76, 180, 28);
+            tglDouble = cardOpt.Add(new ToggleSwitch(), 412, 78, 44, 24);
+            cardOpt.Add(new TextLabel { Text = "Hold each click (seconds)" }, 16, 110, 210, 32);
+            stepHold = cardOpt.Add(new Stepper(), 236, 110, 164, 32);
+            tglHold = cardOpt.Add(new ToggleSwitch(), 412, 114, 44, 24);
+            lblLimit = cardOpt.Add(new TextLabel { Text = "Stop after (clicks)" }, 16, 150, 200, 32);
+            stepLimit = cardOpt.Add(new Stepper(), 236, 150, 164, 32);
+            tglLimit = cardOpt.Add(new ToggleSwitch(), 412, 154, 44, 24);
+            tips.SetToolTip(stepHold, "Keeps the mouse button pressed this long on every click (for charging, mining, dragging...)");
+            stepHold.Decimals = 1;
+            stepHold.SetRange(0.1, 600);
+            stepHold.StepFn = v => v < 1 ? 0.1 : v < 10 ? 0.5 : 5;
+            tglHold.Changed += (s, e) => { UpdateLocks(); UpdateSpeedHint(); };
+
+            var timer = At(pg, new Card { Title = "TIMER" }, 0, 460, 472, 160, Theme.Bg);
+            timer.Add(new TextLabel { Text = "Start delay (seconds)" }, 16, 36, 210, 32);
+            stepDelay = timer.Add(new Stepper(), 236, 36, 164, 32);
+            timer.Add(new TextLabel { Text = "Run for (minutes)" }, 16, 76, 210, 32);
+            stepRunFor = timer.Add(new Stepper(), 236, 76, 164, 32);
+            tglRunFor = timer.Add(new ToggleSwitch(), 412, 80, 44, 24);
+            timer.Add(new TextLabel { Text = "Stop at (time)" }, 16, 116, 210, 32);
+            stopAtBox = timer.Add(new InputBox { Placeholder = "18:00" }, 236, 116, 164, 32);
+            stopAtBox.Box.TextAlign = HorizontalAlignment.Center;
+            tglStopAt = timer.Add(new ToggleSwitch(), 412, 120, 44, 24);
+            stepDelay.Decimals = 0;
+            stepDelay.SetRange(0, 3600);
+            stepDelay.StepFn = v => v < 10 ? 1 : v < 60 ? 5 : 30;
+            stepRunFor.Decimals = 0;
+            stepRunFor.SetRange(1, 1440);
+            stepRunFor.StepFn = v => v < 10 ? 1 : v < 60 ? 5 : 15;
+            tips.SetToolTip(stepDelay, "Waits this long after Start (or your hotkey) before the first click");
+            tips.SetToolTip(stopAtBox, "A clock time like 18:00. If it has already passed today, it means tomorrow.");
+            tglRunFor.Changed += (s, e) => UpdateLocks();
+            tglStopAt.Changed += (s, e) => UpdateLocks();
+
+            var human = At(pg, new Card { Title = "HUMANIZE" }, 0, 632, 472, 162, Theme.Bg);
+            human.Add(new InfoLabel { Title = "Act more like a person", Sub = "Small random changes to timing and position." }, 16, 32, 380, 40);
+            tglHuman = human.Add(new ToggleSwitch(), 412, 40, 44, 24);
+            human.Add(new TextLabel { Text = "Timing varies by (\u00b1 %)" }, 16, 82, 210, 32);
+            stepHumanPct = human.Add(new Stepper(), 236, 82, 164, 32);
+            human.Add(new TextLabel { Text = "Position varies by (\u00b1 px)" }, 16, 120, 210, 32);
+            stepHumanPx = human.Add(new Stepper(), 236, 120, 164, 32);
+            stepHumanPct.Decimals = 0;
+            stepHumanPct.SetRange(0, 50);
+            stepHumanPct.StepFn = v => 5;
+            stepHumanPx.Decimals = 0;
+            stepHumanPx.SetRange(0, 50);
+            stepHumanPx.StepFn = v => 1;
+            tips.SetToolTip(stepHumanPx, "Not used in Follow mouse mode");
+            tglHuman.Changed += (s, e) => UpdateLocks();
+            tglDouble.Changed += (s, e) => UpdateSpeedHint();
+            tglLimit.Changed += (s, e) => UpdateLocks();
+            tips.SetToolTip(segButton, "In Sequence mode each point has its own button (Sequence tab)");
+
+            stepLimit.SetRange(1, 10000000);
+            stepLimit.Decimals = 0;
+            stepLimit.StepFn = v => v < 10 ? 1 : v < 100 ? 10 : v < 1000 ? 100 : 1000;
+        }
+
+        void BuildSequencePage(Page pg)
+        {
+            var card = At(pg, new Card { Title = "SEQUENCE" }, 0, 0, 472, 408, Theme.Bg);
+            seqInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 34, 200, 30);
+            btnAdd = card.Add(new PillButton { Text = "Add points", Icon = "plus", Primary = true }, 216, 34, 124, 30);
+            btnShow = card.Add(new PillButton { Text = "Show", Icon = "eye" }, 346, 34, 52, 30);
+            btnClear = card.Add(new PillButton { Text = "Clear" }, 404, 34, 52, 30);
+            btnShow.Text = "";
+            tips.SetToolTip(btnShow, "Flash every point on screen, in order");
+            tips.SetToolTip(btnAdd, "Click spots on screen one after another");
+
+            float hx = 16;
+            card.Add(new TextLabel { Text = "#", TextFont = Theme.F(10.5f, true), Color = Theme.Faint, Align = StringAlignment.Center }, hx + 8, 74, 24, 16);
+            card.Add(new TextLabel { Text = "POSITION", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 38, 74, 90, 16);
+            card.Add(new TextLabel { Text = "BUTTON", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 136, 74, 60, 16);
+            card.Add(new TextLabel { Text = "EXTRA WAIT", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 196, 74, 110, 16);
+
+            pointList = card.Add(new ScrollList
+            {
+                RowH = Theme.S(42),
+                Gap = Theme.S(6),
+                EmptyText = "No points yet."
+            }, 16, 96, 440, 276);
+            card.Add(new TextLabel
+            {
+                Text = "Click a position to see it. Click the button name to change it.",
+                TextFont = Theme.F(11.5f),
+                Color = Theme.Faint
+            }, 16, 378, 440, 22);
+
+            btnAdd.Pressed += (s, e) => AddPoints();
+            btnShow.Pressed += (s, e) => StartShowAll();
+            btnClear.Pressed += (s, e) => ClearPoints();
+        }
+
+        void BuildImagePage(Page pg)
+        {
+            var card = At(pg, new Card { Title = "IMAGES TO FIND" }, 0, 0, 472, 208, Theme.Bg);
+            imgInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 34, 186, 30);
+            btnCapture = card.Add(new PillButton { Text = "Capture", Icon = "crosshair", Primary = true }, 206, 34, 118, 30);
+            btnFolder = card.Add(new PillButton { Text = "Open folder", Icon = "folder" }, 330, 34, 126, 30);
+            targetList = card.Add(new ScrollList
+            {
+                RowH = Theme.S(52),
+                Gap = Theme.S(6),
+                EmptyText = "Nothing to find yet.\nPress Capture and drag a box around it, or put screenshots in the folder."
+            }, 16, 74, 440, 122);
+            tips.SetToolTip(btnCapture, "Drag a box around what to find, or click once to pick a single color");
+            tips.SetToolTip(btnFolder, "Put PNG or JPG pictures here. They show up automatically.");
+            btnCapture.Pressed += (s, e) => CaptureTarget();
+            btnFolder.Pressed += (s, e) => OpenImagesFolder();
+
+            var search = At(pg, new Card { Title = "HOW TO SEARCH" }, 0, 220, 472, 188, Theme.Bg);
+            search.Add(new TextLabel { Text = "Match" }, 16, 36, 200, 30);
+            segLevel = search.Add(new Segmented("Exact", "Close", "Loose"), 236, 36, 220, 30);
+            search.Add(new TextLabel { Text = "When found" }, 16, 72, 200, 30);
+            segOnce = search.Add(new Segmented("Click once", "Keep clicking"), 236, 72, 220, 30);
+            search.Add(new TextLabel { Text = "Look in" }, 16, 108, 200, 30);
+            segArea = search.Add(new Segmented("Whole screen", "Area"), 236, 108, 172, 30);
+            btnArea = search.Add(new PillButton { Icon = "crosshair" }, 414, 108, 42, 30);
+            search.Add(new TextLabel { Text = "Put mouse back after clicking" }, 16, 144, 300, 30);
+            tglReturn = search.Add(new ToggleSwitch(), 412, 147, 44, 24);
+
+            tips.SetToolTip(segLevel, "Exact: same pixels.  Close: small color changes are OK.  Loose: allows more differences.");
+            tips.SetToolTip(segOnce, "Click once: one click each time it appears.  Keep clicking: clicks at your speed while it's visible.");
+            tips.SetToolTip(btnArea, "Choose the part of the screen to search (faster)");
+            tips.SetToolTip(tglReturn, "Your mouse jumps to the target, clicks, and comes straight back");
+
+            segArea.Changed += (s, e) =>
+            {
+                if (segArea.SelectedIndex == 1 && cfg.ImgArea.IsEmpty) PickSearchArea();
+                cfg.ImgUseArea = segArea.SelectedIndex == 1 && !cfg.ImgArea.IsEmpty;
+                RefreshTargets();
+            };
+            btnArea.Pressed += (s, e) => PickSearchArea();
+            segLevel.Changed += (s, e) => cfg.ImgLevel = segLevel.SelectedIndex;
+            segOnce.Changed += (s, e) => cfg.ImgOnce = segOnce.SelectedIndex == 0;
+            tglReturn.Changed += (s, e) => cfg.ImgReturn = tglReturn.Checked;
+
+            try
+            {
+                Directory.CreateDirectory(Template.Folder);
+                watcher = new FileSystemWatcher(Template.Folder)
+                {
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
+                    SynchronizingObject = this
+                };
+                FileSystemEventHandler h = (s, e) => { watchTimer.Stop(); watchTimer.Start(); };
+                watcher.Created += h; watcher.Deleted += h; watcher.Changed += h;
+                watcher.Renamed += (s, e) => { watchTimer.Stop(); watchTimer.Start(); };
+                watcher.EnableRaisingEvents = true;
+            }
+            catch { }
+            watchTimer.Tick += (s, e) => { watchTimer.Stop(); if (!ClickEngine.IsRunning) RefreshTargets(); };
+        }
+
+        Rectangle SearchArea()
+        {
+            return cfg.ImgUseArea && !cfg.ImgArea.IsEmpty ? cfg.ImgArea : SystemInformation.VirtualScreen;
+        }
+
+        bool Fits(Template t)
+        {
+            var a = SearchArea();
+            return t.W <= a.Width && t.H <= a.Height;
+        }
+
+        void RefreshTargets()
+        {
+            if (targetList == null) return;
+            var old = targets;
+            targets = Template.LoadAll();
+            var rows = new List<Control>();
+            foreach (var t in targets)
+            {
+                var row = new TargetRow(t, !cfg.ImgDisabled.Contains(t.Name), !Fits(t));
+                row.Locked = ClickEngine.IsRunning;
+                row.Act += OnTargetAction;
+                rows.Add(row);
+            }
+            targetList.SetRows(rows);
+            foreach (var o in old) if (o.Thumb != null) o.Thumb.Dispose();
+            UpdateImgInfo();
+        }
+
+        int ActiveTargetCount() { return targets.Count(t => !cfg.ImgDisabled.Contains(t.Name) && Fits(t)); }
+
+        void UpdateImgInfo()
+        {
+            int on = ActiveTargetCount();
+            imgInfo.Text = targets.Count == 0 ? "No images yet" : on + (on == 1 ? " image on" : " images on") + ", checked in order";
+            UpdatePositionUi();
+        }
+
+        void OnTargetAction(TargetRow row, string what)
+        {
+            var t = row.T;
+            if (what == "toggle")
+            {
+                cfg.ImgDisabled.Remove(t.Name);
+                if (!row.On.Checked) cfg.ImgDisabled.Add(t.Name);
+                row.Invalidate();
+                UpdateImgInfo();
+                cfg.Save();
+            }
+            else if (what == "test")
+            {
+                try
+                {
+                    using (var f = new ImageFinder())
+                    {
+                        Point c; Template w;
+                        if (f.Find(new List<Template> { t }, SearchArea(), segLevel.SelectedIndex, Visible ? Bounds : Rectangle.Empty, out c, out w))
+                        {
+                            Marker.Ping(c);
+                            Flash("Found \"" + t.Name + "\" at " + c.X + ", " + c.Y);
+                        }
+                        else Flash("\"" + t.Name + "\" isn't on screen right now");
+                    }
+                }
+                catch (Exception ex) { Flash("Couldn't look at the screen: " + ex.Message); }
+            }
+            else if (what == "delete")
+            {
+                try
+                {
+                    Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(t.Path,
+                        Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                }
+                catch { try { File.Delete(t.Path); } catch { } }
+                cfg.ImgDisabled.Remove(t.Name);
+                RefreshTargets();
+                Flash("Moved \"" + t.Name + "\" to the Recycle Bin");
+            }
+        }
+
+        void CaptureTarget()
+        {
+            if (ClickEngine.IsRunning) return;
+            Bitmap crop = null;
+            Rectangle? r = WithWindowHidden(() =>
+            {
+                Bitmap c;
+                var rr = PickOverlay.PickRegion("Drag a box around what to find. Or click once to pick a color.     Esc to cancel", true, out c);
+                crop = c;
+                return rr;
+            });
+            if (!r.HasValue || crop == null) return;
+            try
+            {
+                Directory.CreateDirectory(Template.Folder);
+                string name;
+                if (crop.Width == 1 && crop.Height == 1)
+                    name = "Color " + (crop.GetPixel(0, 0).ToArgb() & 0xFFFFFF).ToString("X6");
+                else
+                {
+                    int n = 1;
+                    while (File.Exists(Path.Combine(Template.Folder, "Target " + n + ".png"))) n++;
+                    name = "Target " + n;
+                }
+                crop.Save(Path.Combine(Template.Folder, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                cfg.ImgDisabled.Remove(name);
+                segMode.SelectedIndex = 3;
+                RefreshTargets();
+                Flash("Saved \"" + name + "\". Rename it in the folder if you like");
+                CollectSettings(); cfg.Save();
+            }
+            catch (Exception ex) { Flash("Couldn't save the picture: " + ex.Message); }
+            finally { crop.Dispose(); }
+        }
+
+        void PickSearchArea()
+        {
+            if (ClickEngine.IsRunning) return;
+            Bitmap c2 = null;
+            Rectangle? r = WithWindowHidden(() =>
+            {
+                Bitmap c;
+                var rr = PickOverlay.PickRegion("Drag a box over the part of the screen to search.     Esc to cancel", false, out c);
+                c2 = c;
+                return rr;
+            });
+            if (c2 != null) c2.Dispose();
+            if (r.HasValue)
+            {
+                cfg.ImgArea = r.Value;
+                cfg.ImgUseArea = true;
+                if (segArea.SelectedIndex != 1) segArea.SelectedIndex = 1;
+                Flash("Search area set: " + r.Value.Width + " × " + r.Value.Height);
+            }
+            else if (cfg.ImgArea.IsEmpty && segArea.SelectedIndex == 1) segArea.SelectedIndex = 0;
+            RefreshTargets();
+            CollectSettings(); cfg.Save();
+        }
+
+        void OpenImagesFolder()
+        {
+            try
+            {
+                Directory.CreateDirectory(Template.Folder);
+                System.Diagnostics.Process.Start("explorer.exe", "\"" + Template.Folder + "\"");
+            }
+            catch (Exception ex) { Flash("Couldn't open the folder: " + ex.Message); }
+        }
+
+        void BuildSessionsPage(Page pg)
+        {
+            var save = At(pg, new Card { Title = "SAVE CURRENT SETUP" }, 0, 0, 472, 96, Theme.Bg);
+            nameBox = save.Add(new InputBox { Placeholder = "Session name (e.g. Leaf farm route)" }, 16, 40, 238, 40);
+            btnSave = save.Add(new PillButton { Text = "Save", Icon = "save", Primary = true, FontPx = 13.5f }, 262, 40, 96, 40);
+            btnImport = save.Add(new PillButton { Text = "Import", Icon = "import", FontPx = 13f }, 364, 40, 92, 40);
+            btnSave.Pressed += (s, e) => SaveSession();
+            nameBox.Submit += (s, e) => SaveSession();
+            btnImport.Pressed += (s, e) => ImportSession();
+            tips.SetToolTip(btnImport, "Add a session someone shared with you (.acsession file)");
+
+            var list = At(pg, new Card { Title = "SAVED SESSIONS" }, 0, 108, 472, 300, Theme.Bg);
+            sessionList = list.Add(new ScrollList
+            {
+                RowH = Theme.S(54),
+                Gap = Theme.S(8),
+                EmptyText = "No saved sessions yet.\nSet things up, type a name above and press Save."
+            }, 16, 40, 440, 222);
+            list.Add(new TextLabel
+            {
+                Text = "Link: auto-load with an app.    Export: share it, images included.",
+                TextFont = Theme.F(11f),
+                Color = Theme.Faint
+            }, 16, 268, 440, 22);
+        }
+
+        void BuildSettingsPage(Control pg)
+        {
+            var bg = At(pg, new Card { Title = "BACKGROUND" }, 0, 0, 472, 174, Theme.Bg);
+            bgInfo = bg.Add(new InfoLabel { Title = "Keep running in the tray", Sub = "Closing the window keeps your hotkeys working." }, 16, 34, 380, 40);
+            tglBackground = bg.Add(new ToggleSwitch(), 412, 42, 44, 24);
+            bg.Add(new InfoLabel { Title = "Hide window while clicking", Sub = "Tucks into the tray when clicking starts." }, 16, 78, 380, 40);
+            tglHide = bg.Add(new ToggleSwitch(), 412, 86, 44, 24);
+            bg.Add(new InfoLabel { Title = "Start with Windows", Sub = "Opens quietly in the tray when you sign in." }, 16, 122, 380, 40);
+            tglStartup = bg.Add(new ToggleSwitch(), 412, 130, 44, 24);
+
+            var win = At(pg, new Card { Title = "WINDOW" }, 0, 186, 472, 86, Theme.Bg);
+            win.Add(new InfoLabel { Title = "Always on top", Sub = "Keep this window above other apps." }, 16, 34, 380, 40);
+            tglTop = win.Add(new ToggleSwitch(), 412, 42, 44, 24);
+
+            var snd = At(pg, new Card { Title = "SOUNDS" }, 0, 284, 472, 128, Theme.Bg);
+            snd.Add(new InfoLabel { Title = "Image found", Sub = "A soft ping when Find image spots something." }, 16, 34, 380, 40);
+            tglSoundFound = snd.Add(new ToggleSwitch(), 412, 42, 44, 24);
+            snd.Add(new InfoLabel { Title = "Finished", Sub = "A chime when a limit or timer ends the run." }, 16, 78, 380, 40);
+            tglSoundDone = snd.Add(new ToggleSwitch(), 412, 86, 44, 24);
+
+            var hk = At(pg, new Card { Title = "HOTKEYS (WORK EVERYWHERE, EVEN IN GAMES)" }, 0, 424, 472, 180, Theme.Bg);
+            hk.Add(new TextLabel { Text = "Start / Stop" }, 16, 38, 220, 30);
+            kcStart = hk.Add(new KeyCapture(), 316, 38, 140, 30);
+            hk.Add(new TextLabel { Text = "Set fixed spot to mouse" }, 16, 74, 220, 30);
+            kcFixed = hk.Add(new KeyCapture(), 316, 74, 140, 30);
+            hk.Add(new TextLabel { Text = "Add mouse spot to sequence" }, 16, 110, 240, 30);
+            kcAdd = hk.Add(new KeyCapture(), 316, 110, 140, 30);
+            hk.Add(new TextLabel { Text = "Click a key, then press the new one. Esc cancels, Backspace clears.", TextFont = Theme.F(11.5f), Color = Theme.Faint }, 16, 146, 440, 22);
+            foreach (var kc in new[] { kcStart, kcFixed, kcAdd })
+            {
+                kc.Namer = Settings.KeyName;
+                var me = kc;
+                kc.CaptureStarted += (s, e) =>
+                {
+                    if (capturing != null && capturing != me) capturing.Capturing = false;
+                    capturing = me;
+                };
+            }
+
+            var auto = At(pg, new Card { Title = "SESSIONS" }, 0, 616, 472, 86, Theme.Bg);
+            auto.Add(new InfoLabel { Title = "Auto-load linked sessions", Sub = "Loads a session when its linked app comes to the front." }, 16, 34, 380, 40);
+            tglAutoLoad = auto.Add(new ToggleSwitch(), 412, 42, 44, 24);
+
+            var upd = At(pg, new Card { Title = "UPDATES" }, 0, 714, 472, 124, Theme.Bg);
+            upd.Add(new InfoLabel { Title = "Check for updates automatically", Sub = "Looks for new versions on GitHub. Always asks first." }, 16, 34, 380, 40);
+            tglAutoUpdate = upd.Add(new ToggleSwitch(), 412, 42, 44, 24);
+            lblVersion = upd.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted, IsLink = true }, 16, 82, 300, 30);
+            btnCheckNow = upd.Add(new PillButton { Text = "Check now", Icon = "down" }, 330, 82, 126, 30);
+            tips.SetToolTip(lblVersion, "Open Autoclicker on GitHub");
+            lblVersion.Pressed += (s, e) => { try { System.Diagnostics.Process.Start(pendingUpdate != null ? pendingUpdate.Page : AppInfo.RepoUrl); } catch { } };
+            btnCheckNow.Pressed += (s, e) =>
+            {
+                if (pendingUpdate != null) ShowUpdate();
+                else CheckForUpdate(true);
+            };
+            tglAutoUpdate.Changed += (s, e) => { cfg.AutoUpdate = tglAutoUpdate.Checked; cfg.Save(); };
+
+            tglBackground.Changed += (s, e) => { cfg.Background = tglBackground.Checked; cfg.Save(); };
+            tglHide.Changed += (s, e) => { cfg.HideWhileClicking = tglHide.Checked; cfg.Save(); };
+            tglStartup.Changed += (s, e) => Startup.Set(tglStartup.Checked);
+            tglTop.Changed += (s, e) => SetTopMost(tglTop.Checked);
+            tglSoundFound.Changed += (s, e) => { cfg.SoundFound = tglSoundFound.Checked; cfg.Save(); if (tglSoundFound.Checked && !applying) PlaySound(sndFound); };
+            tglSoundDone.Changed += (s, e) => { cfg.SoundDone = tglSoundDone.Checked; cfg.Save(); if (tglSoundDone.Checked && !applying) PlaySound(sndDone); };
+            tglAutoLoad.Changed += (s, e) => { cfg.AutoLoad = tglAutoLoad.Checked; cfg.Save(); };
+        }
+
+        void BuildStatsPage(Page pg)
+        {
+            var run = At(pg, new Card { Title = "THIS RUN" }, 0, 0, 472, 120, Theme.Bg);
+            tRunClicks = run.Add(new StatTile { Label = "clicks / steps", ValueColor = Theme.Accent2 }, 16, 36, 140, 70);
+            tRunTime = run.Add(new StatTile { Label = "time clicking" }, 166, 36, 140, 70);
+            tRunFinds = run.Add(new StatTile { Label = "images found" }, 316, 36, 140, 70);
+
+            var all = At(pg, new Card { Title = "ALL TIME" }, 0, 132, 472, 196, Theme.Bg);
+            tAllClicks = all.Add(new StatTile { Label = "total actions", ValueColor = Theme.Accent2 }, 16, 36, 140, 70);
+            tAllTime = all.Add(new StatTile { Label = "time clicking" }, 166, 36, 140, 70);
+            tAllFinds = all.Add(new StatTile { Label = "images found" }, 316, 36, 140, 70);
+            tAllRuns = all.Add(new StatTile { Label = "runs" }, 16, 114, 140, 70);
+            tAllAvg = all.Add(new StatTile { Label = "actions per run" }, 166, 114, 140, 70);
+            tSince = all.Add(new StatTile { Label = "counting since" }, 316, 114, 140, 70);
+
+            var foot = At(pg, new Card { Title = "" }, 0, 340, 472, 68, Theme.Bg);
+            foot.Add(new TextLabel { Text = "Stats are kept on this PC only.", TextFont = Theme.F(12f), Color = Theme.Muted }, 16, 18, 280, 32);
+            btnResetStats = foot.Add(new PillButton { Text = "Reset stats" }, 326, 18, 130, 32);
+            btnResetStats.Pressed += (s, e) => ResetStats();
+        }
+
+        static string Dur(long ms)
+        {
+            var t = TimeSpan.FromMilliseconds(Math.Max(0, ms));
+            if (t.TotalHours >= 1) return (int)t.TotalHours + "h " + t.Minutes.ToString("00") + "m";
+            if (t.TotalMinutes >= 1) return t.Minutes + "m " + t.Seconds.ToString("00") + "s";
+            return t.Seconds + "s";
+        }
+
+        void UpdateStats(bool running)
+        {
+            if (!pages[TabStats].Visible) return;
+            long rc = ClickEngine.Clicks, rms = ClickEngine.RunMs, rf = ClickEngine.Finds;
+            var cc = CultureInfo.CurrentCulture;
+            tRunClicks.Set(rc.ToString("N0", cc));
+            tRunTime.Set(Dur(rms));
+            tRunFinds.Set(rf.ToString("N0", cc));
+            long ac = cfg.StatClicks + (running ? rc : 0), ams = cfg.StatMs + (running ? rms : 0), af = cfg.StatFinds + (running ? rf : 0);
+            long runs = cfg.StatRuns + (running ? 1 : 0);
+            tAllClicks.Set(ac.ToString("N0", cc));
+            tAllTime.Set(Dur(ams));
+            tAllFinds.Set(af.ToString("N0", cc));
+            tAllRuns.Set(runs.ToString("N0", cc));
+            tAllAvg.Set(runs == 0 ? "0" : (ac / runs).ToString("N0", cc));
+            tSince.Set(string.IsNullOrEmpty(cfg.StatSince) ? "today" : cfg.StatSince);
+        }
+
+        void ResetStats()
+        {
+            if (!resetArmed)
+            {
+                resetArmed = true;
+                btnResetStats.Text = "Sure?";
+                btnResetStats.Danger = true;
+                btnResetStats.Invalidate();
+                resetTimer.Start();
+                return;
+            }
+            DisarmReset();
+            cfg.StatClicks = cfg.StatMs = cfg.StatFinds = cfg.StatRuns = 0;
+            cfg.StatSince = DateTime.Now.ToString("d MMM yyyy", CultureInfo.CurrentCulture);
+            cfg.Save();
+            UpdateStats(ClickEngine.IsRunning);
+            Flash("Stats reset");
+        }
+
+        void DisarmReset()
+        {
+            resetTimer.Stop();
+            resetArmed = false;
+            btnResetStats.Text = "Reset stats";
+            btnResetStats.Danger = false;
+            btnResetStats.Invalidate();
+        }
+
+        // ---------------- hotkeys ----------------
+
+        void UpdateHotkeyLabels()
+        {
+            string a = Settings.KeyName(cfg.HkStart), b = Settings.KeyName(cfg.HkFixed), c = Settings.KeyName(cfg.HkAdd);
+            hotkeys.Rows = new[] { new[] { a, "Start / Stop" }, new[] { b, "Set fixed spot" }, new[] { c, "Add sequence point" } };
+            hotkeys.Invalidate();
+            startBtn.KeyLabel = a;
+            if (kcStart != null) { kcStart.Key = cfg.HkStart; kcFixed.Key = cfg.HkFixed; kcAdd.Key = cfg.HkAdd; }
+            pointList.EmptyText = "No points yet.\nPress Add points and click spots on screen, or hover a spot and press " + c + ".";
+            pointList.Invalidate();
+        }
+
+        void FinishCapture(int vk)
+        {
+            var kc = capturing;
+            capturing = null;
+            if (kc == null) return;
+            kc.Capturing = false;
+            if (vk == 0x1B) return;              // Esc: cancel
+            if (vk == 0x08) vk = 0;              // Backspace: no hotkey
+            if (vk == 0x5B || vk == 0x5C || vk == 0x10 || vk == 0x11 || vk == 0x12 || vk == 0xA0 || vk == 0xA1 || vk == 0xA2 || vk == 0xA3 || vk == 0xA4 || vk == 0xA5)
+            {
+                Flash("Pick a normal key (not Shift, Ctrl, Alt or Windows)");
+                return;
+            }
+            // a key can only do one thing: free it from the other actions
+            if (vk != 0)
+            {
+                if (kc != kcStart && cfg.HkStart == vk) cfg.HkStart = 0;
+                if (kc != kcFixed && cfg.HkFixed == vk) cfg.HkFixed = 0;
+                if (kc != kcAdd && cfg.HkAdd == vk) cfg.HkAdd = 0;
+            }
+            if (kc == kcStart) cfg.HkStart = vk;
+            else if (kc == kcFixed) cfg.HkFixed = vk;
+            else cfg.HkAdd = vk;
+            cfg.Save();
+            UpdateHotkeyLabels();
+            Flash(vk == 0 ? "Hotkey cleared" : "Hotkey set to " + Settings.KeyName(vk));
+            if (vk >= 0x41 && vk <= 0x5A || vk >= 0x30 && vk <= 0x39)
+                Flash("Set to " + Settings.KeyName(vk) + ". Careful: it also triggers while you type");
+        }
+
+        // ---------------- sounds ----------------
+
+        static byte[] ReadSound(string name)
+        {
+            try
+            {
+                using (var st = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+                {
+                    if (st == null) return null;
+                    var ms = new MemoryStream();
+                    st.CopyTo(ms);
+                    return ms.ToArray();
+                }
+            }
+            catch { return null; }
+        }
+
+        static void PlaySound(byte[] wav)
+        {
+            if (wav == null) return;
+            try { new System.Media.SoundPlayer(new MemoryStream(wav)).Play(); } catch { }
+        }
+
+        // ---------------- auto-load ----------------
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+
+        static string ProcessNameOf(IntPtr hwnd)
+        {
+            try
+            {
+                if (hwnd == IntPtr.Zero) return "";
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == 0 || pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id) return "";
+                using (var pr = System.Diagnostics.Process.GetProcessById((int)pid)) return pr.ProcessName;
+            }
+            catch { return ""; }
+        }
+
+        void CheckAutoLoad(bool running)
+        {
+            if (Environment.TickCount - lastFgCheck < 500) return;
+            lastFgCheck = Environment.TickCount;
+            string fg;
+            try { fg = ProcessNameOf(GetForegroundWindow()); } catch { return; }
+            if (fg.Length == 0 || fg == lastFgName) return;
+            lastFgName = fg;
+            if (!cfg.AutoLoad || running || capturing != null) return;
+            if (sessionCache == null) sessionCache = Settings.ListSessions();
+            var si = sessionCache.FirstOrDefault(x => string.Equals(x.AutoApp, fg, StringComparison.OrdinalIgnoreCase));
+            if (si == null || si.Path == lastAutoLoaded) return;
+            LoadSession(si);
+            if (!Visible) TrayNote("Loaded \"" + si.Name + "\"", fg + " is in front, so its session was loaded.");
+        }
+
+        void SelectTab(int i)
+        {
+            i = Math.Max(0, Math.Min(pages.Length - 1, i));
+            if (capturing != null) { capturing.Capturing = false; capturing = null; }
+            CancelStepCapture();
+            SuspendLayout();
+            for (int k = 0; k < pages.Length; k++) pages[k].Visible = k == i;
+            ResumeLayout();
+            if (tabs.SelectedIndex != i) tabs.SelectedIndex = i;
+            cfg.Tab = i;
+            if (i == TabSessions) RefreshSessions();
+            if (i == TabImage) RefreshTargets();
+            if (i == TabStats) UpdateStats(ClickEngine.IsRunning);
+        }
+
+        void SetTopMost(bool v)
+        {
+            TopMost = v;
+            btnPin.Active = v;
+            if (tglTop.Checked != v) tglTop.Checked = v;
+            cfg.OnTop = v;
+        }
+
+        // ---------------- Settings <-> UI ----------------
+
+        void ConfigureSpeedStepper(int unit)
+        {
+            if (unit == 0)
+            {
+                stepSpeed.Decimals = 1;
+                stepSpeed.SetRange(0.1, 1000);
+                stepSpeed.StepFn = v => v < 1 ? 0.1 : v < 20 ? 1 : v < 100 ? 5 : v < 300 ? 10 : 50;
+            }
+            else
+            {
+                stepSpeed.Decimals = 0;
+                stepSpeed.SetRange(1, 600000);
+                stepSpeed.StepFn = v => v < 10 ? 1 : v < 100 ? 5 : v < 1000 ? 50 : v < 10000 ? 500 : 5000;
+            }
+        }
+
+        void ApplyAll()
+        {
+            var prim = Screen.PrimaryScreen.Bounds;
+            if (cfg.X == -1 && cfg.Y == -1) { cfg.X = prim.X + prim.Width / 2; cfg.Y = prim.Y + prim.Height / 2; }
+
+            ApplySession();
+
+            applying = true;
+            tglSoundFound.Checked = cfg.SoundFound;
+            tglSoundDone.Checked = cfg.SoundDone;
+            applying = false;
+            tglAutoLoad.Checked = cfg.AutoLoad;
+            tglAutoUpdate.Checked = cfg.AutoUpdate;
+            UpdateVersionLabel();
+            if (string.IsNullOrEmpty(cfg.StatSince)) { cfg.StatSince = DateTime.Now.ToString("d MMM yyyy", CultureInfo.CurrentCulture); cfg.Save(); }
+            UpdateHotkeyLabels();
+            tglBackground.Checked = cfg.Background;
+            tglHide.Checked = cfg.HideWhileClicking;
+            tglStartup.Checked = Startup.IsEnabled;
+            SetTopMost(cfg.OnTop);
+            SelectTab(cfg.Tab);
+        }
+
+        /// <summary>Push the clicking setup (cfg) into the controls.</summary>
+        void ApplySession()
+        {
+            segMode.SelectedIndex = cfg.Mode;
+            unitNow = cfg.Unit;
+            segUnit.SelectedIndex = unitNow;
+            ConfigureSpeedStepper(unitNow);
+            stepSpeed.Value = cfg.Speed;
+            segButton.SelectedIndex = cfg.Button;
+            tglDouble.Checked = cfg.Double;
+            stepLimit.Value = cfg.Limit;
+            tglLimit.Checked = cfg.LimitOn;
+            segLevel.SelectedIndex = cfg.ImgLevel;
+            segOnce.SelectedIndex = cfg.ImgOnce ? 0 : 1;
+            bool useArea = cfg.ImgUseArea && !cfg.ImgArea.IsEmpty;
+            if (segArea.SelectedIndex != (useArea ? 1 : 0)) segArea.SelectedIndex = useArea ? 1 : 0;
+            tglReturn.Checked = cfg.ImgReturn;
+            stepHold.Value = cfg.HoldSec;
+            tglHold.Checked = cfg.HoldOn;
+            stepDelay.Value = cfg.StartDelaySec;
+            stepRunFor.Value = cfg.RunForMin;
+            tglRunFor.Checked = cfg.RunForOn;
+            stopAtBox.Box.Text = cfg.StopAt;
+            tglStopAt.Checked = cfg.StopAtOn;
+            stepHumanPct.Value = cfg.HumanPct;
+            stepHumanPx.Value = cfg.HumanPx;
+            tglHuman.Checked = cfg.HumanOn;
+            stepGap.Value = cfg.MacroGapMs;
+            tglUseMacro.Checked = cfg.Mode == 4;
+            RefreshTargets();
+            RebuildPoints();
+            RebuildSteps();
+            UpdatePositionUi();
+            UpdateSpeedHint();
+            UpdateLimitLabel();
+            UpdateLocks();
+        }
+
+        void CollectSettings()
+        {
+            stepSpeed.Commit();
+            stepLimit.Commit();
+            cfg.Mode = segMode.SelectedIndex;
+            cfg.Unit = segUnit.SelectedIndex;
+            cfg.Speed = stepSpeed.Value;
+            cfg.Button = segButton.SelectedIndex;
+            cfg.Double = tglDouble.Checked;
+            cfg.LimitOn = tglLimit.Checked;
+            cfg.Limit = stepLimit.Value;
+            cfg.ImgLevel = segLevel.SelectedIndex;
+            cfg.ImgOnce = segOnce.SelectedIndex == 0;
+            cfg.ImgReturn = tglReturn.Checked;
+            cfg.ImgUseArea = segArea.SelectedIndex == 1 && !cfg.ImgArea.IsEmpty;
+            foreach (var st in new[] { stepHold, stepDelay, stepRunFor, stepHumanPct, stepHumanPx }) st.Commit();
+            cfg.HoldOn = tglHold.Checked;
+            cfg.HoldSec = stepHold.Value;
+            cfg.StartDelaySec = stepDelay.Value;
+            cfg.RunForOn = tglRunFor.Checked;
+            cfg.RunForMin = stepRunFor.Value;
+            cfg.StopAtOn = tglStopAt.Checked;
+            cfg.StopAt = stopAtBox.Box.Text.Trim();
+            cfg.HumanOn = tglHuman.Checked;
+            cfg.HumanPct = stepHumanPct.Value;
+            cfg.HumanPx = stepHumanPx.Value;
+            stepGap.Commit();
+            cfg.MacroGapMs = stepGap.Value;
+            cfg.OnTop = TopMost;
+            if (Visible && WindowState == FormWindowState.Normal) { cfg.WinX = Left; cfg.WinY = Top; }
+        }
+
+        void PlaceWindow()
+        {
+            var r = new Rectangle(cfg.WinX, cfg.WinY, Width, Height);
+            bool visible = false;
+            if (cfg.WinX != int.MinValue)
+                foreach (var s in Screen.AllScreens)
+                {
+                    var inter = Rectangle.Intersect(s.WorkingArea, r);
+                    if (inter.Width > Theme.S(120) && inter.Height > Theme.S(60)) { visible = true; break; }
+                }
+            if (visible) Location = r.Location;
+            else
+            {
+                var wa = Screen.PrimaryScreen.WorkingArea;
+                Location = new Point(wa.X + (wa.Width - Width) / 2, wa.Y + (wa.Height - Height) / 2);
+            }
+        }
+
+        // ---------------- Click tab ----------------
+
+        double IntervalMs()
+        {
+            double v = stepSpeed.Value;
+            double ms = segUnit.SelectedIndex == 0 ? 1000.0 / v : v;
+            return Math.Max(1.0, ms);
+        }
+
+        static string Num(double v, string fmt) { return v.ToString(fmt, CultureInfo.CurrentCulture); }
+
+        void UpdateSpeedHint()
+        {
+            double ms = IntervalMs();
+            bool seq = segMode.SelectedIndex == 2;
+            string txt;
+            if (segUnit.SelectedIndex == 0)
+                txt = ms >= 1000 ? "One click every " + Num(ms / 1000.0, "0.##") + " seconds"
+                                 : "One click every " + Num(ms, "0.#") + " ms";
+            else
+                txt = "That's " + Num(1000.0 / ms, "0.##") + " clicks per second";
+            if (seq) txt += ", plus each point's extra wait";
+            else if (segMode.SelectedIndex == 3) txt += " while the image is visible";
+            else if (tglDouble.Checked) txt += " (double clicks)";
+            if (tglHold != null && tglHold.Checked)
+                txt = "Holds each click " + Num(stepHold.Value, "0.#") + " s, then waits " + Num(ms, "0.#") + " ms" + (seq ? ", plus each point's extra wait" : "");
+            if (segMode.SelectedIndex == 4) txt = "Not used by macros. Each step has its own timing (Keys tab)";
+            speedHint.Text = txt;
+            UpdateModeLbl();
+        }
+
+        void OnUnitChanged()
+        {
+            int newUnit = segUnit.SelectedIndex;
+            if (newUnit == unitNow) return;
+            double v = stepSpeed.Value;
+            double ms = unitNow == 0 ? 1000.0 / v : v;
+            unitNow = newUnit;
+            ConfigureSpeedStepper(newUnit);
+            stepSpeed.Value = newUnit == 0 ? 1000.0 / ms : ms;
+            UpdateSpeedHint();
+        }
+
+        void UpdateLimitLabel()
+        {
+            int lm = segMode.SelectedIndex;
+            lblLimit.Text = lm == 2 || lm == 4 ? "Stop after (rounds)" : "Stop after (clicks)";
+            tips.SetToolTip(stepLimit, lm == 4 ? "How many times to play the whole macro"
+                : lm == 2 ? "How many times to go through the whole sequence"
+                : "Number of clicks before it stops by itself");
+        }
+
+        void UpdatePositionUi()
+        {
+            int m = segMode.SelectedIndex;
+            if (m == 1)
+            {
+                coordLbl.Text = "X " + cfg.X + "    Y " + cfg.Y;
+                coordLbl.Color = Theme.Text;
+                coordLbl.TextFont = Theme.F(13f, true);
+                coordLbl.IsLink = true;
+            }
+            else
+            {
+                int n = cfg.Points.Count;
+                int tn = targets.Count == 0 ? 0 : ActiveTargetCount();
+                int sn = cfg.Steps.Count;
+                coordLbl.Text = m == 4 ? (sn == 0 ? "No steps yet. Add some in the Keys tab" : "Plays " + sn + (sn == 1 ? " keyboard step" : " keyboard steps") + " in order")
+                              : m == 3 ? (tn == 0 ? "No images yet. Add some in the Image tab" : "Clicks the center of " + tn + (tn == 1 ? " image" : " images") + " when found")
+                              : m == 0 ? "Clicks wherever your cursor is"
+                              : n == 0 ? "No points yet. Add some in the Sequence tab"
+                              : n + (n == 1 ? " point" : " points") + ", clicked in order";
+                coordLbl.Color = Theme.Muted;
+                coordLbl.TextFont = Theme.F(12.5f);
+                coordLbl.IsLink = false;
+            }
+            actionBtn.Text = m == 2 ? "Edit points" : m == 3 ? "Edit images" : m == 4 ? "Edit macro" : "Pick spot";
+            actionBtn.Icon = m == 2 ? "list" : m == 3 ? "image" : m == 4 ? "keyboard" : "crosshair";
+            actionBtn.Invalidate();
+            coordLbl.Invalidate();
+            UpdateModeLbl();
+        }
+
+        void UpdateModeLbl()
+        {
+            if (modeLbl == null || segMode == null) return;
+            int m = segMode.SelectedIndex;
+            int n = cfg.Points.Count;
+            string mode = m == 3 ? "Find image" : m == 2 ? "Sequence, " + n + (n == 1 ? " point" : " points") : m == 1 ? "Fixed spot" : "Follow mouse";
+            string speed = segUnit.SelectedIndex == 0 ? Num(stepSpeed.Value, "0.#") + " per second" : "every " + Num(stepSpeed.Value, "#,##0") + " ms";
+            int sc = cfg.Steps.Count;
+            modeLbl.Text = m == 4 ? "Keyboard macro, " + sc + (sc == 1 ? " step" : " steps") : mode + "  ·  " + speed;
+        }
+
+        void SetSpot(Point p)
+        {
+            cfg.X = p.X;
+            cfg.Y = p.Y;
+            segMode.SelectedIndex = 1;
+            UpdatePositionUi();
+        }
+
+        T WithWindowHidden<T>(Func<T> f)
+        {
+            bool top = TopMost;
+            Hide();
+            Application.DoEvents();
+            Thread.Sleep(220);
+            try { return f(); }
+            finally
+            {
+                Show();
+                TopMost = top;
+                Activate();
+            }
+        }
+
+        void PickFixed()
+        {
+            if (ClickEngine.IsRunning) return;
+            Point? p = WithWindowHidden(() => PickOverlay.Pick());
+            if (p.HasValue)
+            {
+                SetSpot(p.Value);
+                Marker.Ping(p.Value);
+                CollectSettings(); cfg.Save();
+            }
+        }
+
+        // ---------------- Sequence tab ----------------
+
+        List<Point> PointsOnScreen() { return cfg.Points.Select(p => new Point(p.X, p.Y)).ToList(); }
+
+        void RebuildPoints()
+        {
+            int n = cfg.Points.Count;
+            var rows = new List<Control>();
+            for (int i = 0; i < n; i++)
+            {
+                var row = new PointRow(i, cfg.Points[i], i == n - 1);
+                row.Act += OnPointAction;
+                row.Locked = ClickEngine.IsRunning;
+                rows.Add(row);
+            }
+            pointList.SetRows(rows);
+            lastActive = -1;
+            seqInfo.Text = n == 0 ? "No points yet" : n + (n == 1 ? " point, clicked in order" : " points, clicked in order");
+            UpdatePositionUi();
+            UpdateLocks();
+        }
+
+        void OnPointAction(PointRow row, string what)
+        {
+            int i = row.Index;
+            var pts = cfg.Points;
+            switch (what)
+            {
+                case "ping":
+                    Marker.Ping(new Point(row.P.X, row.P.Y), (i + 1).ToString());
+                    return;
+                case "changed":
+                    cfg.Save();
+                    return;
+                case "pick":
+                {
+                    if (ClickEngine.IsRunning) return;
+                    Point? p = WithWindowHidden(() => PickOverlay.Pick(
+                        "Click the new spot for point " + (i + 1) + ".     Esc to cancel", PointsOnScreen(), i));
+                    if (!p.HasValue) return;
+                    row.P.X = p.Value.X;
+                    row.P.Y = p.Value.Y;
+                    row.Invalidate();
+                    Marker.Ping(p.Value, (i + 1).ToString());
+                    Flash("Moved point " + (i + 1));
+                    break;
+                }
+                case "up":
+                    if (i <= 0) return;
+                    var a = pts[i]; pts[i] = pts[i - 1]; pts[i - 1] = a;
+                    RebuildPoints();
+                    pointList.ScrollTo(i - 1);
+                    break;
+                case "down":
+                    if (i >= pts.Count - 1) return;
+                    var b = pts[i]; pts[i] = pts[i + 1]; pts[i + 1] = b;
+                    RebuildPoints();
+                    pointList.ScrollTo(i + 1);
+                    break;
+                case "delete":
+                    pts.RemoveAt(i);
+                    RebuildPoints();
+                    pointList.ScrollTo(Math.Min(i, pts.Count - 1));
+                    Flash("Removed point " + (i + 1));
+                    break;
+            }
+            CollectSettings();
+            cfg.Save();
+        }
+
+        void AddPoints()
+        {
+            if (ClickEngine.IsRunning) return;
+            var added = WithWindowHidden(() => PickOverlay.PickMany(PointsOnScreen()));
+            if (added.Count == 0) return;
+            foreach (var p in added) cfg.Points.Add(new ClickPoint { X = p.X, Y = p.Y, Button = 0 });
+            segMode.SelectedIndex = 2;
+            RebuildPoints();
+            pointList.ScrollToEnd();
+            Flash(added.Count == 1 ? "Added 1 point" : "Added " + added.Count + " points");
+            CollectSettings();
+            cfg.Save();
+        }
+
+        void AddPointAt(Point p)
+        {
+            cfg.Points.Add(new ClickPoint { X = p.X, Y = p.Y, Button = 0 });
+            segMode.SelectedIndex = 2;
+            RebuildPoints();
+            pointList.ScrollToEnd();
+            Marker.Ping(p, cfg.Points.Count.ToString());
+            Flash("Added point " + cfg.Points.Count);
+            CollectSettings();
+            cfg.Save();
+        }
+
+        void StartShowAll()
+        {
+            if (cfg.Points.Count == 0) return;
+            showIdx = 0;
+            showTimer.Start();
+            ShowNextPoint();
+        }
+
+        void ShowNextPoint()
+        {
+            if (showIdx >= cfg.Points.Count) { showTimer.Stop(); return; }
+            var p = cfg.Points[showIdx];
+            Marker.Ping(new Point(p.X, p.Y), (showIdx + 1).ToString());
+            showIdx++;
+        }
+
+        void ClearPoints()
+        {
+            if (!clearArmed)
+            {
+                clearArmed = true;
+                btnClear.Text = "Sure?";
+                btnClear.Danger = true;
+                btnClear.Invalidate();
+                clearTimer.Start();
+                return;
+            }
+            DisarmClear();
+            cfg.Points.Clear();
+            RebuildPoints();
+            Flash("Sequence cleared");
+            CollectSettings();
+            cfg.Save();
+        }
+
+        void DisarmClear()
+        {
+            clearTimer.Stop();
+            clearArmed = false;
+            btnClear.Text = "Clear";
+            btnClear.Danger = false;
+            btnClear.Invalidate();
+        }
+
+        // ---------------- Keys tab (keyboard macro) ----------------
+
+        void BuildKeysPage(Page pg)
+        {
+            var card = At(pg, new Card { Title = "KEYBOARD MACRO" }, 0, 0, 472, 296, Theme.Bg);
+            keysInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 34, 172, 30);
+            btnRecord = card.Add(new PillButton { Text = "Record", Icon = "record" }, 190, 34, 98, 30);
+            btnAddStep = card.Add(new PillButton { Text = "Add step", Icon = "plus", Primary = true }, 294, 34, 104, 30);
+            btnClearSteps = card.Add(new PillButton { Text = "Clear" }, 404, 34, 52, 30);
+            tips.SetToolTip(btnRecord, "Records your key presses with their real timing. Press Esc or your Start key to stop.");
+            tips.SetToolTip(btnAddStep, "Adds a step, then press the key for it");
+
+            float hx = 16;
+            card.Add(new TextLabel { Text = "#", TextFont = Theme.F(10.5f, true), Color = Theme.Faint, Align = StringAlignment.Center }, hx + 8, 74, 24, 16);
+            card.Add(new TextLabel { Text = "ACTION", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 40, 74, 70, 16);
+            card.Add(new TextLabel { Text = "KEY / DETAILS", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 118, 74, 140, 16);
+
+            stepList = card.Add(new ScrollList
+            {
+                RowH = Theme.S(42),
+                Gap = Theme.S(6),
+                EmptyText = "No steps yet.\nPress Record and play your keys, or Add step."
+            }, 16, 96, 440, 188);
+
+            var opt = At(pg, new Card { Title = "MACRO OPTIONS" }, 0, 308, 472, 100, Theme.Bg);
+            opt.Add(new TextLabel { Text = "Pause after every step (ms)" }, 16, 30, 216, 30);
+            stepGap = opt.Add(new Stepper(), 236, 30, 164, 30);
+            opt.Add(new TextLabel { Text = "Play the macro when I press Start" }, 16, 64, 300, 28);
+            tglUseMacro = opt.Add(new ToggleSwitch(), 412, 66, 44, 24);
+            stepGap.Decimals = 0;
+            stepGap.SetRange(0, 60000);
+            stepGap.StepFn = v => v < 100 ? 10 : v < 1000 ? 50 : v < 10000 ? 500 : 5000;
+            tips.SetToolTip(stepGap, "Extra pause between all steps. 0 = only the Wait steps you added.");
+            tips.SetToolTip(tglUseMacro, "Same as choosing Macro in the Click tab");
+            tglUseMacro.Changed += (s, e) =>
+            {
+                if (tglUseMacro.Checked && segMode.SelectedIndex != 4) segMode.SelectedIndex = 4;
+                else if (!tglUseMacro.Checked && segMode.SelectedIndex == 4) segMode.SelectedIndex = lastNonMacro;
+            };
+
+            btnRecord.Pressed += (s, e) => ToggleRecord();
+            btnAddStep.Pressed += (s, e) => AddStep();
+            btnClearSteps.Pressed += (s, e) => ClearSteps();
+        }
+
+        void RebuildSteps()
+        {
+            CancelStepCapture();
+            int n = cfg.Steps.Count;
+            var rows = new List<Control>();
+            for (int i = 0; i < n; i++)
+            {
+                var row = new StepRow(i, cfg.Steps[i], i == n - 1);
+                row.Act += OnStepAction;
+                row.Locked = ClickEngine.IsRunning || recording;
+                rows.Add(row);
+            }
+            stepList.SetRows(rows);
+            lastActiveStep = -1;
+            keysInfo.Text = n == 0 ? "No steps yet" : n + (n == 1 ? " step" : " steps") + ", played in order";
+            UpdatePositionUi();
+            UpdateLocks();
+        }
+
+        static bool IsKeyStep(StepKind k) { return k == StepKind.Press || k == StepKind.Hold || k == StepKind.Down || k == StepKind.Up; }
+
+        void OnStepAction(StepRow row, string what)
+        {
+            int i = row.Index;
+            var st = cfg.Steps;
+            if (i < 0 || i >= st.Count) return;
+            switch (what)
+            {
+                case "key":
+                    if (ClickEngine.IsRunning || recording) { row.Kc.Capturing = false; return; }
+                    if (capturing != null) { capturing.Capturing = false; capturing = null; }
+                    if (stepCap != null && stepCap != row) stepCap.Kc.Capturing = false;
+                    stepCap = row;
+                    capMods = 0;
+                    return;
+                case "changed":
+                    cfg.Save();
+                    return;
+                case "kind":
+                    ShowKindMenu(row);
+                    return;
+                case "up":
+                    if (i <= 0) return;
+                    { var a = st[i]; st[i] = st[i - 1]; st[i - 1] = a; }
+                    break;
+                case "down":
+                    if (i >= st.Count - 1) return;
+                    { var a = st[i]; st[i] = st[i + 1]; st[i + 1] = a; }
+                    break;
+                case "delete":
+                    st.RemoveAt(i);
+                    break;
+                default: return;
+            }
+            RebuildSteps();
+            CollectSettings();
+            cfg.Save();
+        }
+
+        static readonly string[] KindMenuText =
+        {
+            "Press:  tap a key or a combo (Ctrl + C)",
+            "Hold:  keep a key pressed for some time",
+            "Key down:  press a key and keep holding it",
+            "Key up:  let go of a held key",
+            "Type:  write some text",
+            "Wait:  pause for some time",
+            "Click:  mouse click where the cursor is"
+        };
+
+        void ShowKindMenu(StepRow row)
+        {
+            var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
+            for (int k = 0; k < KindMenuText.Length; k++)
+            {
+                int kk = k;
+                var it = new ToolStripMenuItem(KindMenuText[k]);
+                if (k == (int)row.S.Kind) it.Font = Theme.F(12.5f, true);
+                it.Padding = new Padding(Theme.S(4), Theme.S(3), Theme.S(4), Theme.S(3));
+                it.Click += (s, e) => SetStepKind(row.Index, (StepKind)kk);
+                m.Items.Add(it);
+            }
+            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Show(row, new Point(Theme.S(38), row.Height - Theme.S(4)));
+        }
+
+        void SetStepKind(int i, StepKind k)
+        {
+            if (i < 0 || i >= cfg.Steps.Count || ClickEngine.IsRunning) return;
+            var s = cfg.Steps[i];
+            if (s.Kind == k) return;
+            s.Kind = k;
+            if (k == StepKind.Hold && s.Ms < 50) s.Ms = 1000;
+            if (k == StepKind.Wait && s.Ms <= 0) s.Ms = 500;
+            RebuildSteps();
+            cfg.Save();
+            if (IsKeyStep(k) && s.Vk <= 0) BeginStepCapture(i);
+            else if (k == StepKind.Type) Flash("Type the text in step " + (i + 1));
+        }
+
+        void BeginStepCapture(int i)
+        {
+            if (i < 0 || i >= stepList.Rows.Count) return;
+            var row = (StepRow)stepList.Rows[i];
+            if (row.Kc == null) return;
+            stepList.ScrollTo(i);
+            row.Kc.Capturing = true;
+            if (capturing != null) { capturing.Capturing = false; capturing = null; }
+            stepCap = row;
+            capMods = 0;
+        }
+
+        void CancelStepCapture()
+        {
+            if (stepCap != null && stepCap.Kc != null) stepCap.Kc.Capturing = false;
+            stepCap = null;
+            capMods = 0;
+        }
+
+        void StepCapKey(int vk, bool down)
+        {
+            var row = stepCap;
+            if (row == null || row.Kc == null) return;
+            int bit = MacroRecorder.ModBit(vk);
+            if (down)
+            {
+                if (bit != 0) { capMods |= bit; return; }   // wait for the main key (Ctrl + ...)
+                FinishStepKey(row, vk, capMods);
+            }
+            else if (bit != 0 && (capMods & bit) != 0)
+            {
+                FinishStepKey(row, vk, capMods & ~bit);      // a modifier on its own (e.g. just Shift)
+            }
+        }
+
+        void FinishStepKey(StepRow row, int vk, int mods)
+        {
+            stepCap = null;
+            capMods = 0;
+            row.S.Vk = vk;
+            row.S.Mods = mods;
+            row.Kc.Capturing = false;
+            row.Kc.Key = vk;
+            cfg.Save();
+            Flash("Step " + (row.Index + 1) + ": " + MacroStep.KeyText(vk, mods));
+        }
+
+        void AddStep()
+        {
+            if (ClickEngine.IsRunning || recording) return;
+            if (cfg.Steps.Count >= 500) { Flash("That's the limit (500 steps)"); return; }
+            cfg.Steps.Add(new MacroStep { Kind = StepKind.Press });
+            RebuildSteps();
+            cfg.Save();
+            BeginStepCapture(cfg.Steps.Count - 1);
+            Flash("Press the key for step " + cfg.Steps.Count + ". Click Press to change the action.");
+        }
+
+        void ClearSteps()
+        {
+            if (!clearStepsArmed)
+            {
+                clearStepsArmed = true;
+                btnClearSteps.Text = "Sure?";
+                btnClearSteps.Danger = true;
+                btnClearSteps.Invalidate();
+                clearStepsTimer.Start();
+                return;
+            }
+            DisarmClearSteps();
+            cfg.Steps.Clear();
+            RebuildSteps();
+            Flash("Macro cleared");
+            cfg.Save();
+        }
+
+        void DisarmClearSteps()
+        {
+            clearStepsTimer.Stop();
+            clearStepsArmed = false;
+            btnClearSteps.Text = "Clear";
+            btnClearSteps.Danger = false;
+            btnClearSteps.Invalidate();
+        }
+
+        // ----- recording
+
+        void ToggleRecord()
+        {
+            if (recording) { StopRecording(); return; }
+            if (ClickEngine.IsRunning) return;
+            CancelStepCapture();
+            if (capturing != null) { capturing.Capturing = false; capturing = null; }
+            recording = true;
+            rec = new List<MacroRecorder.Ev>();
+            btnRecord.Text = "Stop";
+            btnRecord.Icon = "stop";
+            btnRecord.Danger = true;
+            btnRecord.Invalidate();
+            UpdateLocks();
+            foreach (var r in stepList.Rows) ((SkControl)r).Locked = true;
+            Tick();
+        }
+
+        void RecKey(int vk, bool down, int t, bool ours)
+        {
+            if (!recording) return;
+            if (vk == 0x1B || vk == cfg.HkStart)
+            {
+                if (down) StopRecording();
+                return;
+            }
+            if (ours) return;   // keys typed into Autoclicker itself aren't part of the macro
+            if (rec.Count >= 4000) { StopRecording(); return; }
+            rec.Add(new MacroRecorder.Ev { Vk = vk, Down = down, T = t });
+        }
+
+        void StopRecording()
+        {
+            if (!recording) return;
+            recording = false;
+            btnRecord.Text = "Record";
+            btnRecord.Icon = "record";
+            btnRecord.Danger = false;
+            btnRecord.Invalidate();
+            var steps = MacroRecorder.Compile(rec);
+            rec = null;
+            int room = 500 - cfg.Steps.Count;
+            if (steps.Count > room) steps = steps.Take(Math.Max(0, room)).ToList();
+            if (steps.Count > 0 && cfg.Steps.Count > 0)
+            {
+                // keep a short pause between what was there and the new recording
+                var last = cfg.Steps[cfg.Steps.Count - 1];
+                if (last.Kind != StepKind.Wait && steps[0].Kind != StepKind.Wait && steps.Count < room)
+                    steps.Insert(0, new MacroStep { Kind = StepKind.Wait, Ms = 200 });
+            }
+            cfg.Steps.AddRange(steps);
+            RebuildSteps();
+            if (steps.Count > 0) stepList.ScrollToEnd();
+            cfg.Save();
+            Flash(steps.Count == 0 ? "Nothing recorded. Switch to your game window, then press keys."
+                                   : "Recorded " + steps.Count + (steps.Count == 1 ? " step" : " steps"));
+            if (!Visible) ShowFromTray();
+        }
+
+        // ----- which window is in front
+
+        static readonly uint ownPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int GetClassName(IntPtr h, System.Text.StringBuilder sb, int max);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+
+        static bool OursInFront()
+        {
+            try
+            {
+                uint pid;
+                GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+                return pid == ownPid;
+            }
+            catch { return false; }
+        }
+
+        int lastFgTrack;
+        void TrackOtherWindow()
+        {
+            if (Environment.TickCount - lastFgTrack < 250) return;
+            lastFgTrack = Environment.TickCount;
+            try
+            {
+                IntPtr w = GetForegroundWindow();
+                if (w == IntPtr.Zero || w == lastOtherFg) return;
+                uint pid;
+                GetWindowThreadProcessId(w, out pid);
+                if (pid == ownPid || !IsWindowVisible(w)) return;
+                var sb = new System.Text.StringBuilder(64);
+                GetClassName(w, sb, 64);
+                string cls = sb.ToString();
+                if (cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd" || cls == "Progman" || cls == "WorkerW"
+                    || cls == "NotifyIconOverflowWindow" || cls == "TopLevelWindowForOverflowXamlIsland" || cls == "MultitaskingViewFrame"
+                    || cls == "XamlExplorerHostIslandWindow" || cls == "Windows.UI.Core.CoreWindow") return;
+                lastOtherFg = w;
+            }
+            catch { }
+        }
+
+        // ---------------- Updates ----------------
+
+        void TrayNote(string title, string text)
+        {
+            balloonIsUpdate = false;
+            tray.Balloon(title, text);
+        }
+
+        void UpdateVersionLabel()
+        {
+            if (lblVersion == null) return;
+            string t = "Version " + AppInfo.Version;
+            if (checkingUpdate) t += "  \u00b7  checking...";
+            else if (pendingUpdate != null) t += "  \u00b7  " + pendingUpdate.Ver + " is available";
+            lblVersion.Text = t;
+            lblVersion.Color = pendingUpdate != null ? Theme.Accent2 : Theme.Muted;
+            lblVersion.Invalidate();
+            btnCheckNow.Text = pendingUpdate != null ? "Update" : "Check now";
+            btnCheckNow.Primary = pendingUpdate != null;
+            btnCheckNow.Invalidate();
+        }
+
+        void CheckForUpdate(bool manual)
+        {
+            if (checkingUpdate || updateOpen) return;
+            checkingUpdate = true;
+            UpdateVersionLabel();
+            var t = new Thread(() =>
+            {
+                Updater.Release r = null;
+                string problem = null;
+                try { r = Updater.Latest(); }
+                catch (Exception ex) { problem = ex.Message; }
+                try { BeginInvoke(new Action(() => OnUpdateChecked(r, problem, manual))); } catch { }
+            }) { IsBackground = true };
+            t.Start();
+        }
+
+        void OnUpdateChecked(Updater.Release r, string problem, bool manual)
+        {
+            checkingUpdate = false;
+            if (problem != null)
+            {
+                UpdateVersionLabel();
+                if (manual) Flash("Couldn't reach GitHub. Are you online?");
+                return;
+            }
+            if (!Updater.IsNewer(r))
+            {
+                pendingUpdate = null;
+                btnUpdateBadge.Visible = false;
+                UpdateVersionLabel();
+                if (manual) Flash("You have the latest version (" + AppInfo.Version + ")");
+                return;
+            }
+            pendingUpdate = r;
+            btnUpdateBadge.Visible = true;
+            tips.SetToolTip(btnUpdateBadge, "Version " + r.Ver + " is available");
+            UpdateVersionLabel();
+            if (manual) { ShowUpdate(); return; }
+            if (updatePrompted || string.Equals(cfg.SkipVersion, r.Tag, StringComparison.OrdinalIgnoreCase)) return;
+            updateWaiting = true;    // shown when you're in Autoclicker and it isn't busy (Tick)
+            if (!Visible)
+            {
+                tray.Balloon("Autoclicker " + r.Ver + " is out", "Click here to see what's new and update.");
+                balloonIsUpdate = true;
+            }
+        }
+
+        void ShowUpdate()
+        {
+            var r = pendingUpdate;
+            if (r == null || updateOpen) return;
+            if (ClickEngine.IsRunning) { Flash("Stop clicking first, then update"); return; }
+            updateWaiting = false;
+            updatePrompted = true;
+            balloonIsUpdate = false;
+            updateOpen = true;
+            UpdateForm.Choice result;
+            try
+            {
+                using (var f = new UpdateForm(r))
+                {
+                    if (Visible) f.ShowDialog(this); else f.ShowDialog();
+                    result = f.Result;
+                }
+            }
+            finally { updateOpen = false; }
+            if (result == UpdateForm.Choice.Skip)
+            {
+                cfg.SkipVersion = r.Tag;
+                cfg.Save();
+                Flash("Skipped version " + r.Ver + ". Settings > Updates can still install it.");
+            }
+            else if (result == UpdateForm.Choice.Installing)
+            {
+                if (recording) StopRecording();
+                ExitApp();   // the installer replaces the app and opens the new version
+            }
+        }
+
+        // ---------------- Sessions tab ----------------
+
+        void RefreshSessions()
+        {
+            var rows = new List<Control>();
+            foreach (var si in Settings.ListSessions())
+            {
+                var row = new SessionRow(si);
+                row.Locked = ClickEngine.IsRunning;
+                row.Act += (r, what) =>
+                {
+                    if (what == "load") LoadSession(r.Info);
+                    else if (what == "link") LinkSession(r.Info);
+                    else if (what == "export") ExportSession(r.Info);
+                    else if (what == "delete")
+                    {
+                        try { System.IO.File.Delete(r.Info.Path); } catch { }
+                        RefreshSessions();
+                        Flash("Deleted \"" + r.Info.Name + "\"");
+                    }
+                };
+                rows.Add(row);
+            }
+            sessionList.SetRows(rows);
+            sessionCache = null;
+        }
+
+        void LinkSession(SessionInfo info)
+        {
+            if (ClickEngine.IsRunning) return;
+            try
+            {
+                if (!string.IsNullOrEmpty(info.AutoApp))
+                {
+                    Settings.SetAutoApp(info.Path, null);
+                    RefreshSessions();
+                    Flash("\"" + info.Name + "\" no longer auto-loads");
+                    return;
+                }
+                string app = WithWindowHidden(() =>
+                {
+                    var p = PickOverlay.Pick("Click the app or game window to link with \"" + info.Name + "\".     Esc to cancel");
+                    if (!p.HasValue) return null;
+                    IntPtr w = WindowFromPoint(p.Value);
+                    IntPtr root = w == IntPtr.Zero ? IntPtr.Zero : GetAncestor(w, 2);
+                    return ProcessNameOf(root != IntPtr.Zero ? root : w);
+                });
+                if (app == null) return;
+                if (app.Length == 0 || app.Equals("explorer", StringComparison.OrdinalIgnoreCase))
+                {
+                    Flash("Click on an app's window (not the desktop or Autoclicker)");
+                    return;
+                }
+                Settings.SetAutoApp(info.Path, app);
+                lastFgName = "";
+                lastAutoLoaded = info.Path;   // it's what you have now; load again only after another session
+                RefreshSessions();
+                Flash("\"" + info.Name + "\" now loads when " + app + " is in front");
+            }
+            catch (Exception ex) { Flash("Couldn't link: " + ex.Message); }
+        }
+
+        void ExportSession(SessionInfo info)
+        {
+            using (var d = new SaveFileDialog
+            {
+                FileName = info.Name + Settings.ExportExt,
+                Filter = "Autoclicker session (*" + Settings.ExportExt + ")|*" + Settings.ExportExt,
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+                Title = "Export session"
+            })
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    var imgs = Template.LoadAll();
+                    var s = Settings.LoadFrom(info.Path);
+                    int n = s.Mode == 3 ? imgs.Count(t => !s.ImgDisabled.Contains(t.Name)) : 0;
+                    Settings.Export(info.Path, d.FileName, s.Mode == 3 ? imgs : new List<Template>());
+                    foreach (var t in imgs) if (t.Thumb != null) t.Thumb.Dispose();
+                    Flash("Exported \"" + info.Name + "\"" + (n > 0 ? " with " + n + (n == 1 ? " image" : " images") : ""));
+                }
+                catch (Exception ex) { Flash("Couldn't export: " + ex.Message); }
+            }
+        }
+
+        void ImportSession()
+        {
+            if (ClickEngine.IsRunning) return;
+            using (var d = new OpenFileDialog
+            {
+                Filter = "Autoclicker session (*" + Settings.ExportExt + ";*.ini)|*" + Settings.ExportExt + ";*.ini",
+                Title = "Import session"
+            })
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    int imgs;
+                    string name = Settings.Import(d.FileName, Template.Folder, out imgs);
+                    RefreshSessions();
+                    RefreshTargets();
+                    Flash("Imported \"" + name + "\"" + (imgs > 0 ? " and " + imgs + (imgs == 1 ? " image" : " images") : ""));
+                }
+                catch (Exception ex) { Flash("Couldn't import: " + ex.Message); }
+            }
+        }
+
+        void SaveSession()
+        {
+            if (ClickEngine.IsRunning) return;
+            string name = Settings.CleanName(nameBox.Box.Text);
+            if (name.Length == 0)
+            {
+                int n = 1;
+                while (System.IO.File.Exists(Settings.SessionPath("Session " + n))) n++;
+                name = "Session " + n;
+            }
+            bool existed = System.IO.File.Exists(Settings.SessionPath(name));
+            CollectSettings();
+            try { cfg.SaveSession(name); }
+            catch (Exception ex) { Flash("Couldn't save: " + ex.Message); return; }
+            nameBox.Box.Text = "";
+            ActiveControl = null;
+            RefreshSessions();
+            Flash((existed ? "Updated \"" : "Saved \"") + name + "\"");
+        }
+
+        void LoadSession(SessionInfo info)
+        {
+            if (ClickEngine.IsRunning) return;
+            var s = Settings.LoadFrom(info.Path);
+            cfg.CopySessionFrom(s);
+            ApplySession();
+            cfg.Save();
+            lastAutoLoaded = info.Path;
+            Flash("Loaded \"" + info.Name + "\"");
+        }
+
+        // ---------------- Running ----------------
+
+        void ToggleFromButton()
+        {
+            if (ClickEngine.IsRunning) { ClickEngine.Stop(); return; }
+            // a short countdown so the first click doesn't land on this window
+            StartClicking(segMode.SelectedIndex == 0 ? 3000 : 1000);
+        }
+
+        void StartClicking(int delayMs)
+        {
+            if (recording) StopRecording();
+            CancelStepCapture();
+            CollectSettings();
+            if (cfg.Mode == 4)
+            {
+                string problem = null;
+                int bad = cfg.Steps.FindIndex(st => (st.Kind == StepKind.Press || st.Kind == StepKind.Hold || st.Kind == StepKind.Down || st.Kind == StepKind.Up) && st.Vk <= 0);
+                if (cfg.Steps.Count == 0) problem = "Add some steps first (Keys tab)";
+                else if (bad >= 0) problem = "Step " + (bad + 1) + " has no key yet";
+                if (problem != null)
+                {
+                    Flash(problem);
+                    if (Visible) SelectTab(TabKeys);
+                    else TrayNote("The macro isn't ready", problem + ". Open Autoclicker and check the Keys tab.");
+                    return;
+                }
+            }
+            if (cfg.Mode == 2 && cfg.Points.Count == 0)
+            {
+                Flash("Add some points first (Add points or F8)");
+                if (Visible) SelectTab(1);
+                else TrayNote("No points yet", "Open Autoclicker and add points in the Sequence tab, or press F8 over a spot.");
+                return;
+            }
+            List<Template> active = null;
+            if (cfg.Mode == 3)
+            {
+                RefreshTargets();
+                active = targets.Where(t => !cfg.ImgDisabled.Contains(t.Name) && Fits(t)).ToList();
+                if (active.Count == 0)
+                {
+                    Flash("Add an image to find first (Image tab)");
+                    if (Visible) SelectTab(TabImage);
+                    else TrayNote("Nothing to find yet", "Open Autoclicker and add an image in the Image tab.");
+                    return;
+                }
+            }
+            bool hasStopAt = false;
+            int stopAtTick = 0;
+            if (cfg.StopAtOn)
+            {
+                TimeSpan at;
+                if (!TryParseTime(cfg.StopAt, out at))
+                {
+                    Flash("Stop at: type a time like 18:00");
+                    if (Visible) SelectTab(TabClick);
+                    return;
+                }
+                var when = DateTime.Today + at;
+                if (when <= DateTime.Now) when = when.AddDays(1);
+                hasStopAt = true;
+                stopAtTick = Environment.TickCount + (int)(when - DateTime.Now).TotalMilliseconds;
+            }
+            cfg.Save();
+            long limit = cfg.LimitOn ? (long)cfg.Limit : 0;
+            var job = new ClickJob
+            {
+                Mode = cfg.Mode,
+                X = cfg.X,
+                Y = cfg.Y,
+                Button = cfg.Button,
+                Points = cfg.Points.Select(p => new PointData { X = p.X, Y = p.Y, Button = p.Button, ExtraMs = p.ExtraMs }).ToArray(),
+                Double = cfg.Double,
+                IntervalMs = IntervalMs(),
+                MaxClicks = cfg.Mode == 2 || cfg.Mode == 4 ? 0 : limit,
+                MaxRounds = cfg.Mode == 2 || cfg.Mode == 4 ? limit : 0,
+                Steps = cfg.Steps.Select(st => st.Clone()).ToArray(),
+                MacroGapMs = (int)cfg.MacroGapMs,
+                FocusHwnd = lastOtherFg,
+                StartDelayMs = Math.Max(cfg.Mode == 3 ? Math.Min(delayMs, 500) : delayMs, (int)(cfg.StartDelaySec * 1000)),
+                Targets = active ?? new List<Template>(),
+                MatchLevel = cfg.ImgLevel,
+                Once = cfg.ImgOnce,
+                ReturnMouse = cfg.ImgReturn,
+                Area = SearchArea(),
+                HoldClickMs = cfg.HoldOn ? (int)Math.Round(cfg.HoldSec * 1000) : 0,
+                JitterPct = cfg.HumanOn ? (int)cfg.HumanPct : 0,
+                JitterPx = cfg.HumanOn ? (int)cfg.HumanPx : 0,
+                RunForMs = cfg.RunForOn ? (long)(cfg.RunForMin * 60000) : 0,
+                HasStopAt = hasStopAt,
+                StopAtTick = stopAtTick
+            };
+            lastFinds = 0;
+            lastEnd = EndReason.User;
+            everRan = true;
+            ClickEngine.Start(job);
+            if (cfg.HideWhileClicking && Visible) HideToTray();
+            Tick();
+        }
+
+        static bool TryParseTime(string s, out TimeSpan t)
+        {
+            t = TimeSpan.Zero;
+            s = (s ?? "").Trim().Replace('.', ':').Replace('h', ':').Replace('H', ':');
+            if (s.EndsWith(":")) s += "00";
+            if (s.Length == 4 && !s.Contains(":")) s = s.Substring(0, 2) + ":" + s.Substring(2);
+            if (s.Length <= 2 && !s.Contains(":")) s += ":00";
+            var parts = s.Split(':');
+            int h, m;
+            if (parts.Length != 2 || !int.TryParse(parts[0], out h) || !int.TryParse(parts[1], out m)) return false;
+            if (h < 0 || h > 23 || m < 0 || m > 59) return false;
+            t = new TimeSpan(h, m, 0);
+            return true;
+        }
+
+        void UpdateLocks()
+        {
+            if (pointList == null || sessionList == null || targetList == null) return;
+            bool run = ClickEngine.IsRunning;
+            bool seq = segMode.SelectedIndex == 2;
+            int n = cfg.Points.Count;
+            bool mac = segMode.SelectedIndex == 4;
+            segMode.Locked = run;
+            actionBtn.Locked = run && !seq && !mac;
+            stepSpeed.Locked = run || mac;
+            segUnit.Locked = run || mac;
+            segButton.Locked = run || seq || mac;
+            if (stepList != null)
+            {
+                int sn = cfg.Steps.Count;
+                btnRecord.Locked = run;
+                btnAddStep.Locked = run || recording;
+                btnClearSteps.Locked = run || recording || sn == 0;
+                foreach (var r in stepList.Rows) ((SkControl)r).Locked = run || recording;
+                stepGap.Locked = run;
+                tglUseMacro.Locked = run;
+            }
+            tglDouble.Locked = run;
+            tglLimit.Locked = run;
+            stepLimit.Locked = run || !tglLimit.Checked;
+            btnAdd.Locked = run;
+            btnShow.Locked = n == 0;
+            btnClear.Locked = run || n == 0;
+            foreach (var r in pointList.Rows) ((SkControl)r).Locked = run;
+            btnSave.Locked = run;
+            foreach (var r in sessionList.Rows) ((SkControl)r).Locked = run;
+            btnCapture.Locked = run;
+            btnArea.Locked = run;
+            segLevel.Locked = run;
+            segOnce.Locked = run;
+            segArea.Locked = run;
+            tglReturn.Locked = run;
+            foreach (var r in targetList.Rows) ((SkControl)r).Locked = run;
+            if (tglHold == null) return;
+            tglHold.Locked = run;
+            stepHold.Locked = run || !tglHold.Checked;
+            stepDelay.Locked = run;
+            tglRunFor.Locked = run;
+            stepRunFor.Locked = run || !tglRunFor.Checked;
+            tglStopAt.Locked = run;
+            stopAtBox.Locked = run;
+            stopAtBox.Box.ReadOnly = run || !tglStopAt.Checked;
+            stopAtBox.Box.ForeColor = run || !tglStopAt.Checked ? Theme.Faint : Theme.Text;
+            tglHuman.Locked = run;
+            stepHumanPct.Locked = run || !tglHuman.Checked;
+            stepHumanPx.Locked = run || !tglHuman.Checked;
+            btnImport.Locked = run;
+            foreach (var k in new[] { kcStart, kcFixed, kcAdd }) k.Locked = run;
+        }
+
+        void Flash(string text)
+        {
+            flashText = text;
+            flashUntil = Environment.TickCount + 3000;
+            Tick();
+        }
+
+        void OnHotkey(int vk)
+        {
+            bool run = ClickEngine.IsRunning;
+            if (vk == 0) return;
+            if (vk == cfg.HkStart)
+            {
+                if (run) ClickEngine.Stop();
+                else StartClicking(0);
+            }
+            else if (vk == cfg.HkFixed && !run)
+            {
+                var p = Cursor.Position;
+                SetSpot(p);
+                Marker.Ping(p);
+                Flash("Fixed spot set to " + p.X + ", " + p.Y);
+                CollectSettings(); cfg.Save();
+            }
+            else if (vk == cfg.HkAdd && !run)
+            {
+                AddPointAt(Cursor.Position);
+            }
+            Tick();
+        }
+
+        void Tick()
+        {
+            if (!keys.Active)
+            {
+                bool f6 = cfg.HkStart != 0 && Native.KeyDown(cfg.HkStart);
+                bool f7 = cfg.HkFixed != 0 && Native.KeyDown(cfg.HkFixed);
+                bool f8 = cfg.HkAdd != 0 && Native.KeyDown(cfg.HkAdd);
+                if (capturing == null)
+                {
+                    if (f6 && !prevF6) OnHotkey(cfg.HkStart);
+                    if (f7 && !prevF7) OnHotkey(cfg.HkFixed);
+                    if (f8 && !prevF8) OnHotkey(cfg.HkAdd);
+                }
+                prevF6 = f6; prevF7 = f7; prevF8 = f8;
+            }
+
+            ClickEngine.Exclude = Visible && WindowState != FormWindowState.Minimized ? Bounds : Rectangle.Empty;
+            TrackOtherWindow();
+            bool running = ClickEngine.IsRunning;
+            int wait = ClickEngine.MsUntilStart;
+            long n = ClickEngine.Clicks;
+            bool seq = segMode.SelectedIndex == 2;
+
+            // image found: ping
+            long fnd = ClickEngine.Finds;
+            if (running && fnd > lastFinds) { if (cfg.SoundFound) PlaySound(sndFound); }
+            lastFinds = fnd;
+
+            if (wasRunning && !running)
+            {
+                lastEnd = ClickEngine.LastEnd;
+                if (!everRan) everRan = true;
+                if (lastEnd != EndReason.User && cfg.SoundDone) PlaySound(sndDone);
+                cfg.StatClicks += n;
+                cfg.StatMs += ClickEngine.RunMs;
+                cfg.StatFinds += fnd;
+                if (n > 0 || fnd > 0) cfg.StatRuns++;
+                cfg.Save();
+                if (lastEnd != EndReason.User && !Visible)
+                    TrayNote("Autoclicker finished", lastEnd == EndReason.Timer ? "The timer ended the run." : "It reached your limit.");
+            }
+            CheckAutoLoad(running);
+            if (updateWaiting && !running && !recording && stepCap == null && capturing == null
+                && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
+                ShowUpdate();
+            UpdateStats(running);
+            if (running != wasRunning) UpdateLocks();
+            wasRunning = running;
+
+            startBtn.SetState(!running ? StartButton.Mode.Idle : (wait > 0 ? StartButton.Mode.Countdown : StartButton.Mode.Running),
+                (wait + 999) / 1000);
+
+            string count = n.ToString("N0", CultureInfo.CurrentCulture);
+            if (countLbl.Text != count) countLbl.Text = count;
+            string cap = segMode.SelectedIndex == 4 ? (n == 1 ? "step" : "steps") : (n == 1 ? "click" : "clicks");
+            if (countCap.Text != cap) countCap.Text = cap;
+
+            bool flashing = flashText.Length > 0 && Environment.TickCount - flashUntil < 0;
+            string status;
+            Color sc = Theme.Muted;
+            string startKey = Settings.KeyName(cfg.HkStart);
+            if (running && wait > 3500)
+                status = "Starting in " + Dur(wait + 999) + "...";
+            else if (running && wait > 0)
+                status = segMode.SelectedIndex == 0 ? "Move your mouse to where it should click" : "Starting...";
+            else if (running)
+            {
+                sc = Theme.Good;
+                if (segMode.SelectedIndex == 4)
+                {
+                    int cp = Math.Max(0, ClickEngine.CurrentPoint);
+                    status = "Step " + (cp + 1) + " of " + cfg.Steps.Count + "  ·  round " + (ClickEngine.Rounds + 1);
+                }
+                else if (seq)
+                {
+                    int cp = Math.Max(0, ClickEngine.CurrentPoint);
+                    status = "Point " + (cp + 1) + " of " + cfg.Points.Count + "  ·  round " + (ClickEngine.Rounds + 1);
+                }
+                else if (segMode.SelectedIndex == 3)
+                {
+                    string fn; Point fp; int fms;
+                    ClickEngine.GetFindStatus(out fn, out fp, out fms);
+                    if (fn != null) status = "Found \"" + fn + "\" at " + fp.X + ", " + fp.Y;
+                    else { status = "Watching the screen...  (" + fms + " ms per look)"; sc = Theme.Accent2; }
+                }
+                else status = segMode.SelectedIndex == 1 ? "Clicking at " + cfg.X + ", " + cfg.Y : "Clicking under your mouse";
+            }
+            else if (recording)
+            {
+                int kn = rec.Count(x => x.Down);
+                status = "Recording" + (kn > 0 ? " (" + kn + (kn == 1 ? " key)" : " keys)") : "") + ". Esc or " + startKey + " stops.";
+                sc = Theme.Danger1;
+            }
+            else if (flashing) { status = flashText; sc = Theme.Accent2; }
+            else if (!everRan) status = "Ready. Press Start or " + startKey + ".";
+            else if (lastEnd == EndReason.Limit) status = "Done! Reached your limit.";
+            else if (lastEnd == EndReason.Timer) status = "Done! The timer ended the run.";
+            else status = "Stopped. Press Start or " + startKey + " to go again.";
+            if (statusLbl.Text != status || statusLbl.Color != sc)
+            {
+                statusLbl.Color = sc;
+                statusLbl.Text = status;
+                statusLbl.Invalidate();
+            }
+
+            // highlight the point being clicked
+            int active = running && seq && wait == 0 ? ClickEngine.CurrentPoint : -1;
+            if (active != lastActive)
+            {
+                var rows = pointList.Rows;
+                for (int i = 0; i < rows.Count; i++) ((PointRow)rows[i]).Active = i == active;
+                if (active >= 0 && pages[1].Visible) pointList.ScrollTo(active);
+                lastActive = active;
+            }
+            int activeStep = running && segMode.SelectedIndex == 4 && wait == 0 ? ClickEngine.CurrentPoint : -1;
+            if (activeStep != lastActiveStep)
+            {
+                var rows = stepList.Rows;
+                for (int i = 0; i < rows.Count; i++) ((StepRow)rows[i]).Active = i == activeStep;
+                if (activeStep >= 0 && pages[TabKeys].Visible) stepList.ScrollTo(activeStep);
+                lastActiveStep = activeStep;
+            }
+
+            if (Environment.TickCount - lastTray > 300 || running != wasRunning)
+            {
+                lastTray = Environment.TickCount;
+                tray.SetState(running && wait == 0, running
+                    ? "Autoclicker: clicking (" + count + ")  " + startKey + " to stop"
+                    : "Autoclicker: ready  " + startKey + " to start");
+            }
+        }
+    }
+}

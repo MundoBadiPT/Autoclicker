@@ -1,0 +1,320 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+
+namespace AC
+{
+    /// <summary>An image (or single color) to look for on screen.</summary>
+    class Template
+    {
+        public string Name, Path;
+        public int W, H;
+        public int[] Px;          // ARGB, row-major
+        public bool[] Opaque;
+        public int OpaqueCount;
+        public bool IsColor;      // 1x1 image = "find this color"
+        public int Color;
+        public Bitmap Thumb;      // for the list
+        public struct Anchor { public int Dx, Dy, C; }
+        public Anchor[] Anchors;
+        public int[] DetailIdx, BgIdx;   // pixels that stand out from the background vs. background pixels
+
+        public static string Folder
+        {
+            get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Autoclicker Images"); }
+        }
+
+        static readonly string[] Exts = { ".png", ".jpg", ".jpeg", ".bmp", ".gif" };
+
+        public static List<Template> LoadAll()
+        {
+            var list = new List<Template>();
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                foreach (var f in Directory.GetFiles(Folder).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!Exts.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())) continue;
+                    var t = Load(f);
+                    if (t != null) list.Add(t);
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        public static Template Load(string path)
+        {
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(path); // don't lock the file
+                using (var src = new Bitmap(new MemoryStream(bytes)))
+                using (var bmp = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb))
+                {
+                    using (var g = Graphics.FromImage(bmp)) g.DrawImageUnscaled(src, 0, 0);
+                    var t = new Template { Name = System.IO.Path.GetFileNameWithoutExtension(path), Path = path, W = bmp.Width, H = bmp.Height };
+                    var data = bmp.LockBits(new Rectangle(0, 0, t.W, t.H), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                    t.Px = new int[t.W * t.H];
+                    for (int y = 0; y < t.H; y++)
+                        System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + y * data.Stride, t.Px, y * t.W, t.W);
+                    bmp.UnlockBits(data);
+                    t.Prepare();
+                    t.Thumb = MakeThumb(bmp, Theme.S(36));
+                    return t;
+                }
+            }
+            catch { return null; }
+        }
+
+        void Prepare()
+        {
+            Opaque = new bool[Px.Length];
+            for (int i = 0; i < Px.Length; i++) { Opaque[i] = ((Px[i] >> 24) & 255) >= 128; if (Opaque[i]) OpaqueCount++; }
+            IsColor = W * H <= 4 && OpaqueCount > 0;
+            if (IsColor) { Color = Px[Array.IndexOf(Opaque, true)]; return; }
+
+            // Background = the most common color. "Detail" pixels differ from it clearly (e.g. the "7" on a button).
+            // Both groups must match separately, so a plain area with one bright spot can't pass as the target.
+            var hist = new Dictionary<int, int>();
+            for (int i = 0; i < Px.Length; i++)
+            {
+                if (!Opaque[i]) continue;
+                int q = ((Px[i] >> 20) & 0xF) << 8 | ((Px[i] >> 12) & 0xF) << 4 | ((Px[i] >> 4) & 0xF);
+                int c; hist.TryGetValue(q, out c); hist[q] = c + 1;
+            }
+            int bin = hist.OrderByDescending(kv => kv.Value).First().Key;
+            long sr = 0, sg = 0, sb = 0; int sn = 0;
+            for (int i = 0; i < Px.Length; i++)
+            {
+                if (!Opaque[i]) continue;
+                int q = ((Px[i] >> 20) & 0xF) << 8 | ((Px[i] >> 12) & 0xF) << 4 | ((Px[i] >> 4) & 0xF);
+                if (q != bin) continue;
+                sr += (Px[i] >> 16) & 255; sg += (Px[i] >> 8) & 255; sb += Px[i] & 255; sn++;
+            }
+            int dr = (int)(sr / sn), dg = (int)(sg / sn), db = (int)(sb / sn);
+            var det = new List<int>(); var bg = new List<int>();
+            int best = -1, bestD = -1;
+            for (int i = 0; i < Px.Length; i++)
+            {
+                if (!Opaque[i]) continue;
+                int d = Math.Max(Math.Abs(((Px[i] >> 16) & 255) - dr), Math.Max(Math.Abs(((Px[i] >> 8) & 255) - dg), Math.Abs((Px[i] & 255) - db)));
+                if (d > 48) det.Add(i); else bg.Add(i);
+                if (d > bestD) { bestD = d; best = i; }
+            }
+            DetailIdx = det.ToArray();
+            BgIdx = bg.ToArray();
+
+            var list = new List<Anchor>();
+            var used = new HashSet<int>();
+            Action<int> add = i => { if (i >= 0 && used.Add(i)) list.Add(new Anchor { Dx = i % W, Dy = i / W, C = Px[i] }); };
+            add(best);                                                    // most distinctive pixel first
+            for (int k = 0; k < 10 && det.Count > 0; k++) add(det[(int)((k + 0.5) * det.Count / 10)]);
+            int grid = 4;
+            for (int gy = 0; gy < grid; gy++)
+                for (int gx = 0; gx < grid; gx++)
+                {
+                    int x = (int)((gx + 0.5) * W / grid), y = (int)((gy + 0.5) * H / grid);
+                    int i = y * W + x;
+                    if (i >= 0 && i < Px.Length && Opaque[i]) add(i);
+                }
+            Anchors = list.ToArray();
+        }
+
+        static Bitmap MakeThumb(Bitmap src, int size)
+        {
+            var b = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(b))
+            {
+                g.InterpolationMode = (src.Width < size && src.Height < size)
+                    ? System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor
+                    : System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                float s = Math.Min(size / (float)src.Width, size / (float)src.Height);
+                float w = src.Width * s, h = src.Height * s;
+                g.DrawImage(src, (size - w) / 2f, (size - h) / 2f, w, h);
+            }
+            return b;
+        }
+
+        public string Describe()
+        {
+            if (IsColor) return "Color  #" + (Color & 0xFFFFFF).ToString("X6");
+            return W + " × " + H + " px image";
+        }
+    }
+
+    /// <summary>Screen capture + fast template search. One instance per thread.</summary>
+    sealed class ImageFinder : IDisposable
+    {
+        Bitmap buf;
+        bool[] seen;
+
+        // tolerance per color channel, and how many pixels may differ
+        public static readonly int[] Tol = { 12, 28, 46 };
+        public static readonly double[] Miss = { 0.01, 0.04, 0.08 };
+
+        public void Dispose() { if (buf != null) buf.Dispose(); }
+
+        /// <summary>Looks for each target in order inside <paramref name="area"/>. Returns the screen point to click.</summary>
+        public unsafe bool Find(IList<Template> targets, Rectangle area, int level, Rectangle exclude, out Point center, out Template which)
+        {
+            center = Point.Empty;
+            which = null;
+            if (area.Width <= 0 || area.Height <= 0) return false;
+            if (buf == null || buf.Width != area.Width || buf.Height != area.Height)
+            {
+                if (buf != null) buf.Dispose();
+                buf = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb);
+            }
+            using (var g = Graphics.FromImage(buf))
+                g.CopyFromScreen(area.X, area.Y, 0, 0, area.Size, CopyPixelOperation.SourceCopy);
+
+            var data = buf.LockBits(new Rectangle(0, 0, buf.Width, buf.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+            try
+            {
+                int* scr = (int*)data.Scan0;
+                int stride = data.Stride / 4;
+                int tol = Tol[Math.Max(0, Math.Min(2, level))];
+                double miss = Miss[Math.Max(0, Math.Min(2, level))];
+                var ex = exclude;
+                ex.Offset(-area.X, -area.Y);
+                foreach (var t in targets)
+                {
+                    Point p;
+                    bool ok = t.IsColor
+                        ? FindColor(scr, area.Width, area.Height, stride, t.Color, tol, ex, out p)
+                        : FindImage(scr, area.Width, area.Height, stride, t, tol, miss, ex, out p);
+                    if (ok)
+                    {
+                        center = new Point(p.X + area.X, p.Y + area.Y);
+                        which = t;
+                        return true;
+                    }
+                }
+                return false;
+            }
+            finally { buf.UnlockBits(data); }
+        }
+
+        static bool Near(int a, int b, int tol)
+        {
+            int d = ((a >> 16) & 255) - ((b >> 16) & 255);
+            if (d > tol || d < -tol) return false;
+            d = ((a >> 8) & 255) - ((b >> 8) & 255);
+            if (d > tol || d < -tol) return false;
+            d = (a & 255) - (b & 255);
+            return d <= tol && d >= -tol;
+        }
+
+        static unsafe bool FindImage(int* scr, int sw, int sh, int stride, Template t, int tol, double miss, Rectangle ex, out Point center)
+        {
+            center = Point.Empty;
+            if (t.W > sw || t.H > sh || t.Anchors == null || t.Anchors.Length == 0) return false;
+            var a = t.Anchors;
+            var a0 = a[0];
+            int allowedAnchorMiss = miss >= 0.05 ? 1 : 0;
+            int[] px = t.Px;
+
+            int r0 = (a0.C >> 16) & 255, g0 = (a0.C >> 8) & 255, b0 = a0.C & 255;
+            for (int y = 0; y <= sh - t.H; y++)
+            {
+                int* row = scr + (y + a0.Dy) * stride + a0.Dx;
+                for (int x = 0; x <= sw - t.W; x++)
+                {
+                    // fast first check (inlined): most screen positions fail here
+                    int px0 = row[x];
+                    int d = ((px0 >> 16) & 255) - r0;
+                    if (d > tol || d < -tol) continue;
+                    d = ((px0 >> 8) & 255) - g0;
+                    if (d > tol || d < -tol) continue;
+                    d = (px0 & 255) - b0;
+                    if (d > tol || d < -tol) continue;
+
+                    int am = 0;
+                    for (int k = 1; k < a.Length; k++)
+                        if (!Near(scr[(y + a[k].Dy) * stride + x + a[k].Dx], a[k].C, tol) && ++am > allowedAnchorMiss) break;
+                    if (am > allowedAnchorMiss) continue;
+
+                    if (!Verify(scr, stride, x, y, t.W, px, t.DetailIdx, tol, miss, 1)) continue;
+                    if (!Verify(scr, stride, x, y, t.W, px, t.BgIdx, tol, miss, t.BgIdx.Length > 3000 ? 2 : 1)) continue;
+
+                    var c = new Point(x + t.W / 2, y + t.H / 2);
+                    if (ex.Contains(c)) continue; // ignore matches inside Autoclicker's own window
+                    center = c;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static unsafe bool Verify(int* scr, int stride, int x, int y, int w, int[] px, int[] idx, int tol, double miss, int step)
+        {
+            if (idx.Length == 0) return true;
+            int checkedCount = (idx.Length + step - 1) / step;
+            int limit = (int)(checkedCount * miss);
+            int misses = 0;
+            for (int k = 0; k < idx.Length; k += step)
+            {
+                int i = idx[k];
+                int tx = i % w, ty = i / w;
+                if (!Near(scr[(y + ty) * stride + x + tx], px[i], tol) && ++misses > limit) return false;
+            }
+            return true;
+        }
+
+        unsafe bool FindColor(int* scr, int sw, int sh, int stride, int color, int tol, Rectangle ex, out Point center)
+        {
+            center = Point.Empty;
+            int n = sw * sh;
+            if (seen == null || seen.Length < n) seen = new bool[n];
+            else Array.Clear(seen, 0, n);
+            var stack = new Stack<int>();
+
+            for (int y = 0; y < sh; y++)
+            {
+                int* row = scr + y * stride;
+                for (int x = 0; x < sw; x++)
+                {
+                    int idx = y * sw + x;
+                    if (seen[idx] || !Near(row[x], color, tol)) continue;
+
+                    // grow the connected blob of this color and click its middle
+                    int minX = x, maxX = x, minY = y, maxY = y, count = 0;
+                    stack.Clear();
+                    stack.Push(idx);
+                    seen[idx] = true;
+                    while (stack.Count > 0 && count < 250000)
+                    {
+                        int i = stack.Pop();
+                        int cx = i % sw, cy = i / sw;
+                        count++;
+                        if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
+                        if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
+                        if (cx > 0) TryPush(scr, stride, sw, cx - 1, cy, color, tol, stack);
+                        if (cx < sw - 1) TryPush(scr, stride, sw, cx + 1, cy, color, tol, stack);
+                        if (cy > 0) TryPush(scr, stride, sw, cx, cy - 1, color, tol, stack);
+                        if (cy < sh - 1) TryPush(scr, stride, sw, cx, cy + 1, color, tol, stack);
+                    }
+                    if (count < 6) continue; // ignore single stray pixels
+                    var c = new Point((minX + maxX) / 2, (minY + maxY) / 2);
+                    if (ex.Contains(c)) continue;
+                    center = c;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        unsafe void TryPush(int* scr, int stride, int sw, int x, int y, int color, int tol, Stack<int> st)
+        {
+            int i = y * sw + x;
+            if (seen[i]) return;
+            if (!Near(scr[y * stride + x], color, tol)) return;
+            seen[i] = true;
+            st.Push(i);
+        }
+    }
+}

@@ -1,0 +1,9 @@
+# build output
+out/
+*.exe
+*.res
+# local test and preview files
+ftest/
+preview/
+sample/look*.png
+tools/patch_*.py

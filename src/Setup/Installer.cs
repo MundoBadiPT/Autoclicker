@@ -1,0 +1,177 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using Microsoft.Win32;
+
+namespace AC
+{
+    /// <summary>Per-user install: no admin rights needed.</summary>
+    static class Installer
+    {
+        public const string Version = AppInfo.Version;
+        const string UninstKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Autoclicker";
+
+        public static string Dir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Autoclicker"); }
+        }
+        public static string AppExe { get { return Path.Combine(Dir, "Autoclicker.exe"); } }
+        public static string UninstExe { get { return Path.Combine(Dir, "Uninstall.exe"); } }
+        static string StartMenuLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Autoclicker.lnk"); } }
+        static string DesktopLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Autoclicker.lnk"); } }
+        static string SettingsDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Autoclicker"); } }
+
+        public static bool IsInstalled { get { return File.Exists(AppExe); } }
+        public static bool HasDesktopShortcut { get { return File.Exists(DesktopLnk); } }
+
+        static string Self { get { return Assembly.GetExecutingAssembly().Location; } }
+
+        static bool SamePath(string a, string b)
+        {
+            return string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        public static void CloseRunningApp()
+        {
+            // Ask a running Autoclicker (maybe hidden in the tray) to save and exit.
+            try
+            {
+                System.Threading.EventWaitHandle h;
+                if (System.Threading.EventWaitHandle.TryOpenExisting("Autoclicker.Exit.5b8e", out h))
+                    using (h) h.Set();
+            }
+            catch { }
+            int me = Process.GetCurrentProcess().Id;
+            foreach (var p in Process.GetProcessesByName("Autoclicker"))
+            {
+                try
+                {
+                    if (p.Id == me) continue;
+                    if (!p.WaitForExit(2500)) { p.Kill(); p.WaitForExit(2500); }
+                }
+                catch { }
+            }
+        }
+
+        public static void Install(bool desktopShortcut)
+        {
+            Directory.CreateDirectory(Dir);
+            CloseRunningApp();
+
+            string tmp = AppExe + ".new";
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Autoclicker.exe"))
+            {
+                if (s == null) throw new Exception("The installer is damaged (app missing). Please download it again.");
+                using (var f = File.Create(tmp)) s.CopyTo(f);
+            }
+            if (File.Exists(AppExe)) File.Delete(AppExe);
+            File.Move(tmp, AppExe);
+
+            if (!SamePath(Self, UninstExe)) File.Copy(Self, UninstExe, true);
+
+            // starter image for "Find image" (only if it's not there yet)
+            try
+            {
+                string imgDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Autoclicker Images");
+                Directory.CreateDirectory(imgDir);
+                string sample = Path.Combine(imgDir, "Tap button.png");
+                if (!File.Exists(sample))
+                    using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Tap button.png"))
+                        if (s != null) using (var f = File.Create(sample)) s.CopyTo(f);
+            }
+            catch { }
+
+            CreateShortcut(StartMenuLnk, AppExe);
+            if (desktopShortcut) CreateShortcut(DesktopLnk, AppExe);
+
+            // keep "Start with Windows" pointing at the installed copy
+            try
+            {
+                using (var rk = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                    if (rk != null && rk.GetValue("Autoclicker") != null)
+                        rk.SetValue("Autoclicker", "\"" + AppExe + "\" --background");
+            }
+            catch { }
+
+            long bytes = new FileInfo(AppExe).Length + new FileInfo(UninstExe).Length;
+            using (var k = Registry.CurrentUser.CreateSubKey(UninstKey))
+            {
+                k.SetValue("DisplayName", "Autoclicker");
+                k.SetValue("DisplayVersion", Version);
+                k.SetValue("Publisher", "Autoclicker");
+                k.SetValue("DisplayIcon", AppExe + ",0");
+                k.SetValue("InstallLocation", Dir);
+                k.SetValue("UninstallString", "\"" + UninstExe + "\" /uninstall");
+                k.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
+                k.SetValue("EstimatedSize", (int)(bytes / 1024), RegistryValueKind.DWord);
+                k.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+            }
+        }
+
+        public static void Launch()
+        {
+            Process.Start(new ProcessStartInfo(AppExe) { UseShellExecute = true, WorkingDirectory = Dir });
+        }
+
+        public static void Uninstall()
+        {
+            CloseRunningApp();
+            TryDelete(StartMenuLnk);
+            TryDelete(DesktopLnk);
+            try { Registry.CurrentUser.DeleteSubKeyTree(UninstKey, false); } catch { }
+            try { using (var rk = Registry.CurrentUser.OpenSubKey(RunKey, true)) if (rk != null) rk.DeleteValue("Autoclicker", false); } catch { }
+            try { if (Directory.Exists(SettingsDir)) Directory.Delete(SettingsDir, true); } catch { }
+            TryDelete(AppExe);
+            if (!IsInsideDir(Self))
+            {
+                try { if (Directory.Exists(Dir)) Directory.Delete(Dir, true); } catch { }
+            }
+        }
+
+        static bool IsInsideDir(string file)
+        {
+            string d = Path.GetFullPath(Dir).TrimEnd('\\') + "\\";
+            return Path.GetFullPath(file).StartsWith(d, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>The uninstaller can't delete itself while running, so a hidden helper removes the folder after we exit.</summary>
+        public static void CleanupAfterExit()
+        {
+            if (!IsInsideDir(Self) || !Directory.Exists(Dir)) return;
+            try
+            {
+                var psi = new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"" + Dir + "\"")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    WorkingDirectory = Path.GetTempPath()
+                };
+                Process.Start(psi);
+            }
+            catch { }
+        }
+
+        static void TryDelete(string f)
+        {
+            try { if (File.Exists(f)) File.Delete(f); } catch { }
+        }
+
+        static void CreateShortcut(string lnk, string target)
+        {
+            Type t = Type.GetTypeFromProgID("WScript.Shell");
+            object shell = Activator.CreateInstance(t);
+            object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
+            Type st = sc.GetType();
+            st.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { target });
+            st.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { Path.GetDirectoryName(target) });
+            st.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { target + ",0" });
+            st.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { "Autoclicker" });
+            st.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+        }
+    }
+}

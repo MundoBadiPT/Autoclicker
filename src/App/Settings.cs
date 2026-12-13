@@ -1,0 +1,504 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace AC
+{
+    class ClickPoint
+    {
+        public int X, Y;
+        public int Button;   // 0 left, 1 right, 2 middle
+        public int ExtraMs;  // extra wait after clicking this point
+
+        public ClickPoint Clone() { return new ClickPoint { X = X, Y = Y, Button = Button, ExtraMs = ExtraMs }; }
+    }
+
+    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6 }
+
+    /// <summary>One step of a keyboard macro.</summary>
+    class MacroStep
+    {
+        public StepKind Kind;
+        public int Vk;          // key (Press / Hold / Down / Up)
+        public int Mods;        // 1 Ctrl, 2 Shift, 4 Alt, 8 Win
+        public int Ms;          // Hold length / Wait length
+        public int Button;      // Click: 0 left, 1 right, 2 middle
+        public string Text = "";
+
+        public MacroStep Clone() { return new MacroStep { Kind = Kind, Vk = Vk, Mods = Mods, Ms = Ms, Button = Button, Text = Text }; }
+
+        public static string ModsText(int mods)
+        {
+            var parts = new List<string>();
+            if ((mods & 1) != 0) parts.Add("Ctrl");
+            if ((mods & 2) != 0) parts.Add("Shift");
+            if ((mods & 4) != 0) parts.Add("Alt");
+            if ((mods & 8) != 0) parts.Add("Win");
+            return string.Join(" + ", parts);
+        }
+
+        public static string KeyText(int vk, int mods)
+        {
+            if (vk <= 0) return "Pick a key";
+            string m = ModsText(mods);
+            return (m.Length > 0 ? m + " + " : "") + Settings.KeyName(vk);
+        }
+    }
+
+    class SessionInfo
+    {
+        public string Name, Path, Summary;
+        public string AutoApp;          // process name this session auto-loads with (null = none)
+        public DateTime Modified;
+    }
+
+    /// <summary>
+    /// App settings (%APPDATA%\Autoclicker\settings.ini) and named sessions (%APPDATA%\Autoclicker\Sessions\*.ini).
+    /// A session holds only the clicking setup; app preferences stay in settings.ini.
+    /// </summary>
+    class Settings
+    {
+        // ---- session (the clicking setup) ----
+        public int Mode = 0;          // 0 follow mouse, 1 fixed spot, 2 sequence, 3 find image
+        public int X = -1, Y = -1;
+        public int Unit = 0;          // 0 clicks per second, 1 ms delay
+        public double Speed = 10;
+        public int Button = 0;
+        public bool Double = false;
+        public bool LimitOn = false;
+        public double Limit = 100;
+        public List<ClickPoint> Points = new List<ClickPoint>();
+        public int ImgLevel = 1;                 // 0 exact, 1 close, 2 loose
+        public bool ImgOnce = true;              // click once per appearance (else keep clicking)
+        public bool ImgReturn = true;            // put the mouse back after clicking
+        public bool ImgUseArea = false;
+        public System.Drawing.Rectangle ImgArea = System.Drawing.Rectangle.Empty;
+        public List<string> ImgDisabled = new List<string>();
+        public bool HoldOn = false;              // hold-click mode
+        public double HoldSec = 1;
+        public double StartDelaySec = 0;         // extra countdown before starting
+        public bool RunForOn = false;
+        public double RunForMin = 30;
+        public bool StopAtOn = false;
+        public string StopAt = "18:00";
+        public bool HumanOn = false;             // humanize
+        public double HumanPct = 15;
+        public double HumanPx = 3;
+        public List<MacroStep> Steps = new List<MacroStep>();
+        public double MacroGapMs = 0;
+
+        // ---- app preferences ----
+        public int HkStart = 0x75, HkFixed = 0x76, HkAdd = 0x77;   // F6, F7, F8
+        public bool SoundFound = true, SoundDone = true;
+        public bool AutoLoad = true;
+        public bool AutoUpdate = true;
+        public string SkipVersion = "";
+        public long StatClicks, StatMs, StatFinds, StatRuns;
+        public string StatSince = "";
+        public bool OnTop = true;
+        public bool Background = true;
+        public bool HideWhileClicking = false;
+        public bool TrayTipShown = false;
+        public int Tab = 0;
+        public int WinX = int.MinValue, WinY = int.MinValue;
+
+        static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+        public static string Folder
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Autoclicker"); }
+        }
+        public static string SessionsDir { get { return Path.Combine(Folder, "Sessions"); } }
+        static string FilePath { get { return Path.Combine(Folder, "settings.ini"); } }
+
+        public static Settings Load() { return LoadFrom(FilePath); }
+
+        public static Settings LoadFrom(string path)
+        {
+            var s = new Settings();
+            try
+            {
+                if (File.Exists(path)) s.Parse(File.ReadAllLines(path, Encoding.UTF8));
+            }
+            catch { }
+            return s;
+        }
+
+        void Parse(IEnumerable<string> lines)
+        {
+            foreach (var line in lines)
+            {
+                int i = line.IndexOf('=');
+                if (i <= 0) continue;
+                string k = line.Substring(0, i).Trim(), v = line.Substring(i + 1).Trim();
+                int n; double d;
+                bool isInt = int.TryParse(v, NumberStyles.Integer, Inv, out n);
+                bool isDbl = double.TryParse(v, NumberStyles.Float, Inv, out d);
+                switch (k)
+                {
+                    case "mode": if (isInt) Mode = Math.Max(0, Math.Min(4, n)); break;
+                    case "macro": Steps = ParseSteps(v); break;
+                    case "macroGap": if (isDbl && d >= 0) MacroGapMs = d; break;
+                    case "imgLevel": if (isInt) ImgLevel = Math.Max(0, Math.Min(2, n)); break;
+                    case "imgOnce": ImgOnce = v == "1"; break;
+                    case "imgReturn": ImgReturn = v == "1"; break;
+                    case "imgUseArea": ImgUseArea = v == "1"; break;
+                    case "imgArea":
+                    {
+                        var f = v.Split(',');
+                        int ax, ay, aw, ah;
+                        if (f.Length == 4 && int.TryParse(f[0], NumberStyles.Integer, Inv, out ax) && int.TryParse(f[1], NumberStyles.Integer, Inv, out ay)
+                            && int.TryParse(f[2], NumberStyles.Integer, Inv, out aw) && int.TryParse(f[3], NumberStyles.Integer, Inv, out ah))
+                            ImgArea = new System.Drawing.Rectangle(ax, ay, aw, ah);
+                        break;
+                    }
+                    case "imgOff": ImgDisabled = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList(); break;
+                    case "x": if (isInt) X = n; break;
+                    case "y": if (isInt) Y = n; break;
+                    case "unit": if (isInt) Unit = n == 1 ? 1 : 0; break;
+                    case "speed": if (isDbl && d > 0) Speed = d; break;
+                    case "button": if (isInt) Button = Math.Max(0, Math.Min(2, n)); break;
+                    case "double": Double = v == "1"; break;
+                    case "limitOn": LimitOn = v == "1"; break;
+                    case "limit": if (isDbl && d >= 1) Limit = d; break;
+                    case "points": Points = ParsePoints(v); break;
+                    case "holdOn": HoldOn = v == "1"; break;
+                    case "holdSec": if (isDbl && d > 0) HoldSec = d; break;
+                    case "startDelay": if (isDbl && d >= 0) StartDelaySec = d; break;
+                    case "runForOn": RunForOn = v == "1"; break;
+                    case "runForMin": if (isDbl && d > 0) RunForMin = d; break;
+                    case "stopAtOn": StopAtOn = v == "1"; break;
+                    case "stopAt": StopAt = v; break;
+                    case "humanOn": HumanOn = v == "1"; break;
+                    case "humanPct": if (isDbl && d >= 0) HumanPct = d; break;
+                    case "humanPx": if (isDbl && d >= 0) HumanPx = d; break;
+                    case "hkStart": if (isInt) HkStart = n; break;
+                    case "hkFixed": if (isInt) HkFixed = n; break;
+                    case "hkAdd": if (isInt) HkAdd = n; break;
+                    case "soundFound": SoundFound = v == "1"; break;
+                    case "soundDone": SoundDone = v == "1"; break;
+                    case "autoLoad": AutoLoad = v == "1"; break;
+                    case "autoUpdate": AutoUpdate = v == "1"; break;
+                    case "skipVersion": SkipVersion = v; break;
+                    case "statClicks": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatClicks = l; break; }
+                    case "statMs": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatMs = l; break; }
+                    case "statFinds": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatFinds = l; break; }
+                    case "statRuns": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatRuns = l; break; }
+                    case "statSince": StatSince = v; break;
+                    case "onTop": OnTop = v == "1"; break;
+                    case "background": Background = v == "1"; break;
+                    case "hideWhileClicking": HideWhileClicking = v == "1"; break;
+                    case "trayTip": TrayTipShown = v == "1"; break;
+                    case "tab": if (isInt) Tab = Math.Max(0, Math.Min(6, n)); break;
+                    case "winX": if (isInt) WinX = n; break;
+                    case "winY": if (isInt) WinY = n; break;
+                }
+            }
+        }
+
+        static List<ClickPoint> ParsePoints(string v)
+        {
+            var list = new List<ClickPoint>();
+            foreach (var part in v.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var f = part.Split(',');
+                int x, y, b = 0, ms = 0;
+                if (f.Length < 2 || !int.TryParse(f[0], NumberStyles.Integer, Inv, out x) || !int.TryParse(f[1], NumberStyles.Integer, Inv, out y)) continue;
+                if (f.Length > 2) int.TryParse(f[2], NumberStyles.Integer, Inv, out b);
+                if (f.Length > 3) int.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
+                list.Add(new ClickPoint { X = x, Y = y, Button = Math.Max(0, Math.Min(2, b)), ExtraMs = Math.Max(0, ms) });
+            }
+            return list;
+        }
+
+        static List<MacroStep> ParseSteps(string v)
+        {
+            var list = new List<MacroStep>();
+            foreach (var part in v.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var f = part.Split(',');
+                if (f.Length < 6) continue;
+                int k, vk, mods, ms, btn;
+                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 6) continue;
+                int.TryParse(f[1], NumberStyles.Integer, Inv, out vk);
+                int.TryParse(f[2], NumberStyles.Integer, Inv, out mods);
+                int.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
+                int.TryParse(f[4], NumberStyles.Integer, Inv, out btn);
+                string text = "";
+                try { text = Encoding.UTF8.GetString(Convert.FromBase64String(f[5])); } catch { }
+                list.Add(new MacroStep { Kind = (StepKind)k, Vk = vk, Mods = mods & 15, Ms = Math.Max(0, ms), Button = Math.Max(0, Math.Min(2, btn)), Text = text });
+            }
+            return list;
+        }
+
+        static string StepsText(List<MacroStep> steps)
+        {
+            return string.Join(";", steps.Select(st => (int)st.Kind + "," + st.Vk + "," + st.Mods + "," + st.Ms + "," + st.Button + ","
+                + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Text ?? ""))));
+        }
+
+        List<string> SessionLines()
+        {
+            return new List<string>
+            {
+                "mode=" + Mode, "x=" + X, "y=" + Y, "unit=" + Unit,
+                "speed=" + Speed.ToString(Inv), "button=" + Button,
+                "double=" + (Double ? 1 : 0), "limitOn=" + (LimitOn ? 1 : 0),
+                "limit=" + Limit.ToString(Inv),
+                "points=" + string.Join(";", Points.Select(p => p.X + "," + p.Y + "," + p.Button + "," + p.ExtraMs)),
+                "imgLevel=" + ImgLevel, "imgOnce=" + (ImgOnce ? 1 : 0), "imgReturn=" + (ImgReturn ? 1 : 0),
+                "imgUseArea=" + (ImgUseArea ? 1 : 0),
+                "imgArea=" + ImgArea.X + "," + ImgArea.Y + "," + ImgArea.Width + "," + ImgArea.Height,
+                "imgOff=" + string.Join("|", ImgDisabled),
+                "holdOn=" + (HoldOn ? 1 : 0), "holdSec=" + HoldSec.ToString(Inv),
+                "startDelay=" + StartDelaySec.ToString(Inv),
+                "runForOn=" + (RunForOn ? 1 : 0), "runForMin=" + RunForMin.ToString(Inv),
+                "stopAtOn=" + (StopAtOn ? 1 : 0), "stopAt=" + StopAt,
+                "humanOn=" + (HumanOn ? 1 : 0), "humanPct=" + HumanPct.ToString(Inv), "humanPx=" + HumanPx.ToString(Inv),
+                "macro=" + StepsText(Steps), "macroGap=" + MacroGapMs.ToString(Inv)
+            };
+        }
+
+        public void Save()
+        {
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                var lines = SessionLines();
+                lines.AddRange(new[]
+                {
+                    "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0),
+                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0),
+                    "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
+                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd,
+                    "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (AutoUpdate ? 1 : 0), "skipVersion=" + SkipVersion,
+                    "statClicks=" + StatClicks, "statMs=" + StatMs, "statFinds=" + StatFinds, "statRuns=" + StatRuns,
+                    "statSince=" + StatSince
+                });
+                File.WriteAllLines(FilePath, lines, Encoding.UTF8);
+            }
+            catch { }
+        }
+
+        // ---------------- Sessions ----------------
+
+        public static string CleanName(string name)
+        {
+            name = (name ?? "").Trim();
+            foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c.ToString(), "");
+            name = name.Trim('.', ' ');
+            return name.Length > 60 ? name.Substring(0, 60) : name;
+        }
+
+        public static string SessionPath(string name) { return Path.Combine(SessionsDir, name + ".ini"); }
+
+        public void SaveSession(string name)
+        {
+            Directory.CreateDirectory(SessionsDir);
+            string path = SessionPath(name);
+            string app = ReadAutoApp(path);   // keep an existing auto-load link when overwriting
+            var lines = SessionLines();
+            if (!string.IsNullOrEmpty(app)) lines.Add("autoApp=" + app);
+            File.WriteAllLines(path, lines, Encoding.UTF8);
+        }
+
+        static string ReadAutoApp(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return null;
+                foreach (var l in File.ReadAllLines(path, Encoding.UTF8))
+                    if (l.StartsWith("autoApp=")) { string v = l.Substring(8).Trim(); return v.Length > 0 ? v : null; }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>Link a session to an app (process name), or unlink with null. A process links to one session only.</summary>
+        public static void SetAutoApp(string path, string app)
+        {
+            if (!string.IsNullOrEmpty(app))
+                foreach (var other in ListSessions())
+                    if (other.Path != path && string.Equals(other.AutoApp, app, StringComparison.OrdinalIgnoreCase))
+                        SetAutoApp(other.Path, null);
+            var lines = File.ReadAllLines(path, Encoding.UTF8).Where(l => !l.StartsWith("autoApp=")).ToList();
+            if (!string.IsNullOrEmpty(app)) lines.Add("autoApp=" + app);
+            File.WriteAllLines(path, lines, Encoding.UTF8);
+        }
+
+        // ---------------- Export / import (one file, images included) ----------------
+
+        public const string ExportExt = ".acsession";
+
+        /// <summary>Writes the session plus the pictures it uses (enabled images) into one shareable file.</summary>
+        public static void Export(string sessionPath, string dest, IEnumerable<Template> images)
+        {
+            var lines = new List<string> { "# Autoclicker session" };
+            lines.AddRange(File.ReadAllLines(sessionPath, Encoding.UTF8).Where(l => !l.StartsWith("autoApp=")));
+            var s = LoadFrom(sessionPath);
+            foreach (var t in images)
+            {
+                if (s.ImgDisabled.Contains(t.Name) || !File.Exists(t.Path)) continue;
+                string ext = System.IO.Path.GetExtension(t.Path).ToLowerInvariant();
+                lines.Add("image:" + t.Name + ext + "=" + Convert.ToBase64String(File.ReadAllBytes(t.Path)));
+            }
+            File.WriteAllLines(dest, lines, Encoding.UTF8);
+        }
+
+        /// <summary>Imports an exported file. Returns the new session name. Pictures go to the images folder (existing ones are kept).</summary>
+        public static string Import(string file, string imagesFolder, out int imagesAdded)
+        {
+            imagesAdded = 0;
+            var all = File.ReadAllLines(file, Encoding.UTF8);
+            var setup = new List<string>();
+            foreach (var l in all)
+            {
+                if (l.StartsWith("#")) continue;
+                if (l.StartsWith("image:"))
+                {
+                    int eq = l.IndexOf('=');
+                    if (eq < 0) continue;
+                    string fname = CleanName(l.Substring(6, eq - 6));
+                    if (fname.Length == 0) continue;
+                    string dest = System.IO.Path.Combine(imagesFolder, fname);
+                    if (File.Exists(dest)) continue;
+                    try
+                    {
+                        Directory.CreateDirectory(imagesFolder);
+                        File.WriteAllBytes(dest, Convert.FromBase64String(l.Substring(eq + 1)));
+                        imagesAdded++;
+                    }
+                    catch { }
+                    continue;
+                }
+                if (l.StartsWith("autoApp=")) continue;
+                setup.Add(l);
+            }
+            if (!setup.Any(l => l.StartsWith("mode="))) throw new Exception("That file isn't an Autoclicker session.");
+            string baseName = CleanName(System.IO.Path.GetFileNameWithoutExtension(file));
+            if (baseName.Length == 0) baseName = "Imported";
+            string name = baseName;
+            for (int i = 2; File.Exists(SessionPath(name)); i++) name = baseName + " (" + i + ")";
+            Directory.CreateDirectory(SessionsDir);
+            File.WriteAllLines(SessionPath(name), setup, Encoding.UTF8);
+            return name;
+        }
+
+        public static List<SessionInfo> ListSessions()
+        {
+            var list = new List<SessionInfo>();
+            try
+            {
+                if (!Directory.Exists(SessionsDir)) return list;
+                foreach (var f in Directory.GetFiles(SessionsDir, "*.ini"))
+                {
+                    var s = LoadFrom(f);
+                    list.Add(new SessionInfo
+                    {
+                        Name = Path.GetFileNameWithoutExtension(f),
+                        Path = f,
+                        Summary = s.Summary(),
+                        AutoApp = ReadAutoApp(f),
+                        Modified = File.GetLastWriteTime(f)
+                    });
+                }
+            }
+            catch { }
+            return list.OrderByDescending(x => x.Modified).ToList();
+        }
+
+        public void CopySessionFrom(Settings s)
+        {
+            Mode = s.Mode; X = s.X; Y = s.Y; Unit = s.Unit; Speed = s.Speed; Button = s.Button;
+            Double = s.Double; LimitOn = s.LimitOn; Limit = s.Limit;
+            Points = s.Points.Select(p => p.Clone()).ToList();
+            ImgLevel = s.ImgLevel; ImgOnce = s.ImgOnce; ImgReturn = s.ImgReturn;
+            ImgUseArea = s.ImgUseArea; ImgArea = s.ImgArea; ImgDisabled = s.ImgDisabled.ToList();
+            HoldOn = s.HoldOn; HoldSec = s.HoldSec; StartDelaySec = s.StartDelaySec;
+            RunForOn = s.RunForOn; RunForMin = s.RunForMin; StopAtOn = s.StopAtOn; StopAt = s.StopAt;
+            HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx;
+            Steps = s.Steps.Select(x => x.Clone()).ToList(); MacroGapMs = s.MacroGapMs;
+        }
+
+        public string SpeedText()
+        {
+            var cc = CultureInfo.CurrentCulture;
+            return Unit == 0 ? Speed.ToString("0.#", cc) + " per second" : "every " + Speed.ToString("#,##0", cc) + " ms";
+        }
+
+        public string Summary()
+        {
+            string m = Mode == 4 ? "Keyboard macro, " + Steps.Count + (Steps.Count == 1 ? " step" : " steps")
+                     : Mode == 3 ? "Find image"
+                     : Mode == 2 ? "Sequence, " + Points.Count + (Points.Count == 1 ? " point" : " points")
+                     : Mode == 1 ? "Fixed spot" : "Follow mouse";
+            return Mode == 4 ? m : m + "  ·  " + SpeedText();
+        }
+
+        /// <summary>Key name for display ("F6", "5", "Num 3", ...).</summary>
+        public static string KeyName(int vk)
+        {
+            if (vk <= 0) return "None";
+            if (vk >= 0x30 && vk <= 0x39) return ((char)vk).ToString();
+            if (vk >= 0x60 && vk <= 0x69) return "Num " + (vk - 0x60);
+            switch (vk)
+            {
+                case 0x04: return "Middle click";
+                case 0x05: return "Mouse 4";
+                case 0x06: return "Mouse 5";
+                case 0x13: return "Pause";
+                case 0x91: return "Scroll Lock";
+                case 0x2D: return "Insert";
+                case 0x24: return "Home";
+                case 0x23: return "End";
+                case 0x21: return "Page Up";
+                case 0x22: return "Page Down";
+                case 0xC0: return "`";
+                case 0x08: return "Backspace";
+                case 0x09: return "Tab";
+                case 0x0D: return "Enter";
+                case 0x14: return "Caps Lock";
+                case 0x1B: return "Esc";
+                case 0x20: return "Space";
+                case 0x25: return "Left";
+                case 0x26: return "Up";
+                case 0x27: return "Right";
+                case 0x28: return "Down";
+                case 0x2C: return "Print Screen";
+                case 0x2E: return "Delete";
+                case 0x10: return "Shift";
+                case 0x11: return "Ctrl";
+                case 0x12: return "Alt";
+                case 0xA0: return "Shift";
+                case 0xA1: return "Right Shift";
+                case 0xA2: return "Ctrl";
+                case 0xA3: return "Right Ctrl";
+                case 0xA4: return "Alt";
+                case 0xA5: return "Right Alt";
+                case 0x5B: case 0x5C: return "Win";
+                case 0x5D: return "Menu";
+                case 0x6A: return "Num *";
+                case 0x6B: return "Num +";
+                case 0x6D: return "Num -";
+                case 0x6E: return "Num .";
+                case 0x6F: return "Num /";
+                case 0x90: return "Num Lock";
+                case 0xBA: return ";";
+                case 0xBB: return "=";
+                case 0xBC: return ",";
+                case 0xBD: return "-";
+                case 0xBE: return ".";
+                case 0xBF: return "/";
+                case 0xDB: return "[";
+                case 0xDC: return "\\";
+                case 0xDD: return "]";
+                case 0xDE: return "'";
+                case 0xE2: return "<";
+            }
+            return ((System.Windows.Forms.Keys)vk).ToString();
+        }
+    }
+}
