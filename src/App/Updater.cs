@@ -41,7 +41,7 @@ namespace AC
         {
             Prepare();
             var req = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/" + AppInfo.Repo + "/releases/latest");
-            req.UserAgent = "Autoclicker-Updater/" + AppInfo.Version;
+            req.UserAgent = AppInfo.Name + "-Updater/" + AppInfo.Version;
             req.Accept = "application/vnd.github+json";
             req.Timeout = 15000;
             req.ReadWriteTimeout = 15000;
@@ -104,12 +104,12 @@ namespace AC
         {
             if (string.IsNullOrEmpty(r.AssetUrl)) throw new Exception("This release has no installer attached.");
             Prepare();
-            string dir = Path.Combine(Path.GetTempPath(), "Autoclicker Update");
+            string dir = Path.Combine(Path.GetTempPath(), AppInfo.Name + " Update");
             Directory.CreateDirectory(dir);
-            string path = Path.Combine(dir, "Autoclicker Setup " + r.Ver + ".exe");
+            string path = Path.Combine(dir, AppInfo.Name + " Setup " + r.Ver + ".exe");
             string part = path + ".part";
             var req = (HttpWebRequest)WebRequest.Create(r.AssetUrl);
-            req.UserAgent = "Autoclicker-Updater/" + AppInfo.Version;
+            req.UserAgent = AppInfo.Name + "-Updater/" + AppInfo.Version;
             req.Timeout = 20000;
             req.ReadWriteTimeout = 30000;
             req.AllowAutoRedirect = true;
@@ -138,14 +138,15 @@ namespace AC
             return path;
         }
 
-        /// <summary>The file must be a Windows program that says it's the Autoclicker installer for that version.</summary>
+        /// <summary>The file must be a Windows program that says it's our installer for that version.</summary>
         static void Check(string file, Release r)
         {
             using (var f = File.OpenRead(file))
                 if (f.Length < 4096 || f.ReadByte() != 'M' || f.ReadByte() != 'Z') throw new Exception("The download isn't a valid installer.");
             var vi = FileVersionInfo.GetVersionInfo(file);
-            if (!string.Equals(vi.ProductName, "Autoclicker", StringComparison.OrdinalIgnoreCase))
-                throw new Exception("The download isn't the Autoclicker installer.");
+            if (!string.Equals(vi.ProductName, "Autoclicker", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(vi.ProductName, AppInfo.Name, StringComparison.OrdinalIgnoreCase))
+                throw new Exception("The download isn't the " + AppInfo.Name + " installer.");
             var pv = Parse(vi.ProductVersion);
             if (pv == null || pv < r.Ver) throw new Exception("The installer's version doesn't match the release.");
         }

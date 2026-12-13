@@ -570,7 +570,7 @@ namespace AC
     /// <summary>Title bar buttons.</summary>
     public class IconButton : SkControl
     {
-        public enum Kind { Close, Minimize, Pin, Mini, Expand }
+        public enum Kind { Close, Minimize, Pin, Mini, Expand, Help }
         public Kind Glyph;
         bool active;
         public bool Active { get { return active; } set { active = value; Invalidate(); } }
@@ -609,6 +609,13 @@ namespace AC
                     g.DrawLine(pen, cx + e, cy - e, cx + e, cy - e + t);
                     g.DrawLine(pen, cx - e, cy + e - t, cx - e, cy + e);
                     g.DrawLine(pen, cx - e, cy + e, cx - e + t, cy + e);
+                }
+                else if (Glyph == Kind.Help)
+                {
+                    var f = Theme.F(13f, true);   // shared cached font: never dispose it
+                    using (var b = new SolidBrush(c))
+                    using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                        g.DrawString("?", f, b, new RectangleF(cx - Theme.SF(10), cy - Theme.SF(11), Theme.SF(20), Theme.SF(20)), sf);
                 }
                 else
                 {

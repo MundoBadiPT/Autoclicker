@@ -72,7 +72,7 @@ namespace AC
     }
 
     /// <summary>
-    /// App settings (%APPDATA%\Autoclicker\settings.ini) and named sessions (%APPDATA%\Autoclicker\Sessions\*.ini).
+    /// App settings and named sessions under %APPDATA%\Autoclicker.
     /// A session holds only the clicking setup; app preferences stay in settings.ini.
     /// </summary>
     class Settings
@@ -92,7 +92,27 @@ namespace AC
         public bool ImgReturn = true;            // put the mouse back after clicking
         public bool ImgUseArea = false;
         public System.Drawing.Rectangle ImgArea = System.Drawing.Rectangle.Empty;
-        public List<string> ImgDisabled = new List<string>();
+        public List<string> ImgDisabled = new List<string>();   // legacy: names turned OFF
+        public List<string> ImgEnabled = new List<string>();    // names turned ON (new per-session model)
+        public bool ImgEnabledSet;                              // true once ImgEnabled is authoritative
+        public string ImgGroup = "";                            // selected folder view ("" = All)
+
+        public bool IsImgOn(string name) { return ImgEnabledSet ? ImgEnabled.Contains(name) : !ImgDisabled.Contains(name); }
+
+        public void SetImgOn(string name, bool on)
+        {
+            ImgEnabledSet = true;
+            ImgEnabled.Remove(name);
+            if (on) ImgEnabled.Add(name);
+        }
+
+        /// <summary>One-time switch from the old "disabled list" to the new "enabled list", given every known image name.</summary>
+        public void MigrateImgEnabled(IEnumerable<string> allNames)
+        {
+            if (ImgEnabledSet) return;
+            ImgEnabled = allNames.Where(n => !ImgDisabled.Contains(n)).Distinct().ToList();
+            ImgEnabledSet = true;
+        }
         public bool HoldOn = false;              // hold-click mode
         public double HoldSec = 1;
         public double StartDelaySec = 0;         // extra countdown before starting
@@ -118,7 +138,7 @@ namespace AC
         public bool RecordMouse = true;
         public bool Mini;
         public int MiniX = int.MinValue, MiniY = int.MinValue;
-        public bool SoundFound = true, SoundDone = true;
+        public bool SoundFound = false, SoundDone = false;
         public bool AutoLoad = true;
         public bool AutoUpdate = true;
         public string SkipVersion = "";
@@ -128,6 +148,8 @@ namespace AC
         public bool Background = true;
         public bool HideWhileClicking = false;
         public bool TrayTipShown = false;
+        public bool TutorialSeen = false;
+        public bool Failsafe = true;
         public int Tab = 0;
         public int WinX = int.MinValue, WinY = int.MinValue;
 
@@ -135,7 +157,7 @@ namespace AC
 
         public static string Folder
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Autoclicker"); }
+            get { return AppInfo.DataDir; }
         }
         public static string SessionsDir { get { return Path.Combine(Folder, "Sessions"); } }
         static string FilePath { get { return Path.Combine(Folder, "settings.ini"); } }
@@ -189,6 +211,9 @@ namespace AC
                         break;
                     }
                     case "imgOff": ImgDisabled = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList(); break;
+                    case "imgOn": ImgEnabled = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList(); ImgEnabledSet = true; break;
+                    case "imgGroup": ImgGroup = v; break;
+                    case "imgEnSet": ImgEnabledSet = v == "1"; break;
                     case "x": if (isInt) X = n; break;
                     case "y": if (isInt) Y = n; break;
                     case "unit": if (isInt) Unit = n == 1 ? 1 : 0; break;
@@ -230,6 +255,8 @@ namespace AC
                     case "background": Background = v == "1"; break;
                     case "hideWhileClicking": HideWhileClicking = v == "1"; break;
                     case "trayTip": TrayTipShown = v == "1"; break;
+                    case "tutorialSeen": TutorialSeen = v == "1"; break;
+                    case "failsafe": Failsafe = v == "1"; break;
                     case "tab": if (isInt) Tab = Math.Max(0, Math.Min(6, n)); break;
                     case "winX": if (isInt) WinX = n; break;
                     case "winY": if (isInt) WinY = n; break;
@@ -349,7 +376,8 @@ namespace AC
                 "imgLevel=" + ImgLevel, "imgOnce=" + (ImgOnce ? 1 : 0), "imgReturn=" + (ImgReturn ? 1 : 0),
                 "imgUseArea=" + (ImgUseArea ? 1 : 0),
                 "imgArea=" + ImgArea.X + "," + ImgArea.Y + "," + ImgArea.Width + "," + ImgArea.Height,
-                "imgOff=" + string.Join("|", ImgDisabled),
+                "imgOn=" + string.Join("|", ImgEnabled), "imgEnSet=" + (ImgEnabledSet ? 1 : 0),
+                "imgGroup=" + ImgGroup, "imgOff=" + string.Join("|", ImgDisabled),
                 "holdOn=" + (HoldOn ? 1 : 0), "holdSec=" + HoldSec.ToString(Inv),
                 "startDelay=" + StartDelaySec.ToString(Inv),
                 "runForOn=" + (RunForOn ? 1 : 0), "runForMin=" + RunForMin.ToString(Inv),
@@ -368,7 +396,7 @@ namespace AC
                 lines.AddRange(new[]
                 {
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0),
-                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0),
+                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "failsafe=" + (Failsafe ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause,
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + ThemeIdx, "lastVersion=" + LastVersion,
@@ -435,13 +463,13 @@ namespace AC
         /// <summary>Writes the session plus the pictures it uses (enabled images) into one shareable file.</summary>
         public static void Export(string sessionPath, string dest, IEnumerable<Template> images)
         {
-            var lines = new List<string> { "# Autoclicker session" };
+            var lines = new List<string> { "# " + AppInfo.Name + " session" };
             lines.AddRange(File.ReadAllLines(sessionPath, Encoding.UTF8).Where(l => !l.StartsWith("autoApp=")));
             var s = LoadFrom(sessionPath);
             foreach (var t in images)
             {
                 bool usedByMacro = s.Steps.Any(st => st.NeedsImage && st.Text == t.Name);
-                if ((s.ImgDisabled.Contains(t.Name) && !usedByMacro) || !File.Exists(t.Path)) continue;
+                if ((!s.IsImgOn(t.Name) && !usedByMacro) || !File.Exists(t.Path)) continue;
                 string ext = System.IO.Path.GetExtension(t.Path).ToLowerInvariant();
                 lines.Add("image:" + t.Name + ext + "=" + Convert.ToBase64String(File.ReadAllBytes(t.Path)));
             }
@@ -477,7 +505,7 @@ namespace AC
                 if (l.StartsWith("autoApp=")) continue;
                 setup.Add(l);
             }
-            if (!setup.Any(l => l.StartsWith("mode="))) throw new Exception("That file isn't an Autoclicker session.");
+            if (!setup.Any(l => l.StartsWith("mode="))) throw new Exception("That file isn't a " + AppInfo.Name + " session.");
             string baseName = CleanName(System.IO.Path.GetFileNameWithoutExtension(file));
             if (baseName.Length == 0) baseName = "Imported";
             string name = baseName;
@@ -516,7 +544,8 @@ namespace AC
             Double = s.Double; LimitOn = s.LimitOn; Limit = s.Limit;
             Points = s.Points.Select(p => p.Clone()).ToList();
             ImgLevel = s.ImgLevel; ImgOnce = s.ImgOnce; ImgReturn = s.ImgReturn;
-            ImgUseArea = s.ImgUseArea; ImgArea = s.ImgArea; ImgDisabled = s.ImgDisabled.ToList();
+            ImgUseArea = s.ImgUseArea; ImgArea = s.ImgArea;
+            ImgDisabled = s.ImgDisabled.ToList(); ImgEnabled = s.ImgEnabled.ToList(); ImgEnabledSet = s.ImgEnabledSet; ImgGroup = s.ImgGroup;
             HoldOn = s.HoldOn; HoldSec = s.HoldSec; StartDelaySec = s.StartDelaySec;
             RunForOn = s.RunForOn; RunForMin = s.RunForMin; StopAtOn = s.StopAtOn; StopAt = s.StopAt;
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx;

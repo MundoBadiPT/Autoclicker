@@ -12,7 +12,7 @@ namespace AC
 
         public static string Dir
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Autoclicker", "Logs"); }
+            get { return Path.Combine(AppInfo.DataDir, "Logs"); }
         }
 
         public static string TodayFile { get { return Path.Combine(Dir, "autoclicker-" + DateTime.Now.ToString("yyyy-MM-dd") + ".log"); } }
@@ -44,7 +44,7 @@ namespace AC
         {
             try
             {
-                foreach (var old in new DirectoryInfo(Dir).GetFiles("autoclicker-*.log").OrderByDescending(x => x.Name).Skip(14))
+                foreach (var old in new DirectoryInfo(Dir).GetFiles("*.log").OrderByDescending(x => x.Name).Skip(14))
                     old.Delete();
             }
             catch { }

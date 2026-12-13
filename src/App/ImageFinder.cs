@@ -11,6 +11,7 @@ namespace AC
     class Template
     {
         public string Name, Path;
+        public string Group = "";          // subfolder it lives in ("" = root). "Hidden" = archived.
         public int W, H;
         public int[] Px;          // ARGB, row-major
         public bool[] Opaque;
@@ -24,7 +25,23 @@ namespace AC
 
         public static string Folder
         {
-            get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Autoclicker Images"); }
+            get { return AppInfo.ImagesDir; }
+        }
+
+        public const string HiddenGroup = "Hidden";
+
+        /// <summary>Immediate subfolder names under the Images folder (Hidden last if present).</summary>
+        public static List<string> Groups()
+        {
+            var list = new List<string>();
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                foreach (var d in Directory.GetDirectories(Folder).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                    list.Add(System.IO.Path.GetFileName(d));
+            }
+            catch { }
+            return list;
         }
 
         static readonly string[] Exts = { ".png", ".jpg", ".jpeg", ".bmp", ".gif" };
@@ -35,15 +52,26 @@ namespace AC
             try
             {
                 Directory.CreateDirectory(Folder);
-                foreach (var f in Directory.GetFiles(Folder).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-                {
-                    if (!Exts.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())) continue;
-                    var t = Load(f);
-                    if (t != null) list.Add(t);
-                }
+                LoadFrom(Folder, "", list);
+                foreach (var d in Directory.GetDirectories(Folder).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                    LoadFrom(d, System.IO.Path.GetFileName(d), list);
             }
             catch { }
             return list;
+        }
+
+        static void LoadFrom(string dir, string group, List<Template> list)
+        {
+            try
+            {
+                foreach (var f in Directory.GetFiles(dir).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!Exts.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())) continue;
+                    var t = Load(f);
+                    if (t != null) { t.Group = group; list.Add(t); }
+                }
+            }
+            catch { }
         }
 
         public static Template Load(string path)

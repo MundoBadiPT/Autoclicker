@@ -23,7 +23,7 @@ namespace AC
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Setup ran into a problem:\n\n" + ex.Message, "Autoclicker Setup",
+                MessageBox.Show("Setup ran into a problem:\n\n" + ex.Message, AppInfo.Name + " Setup",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }

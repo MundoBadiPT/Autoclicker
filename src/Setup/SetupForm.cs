@@ -24,7 +24,7 @@ namespace AC
         {
             this.uninstall = uninstall;
             this.update = update && Installer.IsInstalled;
-            Text = uninstall ? "Uninstall Autoclicker" : "Autoclicker Setup";
+            Text = uninstall ? "Uninstall " + AppInfo.Name : AppInfo.Name + " Setup";
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
@@ -108,8 +108,9 @@ namespace AC
             btnClose = Put(new IconButton { Glyph = IconButton.Kind.Close }, W - 46, 0, 46, 40);
             btnClose.Pressed += (s, e) => Close();
 
-            title = Put(new TextLabel { TextFont = Theme.F(24f, true), Align = StringAlignment.Center, Text = "Autoclicker" }, 20, 156, W - 40, 36);
-            subtitle = Put(new TextLabel { TextFont = Theme.F(13f), Color = Theme.Muted, Align = StringAlignment.Center, Wrap = true }, 30, 192, W - 60, 40);
+            title = Put(new TextLabel { TextFont = Theme.F(24f, true), Align = StringAlignment.Center, Text = AppInfo.Name }, 20, 156, W - 40, 36);
+            Put(new TextLabel { TextFont = Theme.F(11.5f, true), Color = Theme.Muted, Align = StringAlignment.Center, Text = "by " + AppInfo.Author }, 20, 190, W - 40, 16);
+            subtitle = Put(new TextLabel { TextFont = Theme.F(13f), Color = Theme.Muted, Align = StringAlignment.Center, Wrap = true }, 30, 206, W - 60, 34);
 
             desktopLbl = Put(new TextLabel { Text = "Add a Desktop shortcut", TextFont = Theme.F(13f) }, 128, 242, 170, 28);
             tglDesktop = Put(new ToggleSwitch(), 300, 244, 44, 24);
@@ -125,7 +126,7 @@ namespace AC
 
             if (uninstall)
             {
-                subtitle.Text = "Remove Autoclicker from this PC?";
+                subtitle.Text = "Remove " + AppInfo.Name + " from this PC?";
                 desktopLbl.Visible = tglDesktop.Visible = false;
                 mainBtn.Primary = false;
                 mainBtn.Danger = true;
@@ -147,7 +148,7 @@ namespace AC
             }
             else if (Installer.IsInstalled)
             {
-                subtitle.Text = "Autoclicker is already installed. This will update it.";
+                subtitle.Text = AppInfo.Name + " is already installed. This will update it.";
                 mainBtn.Text = "Update";
                 footnote.Text = "Installs just for you. No admin rights needed.";
             }
@@ -183,7 +184,7 @@ namespace AC
                 {
                     Installer.Uninstall();
                     removed = true;
-                    subtitle.Text = "Autoclicker was removed from this PC.";
+                    subtitle.Text = AppInfo.Name + " was removed from this PC.";
                     mainBtn.Text = "Close";
                     footnote.Text = "Thanks for using it!";
                 }
@@ -191,7 +192,7 @@ namespace AC
                 {
                     Installer.Install(tglDesktop.Checked);
                     title.Text = "Updated";
-                    subtitle.Text = "Autoclicker " + Installer.Version + " is ready. Opening it...";
+                    subtitle.Text = AppInfo.Name + " " + Installer.Version + " is ready. Opening it...";
                     footnote.Text = "";
                     stage = Stage.Done;
                     Application.DoEvents();
@@ -207,9 +208,9 @@ namespace AC
                 else
                 {
                     Installer.Install(tglDesktop.Checked);
-                    subtitle.Text = "All set! Find Autoclicker in your Start menu" + (tglDesktop.Checked ? " and on your Desktop." : ".");
-                    mainBtn.Text = "Open Autoclicker";
-                    footnote.Text = "To remove it later: Windows Settings > Apps > Autoclicker.";
+                    subtitle.Text = "All set! Find " + AppInfo.Name + " in your Start menu" + (tglDesktop.Checked ? " and on your Desktop." : ".");
+                    mainBtn.Text = "Open " + AppInfo.Name;
+                    footnote.Text = "To remove it later: Windows Settings > Apps > " + AppInfo.Name + ".";
                 }
                 title.Text = uninstall ? "Uninstalled" : "Installed";
                 stage = Stage.Done;

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -20,7 +21,7 @@ namespace AC
         public static string UninstExe { get { return Path.Combine(Dir, "Uninstall.exe"); } }
         static string StartMenuLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Autoclicker.lnk"); } }
         static string DesktopLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Autoclicker.lnk"); } }
-        static string SettingsDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Autoclicker"); } }
+        static string SettingsDir { get { return AppInfo.DataDir; } }
 
         public static bool IsInstalled { get { return File.Exists(AppExe); } }
         public static bool HasDesktopShortcut { get { return File.Exists(DesktopLnk); } }
@@ -45,7 +46,7 @@ namespace AC
             }
             catch { }
             int me = Process.GetCurrentProcess().Id;
-            foreach (var p in Process.GetProcessesByName("Autoclicker"))
+            foreach (var p in Process.GetProcessesByName("Autoclicker").Concat(Process.GetProcessesByName(AppInfo.InterimName)))
             {
                 try
                 {
@@ -75,7 +76,7 @@ namespace AC
             // starter image for "Find image" (only if it's not there yet)
             try
             {
-                string imgDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Autoclicker Images");
+                string imgDir = AppInfo.ImagesDir;
                 Directory.CreateDirectory(imgDir);
                 string sample = Path.Combine(imgDir, "Tap button.png");
                 if (!File.Exists(sample))
@@ -99,10 +100,10 @@ namespace AC
             long bytes = new FileInfo(AppExe).Length + new FileInfo(UninstExe).Length;
             using (var k = Registry.CurrentUser.CreateSubKey(UninstKey))
             {
-                k.SetValue("DisplayName", "Autoclicker");
+                k.SetValue("DisplayName", AppInfo.Name);
                 k.SetValue("DisplayVersion", Version);
                 Log.Info("Installed version " + Version);
-                k.SetValue("Publisher", "Autoclicker");
+                k.SetValue("Publisher", AppInfo.Author);
                 k.SetValue("DisplayIcon", AppExe + ",0");
                 k.SetValue("InstallLocation", Dir);
                 k.SetValue("UninstallString", "\"" + UninstExe + "\" /uninstall");
@@ -111,6 +112,29 @@ namespace AC
                 k.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
             }
+
+            RemoveInterimInstall();
+        }
+
+        /// <summary>A test build was briefly installed as "MundoMacro". Remove its shortcuts, Apps entry and folder.</summary>
+        static void RemoveInterimInstall()
+        {
+            string n = AppInfo.InterimName;
+            TryDelete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), n + ".lnk"));
+            TryDelete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), n + ".lnk"));
+            try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + n, false); } catch { }
+            try
+            {
+                using (var rk = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                    if (rk != null && rk.GetValue(n) != null)
+                    {
+                        rk.DeleteValue(n, false);
+                        rk.SetValue("Autoclicker", "\"" + AppExe + "\" --background");   // keep "Start with Windows" on
+                    }
+            }
+            catch { }
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", n);
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
         }
 
         public static void Launch()
@@ -171,7 +195,7 @@ namespace AC
             st.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { target });
             st.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { Path.GetDirectoryName(target) });
             st.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { target + ",0" });
-            st.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { "Autoclicker" });
+            st.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { AppInfo.Name });
             st.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
         }
     }

@@ -31,7 +31,7 @@ namespace AC
             menu.Renderer = new DarkRenderer();
             menu.ShowImageMargin = false;
             menu.Font = Theme.F(13f);
-            miOpen = new ToolStripMenuItem("Open Autoclicker") { Font = Theme.F(13f, true) };
+            miOpen = new ToolStripMenuItem("Open " + AppInfo.Name) { Font = Theme.F(13f, true) };
             miToggle = new ToolStripMenuItem("Start  (F6)");
             miSessions = new ToolStripMenuItem("Load session");
             miExit = new ToolStripMenuItem("Exit");
@@ -46,7 +46,7 @@ namespace AC
             menu.Opening += (s, e) => RefreshMenu();
 
             ni.Icon = idleIcon;
-            ni.Text = "Autoclicker";
+            ni.Text = AppInfo.Name;
             ni.ContextMenuStrip = menu;
             ni.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) Fire(OpenRequested); };
             ni.Visible = true;

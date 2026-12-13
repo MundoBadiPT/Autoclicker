@@ -1,4 +1,4 @@
-# Autoclicker
+# Autoclicker by MundoBadi
 
 A small, good-looking autoclicker and keyboard macro tool for Windows, made with games like Roblox in mind.
 
@@ -9,6 +9,7 @@ Get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) a
 - Installs just for you. No admin rights needed.
 - Updates itself: when a new version is published here, the app asks if you want to update.
 - Uninstall from Windows Settings > Apps > Autoclicker.
+- New here? Press the **?** button in the app for a quick tutorial.
 
 ## Features
 
@@ -21,6 +22,18 @@ Get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) a
 - **Sessions:** save setups, export/import them, and auto-load one when a game comes to the front.
 - **Runs in the background** from the tray, with global hotkeys (F6 start/stop by default).
 - **Updates itself** from this repo's releases, and keeps an error log for bug reports.
+- **Image folders:** organize pictures, hide ones you don't need right now, and each session remembers its own set.
+
+## Stay safe
+
+- **Emergency stop:** push the mouse into the top-left corner of your main screen and everything stops, even if the hotkey isn't working.
+- **Speed cap:** 200 clicks per second at most, with a warning above 20.
+- **Recommended speeds** are built in (the Recommended button on the Speed card). For Roblox, stay at **20 clicks per second or less**. Faster than that is outside what a human can do and is what games flag.
+- **Play fair.** Many online games don't allow autoclickers or macros, and some ban for it. Check each game's rules before you use it. You are responsible for how you use this tool.
+
+## Privacy
+
+Autoclicker only goes online to check this repository for updates (you can turn that off in Settings) and when you press Report a bug, which opens a GitHub issue you can read before posting. It never sends your keys, clicks or screen anywhere. See [SECURITY.md](SECURITY.md) for how to check that your download is genuine.
 
 ## Build from source
 
@@ -41,3 +54,7 @@ Output: `out/Autoclicker.exe` and `out/Autoclicker Setup.exe`.
 3. Push to `main`. GitHub Actions builds the installer and, if that version has no release yet, publishes it with `Autoclicker-Setup.exe` attached.
 
 Installed copies check the latest release every few hours and offer the update.
+
+## License
+
+[MIT](LICENSE). Copyright (c) 2026 MundoBadi. Provided "as is", without warranty of any kind: the author is not responsible for bans, lost progress or anything else that happens while using it.

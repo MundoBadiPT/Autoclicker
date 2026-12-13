@@ -35,7 +35,7 @@ namespace AC
         {
             rel = r;
             this.whatsNew = whatsNew;
-            Text = "Autoclicker update";
+            Text = AppInfo.Name + " update";
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
@@ -115,9 +115,9 @@ namespace AC
             page.Pressed += (s, e) => { try { System.Diagnostics.Process.Start(rel.Page); } catch { } };
             if (whatsNew)
             {
-                Text = "What's new in Autoclicker";
+                Text = "What's new in " + AppInfo.Name;
                 title.Text = "What's new in " + AppInfo.Version;
-                sub.Text = "Autoclicker was updated. Here's what changed.";
+                sub.Text = AppInfo.Name + " was updated. Here's what changed.";
                 btnLater.Visible = false;
                 skip.Visible = false;
                 btnUpdate.Text = "Got it";

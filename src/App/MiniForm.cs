@@ -17,7 +17,7 @@ namespace AC
 
         public MiniForm()
         {
-            Text = "Autoclicker";
+            Text = AppInfo.Name;
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;

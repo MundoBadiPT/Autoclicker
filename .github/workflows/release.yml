@@ -39,5 +39,10 @@ jobs:
           TAG="v$VER"
           if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG is already released"; exit 0; fi
           NOTES=release-notes/$TAG.md
-          if [ -f "$NOTES" ]; then ARGS=(--notes-file "$NOTES"); else ARGS=(--generate-notes); fi
-          gh release create "$TAG" out/Autoclicker-Setup.exe --target "$GITHUB_SHA" --title "Autoclicker $VER" "${ARGS[@]}"
+          SHA=$(sha256sum out/Autoclicker-Setup.exe | cut -d' ' -f1)
+          { if [ -f "$NOTES" ]; then cat "$NOTES"; else echo "Autoclicker $VER"; fi
+            echo; echo "---"; echo
+            echo "**Check your download:** the SHA-256 of \`Autoclicker-Setup.exe\` is"
+            echo; echo "\`$SHA\`"; echo
+            echo "See [SECURITY.md](../../blob/main/SECURITY.md) for how to check it."; } > /tmp/notes.md
+          gh release create "$TAG" out/Autoclicker-Setup.exe --target "$GITHUB_SHA" --title "Autoclicker $VER" --notes-file /tmp/notes.md

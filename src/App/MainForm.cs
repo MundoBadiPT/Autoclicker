@@ -152,7 +152,10 @@ namespace AC
         // Settings tab: sounds, hotkeys, auto-load
         ToggleSwitch tglSoundFound, tglSoundDone, tglAutoLoad;
         KeyCapture kcStart, kcFixed, kcAdd, kcPause, capturing;
-        IconButton btnMini;
+        IconButton btnMini, btnHelp;
+        bool tutorialPending, failsafeTripped;
+        PillButton btnPresets;
+        ToggleSwitch tglFailsafe;
         MiniForm mini;
         MouseHook mhook;
         ToggleSwitch tglRecMouse;
@@ -190,7 +193,7 @@ namespace AC
 
         // Image tab
         TextLabel imgInfo;
-        PillButton btnCapture, btnFolder, btnArea;
+        PillButton btnCapture, btnFolder, btnArea, btnGroup;
         ScrollList targetList;
         Segmented segLevel, segOnce, segArea;
         ToggleSwitch tglReturn;
@@ -237,9 +240,10 @@ namespace AC
             Theme.UseAccent(cfg.Accent);
             StepRow.ImageThumb = name => { var t = targets.FirstOrDefault(x => x.Name == name); return t != null ? t.Thumb : null; };
             if (!cfg.Loaded) cfg.LastVersion = AppInfo.Version;                       // fresh install: nothing new to show
+            if (!cfg.TutorialSeen) { tutorialPending = !cfg.Loaded; cfg.TutorialSeen = true; }   // first launch ever: show the tutorial once
             else if (cfg.LastVersion != AppInfo.Version) { whatsNewPending = true; cfg.LastVersion = AppInfo.Version; }
 
-            Text = "Autoclicker";
+            Text = AppInfo.Name;
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
@@ -347,8 +351,8 @@ namespace AC
             Theme.Hi(g);
             g.DrawImage(titleIcon, Theme.S(16), Theme.S(12));
             var tf = Theme.F(13.5f, true);
-            float tw = g.MeasureString("Autoclicker", tf).Width;
-            Theme.DrawText(g, "Autoclicker", tf, Theme.Text, new RectangleF(Theme.SF(44), 0, Theme.SF(200), Theme.SF(44)), StringAlignment.Near);
+            float tw = g.MeasureString(AppInfo.Name, tf).Width;
+            Theme.DrawText(g, AppInfo.Name, tf, Theme.Text, new RectangleF(Theme.SF(44), 0, Theme.SF(200), Theme.SF(44)), StringAlignment.Near);
             // version chip
             string ver = "v" + AppInfo.Version.Substring(0, AppInfo.Version.LastIndexOf('.'));
             var vf = Theme.F(10.5f, true);
@@ -360,6 +364,8 @@ namespace AC
                 using (var pen = new Pen(Theme.Fade(Theme.Accent1, 0.45f), 1f)) g.DrawPath(pen, p);
             }
             Theme.DrawText(g, ver, vf, Theme.Light ? Theme.Accent1 : Theme.Mix(Theme.Accent2, Color.White, 0.35f), chip);
+            Theme.DrawText(g, "by " + AppInfo.Author, Theme.F(11.5f), Theme.Muted,
+                new RectangleF(chip.Right + Theme.SF(8), 0, Theme.SF(140), Theme.SF(44)), StringAlignment.Near);
             // glowing hairline under the title bar
             float ly = Theme.SF(44);
             var line = new RectangleF(0, ly, Width, Theme.SF(1.2f));
@@ -392,7 +398,7 @@ namespace AC
             Hide();
             if (!cfg.TrayTipShown)
             {
-                TrayNote("Autoclicker is still running",
+                TrayNote(AppInfo.Name + " is still running",
                     "It's in the tray (bottom right). " + Settings.KeyName(cfg.HkStart) + " starts and stops clicking. Right-click the icon to exit.");
                 cfg.TrayTipShown = true;
                 cfg.Save();
@@ -422,7 +428,7 @@ namespace AC
             if (mini != null) mini.Dispose();
             if (overlay != null) overlay.Dispose();
             if (mhook != null) mhook.Dispose();
-            Log.Info("Autoclicker closed");
+            Log.Info(AppInfo.Name + " closed");
             base.OnFormClosing(e);
         }
 
@@ -450,7 +456,10 @@ namespace AC
             btnMini = Put(new IconButton { Glyph = IconButton.Kind.Mini }, W - 184, 0, 46, 40);
             btnMini.Pressed += (s, e) => EnterMini();
             tips.SetToolTip(btnMini, "Mini mode: a small window that stays on top");
-            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 284, 8, 94, 26);
+            btnHelp = Put(new IconButton { Glyph = IconButton.Kind.Help }, W - 230, 0, 46, 40);
+            btnHelp.Pressed += (s, e) => ShowTutorial();
+            tips.SetToolTip(btnHelp, "Tutorial: what each part does");
+            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 330, 8, 94, 26);
             btnUpdateBadge.Visible = false;
             btnUpdateBadge.Pressed += (s, e) => ShowUpdate();
             tips.SetToolTip(btnPin, "Keep this window on top");
@@ -491,7 +500,7 @@ namespace AC
             BuildKeysPage(pages[TabKeys]);
             BuildSessionsPage(pages[TabSessions]);
             var setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
-            setScroll.ContentHeight = 1276;
+            setScroll.ContentHeight = 1360;
             BuildSettingsPage(setScroll.Content);
             BuildStatsPage(pages[TabStats]);
             UpdateHotkeyLabels();
@@ -528,6 +537,10 @@ namespace AC
             stepSpeed = cardSpeed.Add(new Stepper(), 16, 36, 196, 36);
             segUnit = cardSpeed.Add(new Segmented("per second", "ms delay"), 224, 37, 232, 34);
             speedHint = cardSpeed.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted }, 16, 78, 440, 22);
+            btnPresets = cardSpeed.Add(new PillButton { Text = "Recommended", Icon = "chart" }, 330, 6, 126, 24);
+            btnPresets.FontPx = 11f;
+            btnPresets.Pressed += (s, e) => ShowSpeedPresets();
+            tips.SetToolTip(btnPresets, "Suggested speeds for common games");
             stepSpeed.ValueChanged += (s, e) => UpdateSpeedHint();
             segUnit.Changed += (s, e) => OnUnitChanged();
 
@@ -631,9 +644,11 @@ namespace AC
         void BuildImagePage(Page pg)
         {
             var card = At(pg, new Card { Title = "IMAGES TO FIND" }, 0, 0, 472, 208, Theme.Bg);
-            imgInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 34, 186, 30);
-            btnCapture = card.Add(new PillButton { Text = "Capture", Icon = "crosshair", Primary = true }, 206, 34, 118, 30);
-            btnFolder = card.Add(new PillButton { Text = "Open folder", Icon = "folder" }, 330, 34, 126, 30);
+            imgInfo = card.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted }, 16, 34, 110, 30);
+            btnGroup = card.Add(new PillButton { Text = "All folders", Icon = "folder" }, 128, 34, 150, 30);
+            btnGroup.FontPx = 11.5f;
+            btnCapture = card.Add(new PillButton { Text = "Capture", Icon = "crosshair", Primary = true }, 284, 34, 172, 30);
+            btnFolder = card.Add(new PillButton { Text = "Open folder", Icon = "folder" }, 0, 0, 1, 1); btnFolder.Visible = false;
             targetList = card.Add(new ScrollList
             {
                 RowH = Theme.S(52),
@@ -641,9 +656,9 @@ namespace AC
                 EmptyText = "Nothing to find yet.\nPress Capture and drag a box around it, or put screenshots in the folder."
             }, 16, 74, 440, 122);
             tips.SetToolTip(btnCapture, "Drag a box around what to find, or click once to pick a single color");
-            tips.SetToolTip(btnFolder, "Put PNG or JPG pictures here. They show up automatically.");
+            tips.SetToolTip(btnGroup, "Show one folder, or Hidden. Capturing puts the picture in the folder you're viewing.");
             btnCapture.Pressed += (s, e) => CaptureTarget();
-            btnFolder.Pressed += (s, e) => OpenImagesFolder();
+            btnGroup.Pressed += (s, e) => ShowGroupMenu();
 
             var search = At(pg, new Card { Title = "HOW TO SEARCH" }, 0, 220, 472, 188, Theme.Bg);
             search.Add(new TextLabel { Text = "Match" }, 16, 36, 200, 30);
@@ -705,10 +720,14 @@ namespace AC
             if (targetList == null) return;
             var old = targets;
             targets = Template.LoadAll();
+            cfg.MigrateImgEnabled(targets.Select(t => t.Name));
+            if (cfg.ImgGroup.Length > 0 && cfg.ImgGroup != Template.HiddenGroup && !targets.Any(t => t.Group == cfg.ImgGroup))
+                cfg.ImgGroup = "";   // the folder we were viewing is gone
             var rows = new List<Control>();
             foreach (var t in targets)
             {
-                var row = new TargetRow(t, !cfg.ImgDisabled.Contains(t.Name), !Fits(t));
+                if (!InView(t)) continue;
+                var row = new TargetRow(t, cfg.IsImgOn(t.Name), !Fits(t));
                 row.Locked = ClickEngine.IsRunning;
                 row.Act += OnTargetAction;
                 rows.Add(row);
@@ -718,12 +737,29 @@ namespace AC
             UpdateImgInfo();
         }
 
-        int ActiveTargetCount() { return targets.Count(t => !cfg.ImgDisabled.Contains(t.Name) && Fits(t)); }
+        bool InView(Template t)
+        {
+            string g = cfg.ImgGroup ?? "";
+            if (g == Template.HiddenGroup) return t.Group == Template.HiddenGroup;
+            if (g.Length == 0) return t.Group != Template.HiddenGroup;
+            return t.Group == g;
+        }
+
+        bool ActiveForSearch(Template t) { return cfg.IsImgOn(t.Name) && t.Group != Template.HiddenGroup && Fits(t); }
+
+        int ActiveTargetCount() { return targets.Count(ActiveForSearch); }
 
         void UpdateImgInfo()
         {
             int on = ActiveTargetCount();
-            imgInfo.Text = targets.Count == 0 ? "No images yet" : on + (on == 1 ? " image on" : " images on") + ", checked in order";
+            imgInfo.Text = targets.Count == 0 ? "No images yet" : on + (on == 1 ? " on" : " on") + " of " + targets.Count(t => t.Group != Template.HiddenGroup);
+            if (btnGroup != null)
+            {
+                string g = cfg.ImgGroup ?? "";
+                btnGroup.Text = g.Length == 0 ? "All folders" : g == Template.HiddenGroup ? "Hidden" : g;
+                btnGroup.Icon = g == Template.HiddenGroup ? "eye" : "folder";
+                btnGroup.Invalidate();
+            }
             UpdatePositionUi();
         }
 
@@ -732,12 +768,12 @@ namespace AC
             var t = row.T;
             if (what == "toggle")
             {
-                cfg.ImgDisabled.Remove(t.Name);
-                if (!row.On.Checked) cfg.ImgDisabled.Add(t.Name);
+                cfg.SetImgOn(t.Name, row.On.Checked);
                 row.Invalidate();
                 UpdateImgInfo();
                 cfg.Save();
             }
+            else if (what == "menu") ShowTargetMenu(row);
             else if (what == "test")
             {
                 try
@@ -763,7 +799,6 @@ namespace AC
                         Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
                 }
                 catch { try { File.Delete(t.Path); } catch { } }
-                cfg.ImgDisabled.Remove(t.Name);
                 RefreshTargets();
                 Flash("Moved \"" + t.Name + "\" to the Recycle Bin");
             }
@@ -793,9 +828,13 @@ namespace AC
                     while (File.Exists(Path.Combine(Template.Folder, "Target " + n + ".png"))) n++;
                     name = "Target " + n;
                 }
-                crop.Save(Path.Combine(Template.Folder, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
-                if (forStep) { if (!cfg.ImgDisabled.Contains(name)) cfg.ImgDisabled.Add(name); }   // only for the macro, not for Find image
-                else { cfg.ImgDisabled.Remove(name); segMode.SelectedIndex = 3; }
+                string destDir = Template.Folder;
+                if (cfg.ImgGroup.Length > 0 && cfg.ImgGroup != Template.HiddenGroup)
+                    destDir = Path.Combine(Template.Folder, cfg.ImgGroup);
+                Directory.CreateDirectory(destDir);
+                crop.Save(Path.Combine(destDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                if (forStep) { cfg.SetImgOn(name, false); }   // only for the macro, not for Find image
+                else { cfg.SetImgOn(name, true); segMode.SelectedIndex = 3; }
                 RefreshTargets();
                 Flash("Saved \"" + name + "\". Rename it in the folder if you like");
                 CollectSettings(); cfg.Save();
@@ -827,6 +866,127 @@ namespace AC
             else if (cfg.ImgArea.IsEmpty && segArea.SelectedIndex == 1) segArea.SelectedIndex = 0;
             RefreshTargets();
             CollectSettings(); cfg.Save();
+        }
+
+        // ----- image folders / groups
+
+        ContextMenuStrip DarkMenu()
+        {
+            return new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
+        }
+
+        void AddItem(ContextMenuStrip m, string text, Action act, bool on = true, bool bold = false)
+        {
+            var it = new ToolStripMenuItem(text) { Enabled = on, Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+            if (bold) it.Font = Theme.F(12.5f, true);
+            if (act != null) it.Click += (s, e) => BeginInvoke(act);
+            m.Items.Add(it);
+        }
+
+        void ShowGroupMenu()
+        {
+            if (ClickEngine.IsRunning) return;
+            var groups = Template.Groups();
+            bool anyHidden = targets.Any(t => t.Group == Template.HiddenGroup);
+            var m = DarkMenu();
+            AddItem(m, "All folders", () => SelectGroup(""), true, cfg.ImgGroup.Length == 0);
+            foreach (var g in groups)
+            {
+                if (g == Template.HiddenGroup) continue;
+                string gg = g;
+                AddItem(m, "   " + g, () => SelectGroup(gg), true, cfg.ImgGroup == g);
+            }
+            if (anyHidden) AddItem(m, "Hidden", () => SelectGroup(Template.HiddenGroup), true, cfg.ImgGroup == Template.HiddenGroup);
+            m.Items.Add(new ToolStripSeparator());
+            AddItem(m, "New folder...", () => NewFolder(null));
+            AddItem(m, "Open images folder", OpenImagesFolder);
+            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Show(btnGroup, new Point(0, btnGroup.Height));
+        }
+
+        void SelectGroup(string g)
+        {
+            cfg.ImgGroup = g ?? "";
+            cfg.Save();
+            RefreshTargets();
+        }
+
+        void ShowTargetMenu(TargetRow row)
+        {
+            if (ClickEngine.IsRunning) return;
+            var t = row.T;
+            bool hidden = t.Group == Template.HiddenGroup;
+            var m = DarkMenu();
+            AddItem(m, hidden ? "Unhide (back to All)" : "Hide (keep the file)", () => { MoveTarget(t, hidden ? "" : Template.HiddenGroup); Flash(hidden ? "\"" + t.Name + "\" is back" : "\"" + t.Name + "\" hidden. Find it under the Hidden folder."); });
+            var move = new ToolStripMenuItem("Move to folder") { Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+            var dd = move.DropDown as ToolStripDropDownMenu;
+            move.DropDown.Renderer = new Tray.DarkRenderer();
+            move.DropDown.Font = Theme.F(12.5f);
+            if (dd != null) dd.ShowImageMargin = false;
+            Action<string, string, bool> addMove = (label, group, enabled) =>
+            {
+                var it = new ToolStripMenuItem(label) { Enabled = enabled, Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+                it.Click += (s, e) => BeginInvoke(new Action(() => MoveTarget(t, group)));
+                move.DropDown.Items.Add(it);
+            };
+            addMove("Root (All)", "", t.Group.Length != 0);
+            foreach (var g in Template.Groups())
+            {
+                if (g == Template.HiddenGroup) continue;
+                addMove(g, g, t.Group != g);
+            }
+            move.DropDown.Items.Add(new ToolStripSeparator());
+            var nf = new ToolStripMenuItem("New folder...") { Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+            nf.Click += (s, e) => BeginInvoke(new Action(() => NewFolder(t)));
+            move.DropDown.Items.Add(nf);
+            m.Items.Add(move);
+            m.Items.Add(new ToolStripSeparator());
+            AddItem(m, "Delete", () => OnTargetAction(row, "delete"));
+            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Show(row, row.PointToClient(Cursor.Position));
+        }
+
+        static string CleanFolderName(string n)
+        {
+            if (string.IsNullOrWhiteSpace(n)) return null;
+            foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c.ToString(), "");
+            foreach (var c in new[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' }) n = n.Replace(c.ToString(), "");
+            n = n.Trim().Trim('.');
+            if (n.Length == 0 || string.Equals(n, Template.HiddenGroup, StringComparison.OrdinalIgnoreCase)) return null;
+            return n.Length > 40 ? n.Substring(0, 40) : n;
+        }
+
+        /// <summary>Asks for a folder name, creates it, and (if <paramref name="move"/> is set) moves that image into it.</summary>
+        void NewFolder(Template move)
+        {
+            string raw = PromptForm.Ask(this, "New folder", "Folder name, like Farm", "");
+            string name = CleanFolderName(raw);
+            if (name == null) { if (raw != null) Flash("That folder name can't be used"); return; }
+            try { Directory.CreateDirectory(Path.Combine(Template.Folder, name)); }
+            catch (Exception ex) { Flash("Couldn't make the folder: " + ex.Message); return; }
+            if (move != null) MoveTarget(move, name);
+            else { SelectGroup(name); Flash("Folder \"" + name + "\" ready. Capture into it, or move pictures here."); }
+        }
+
+        void MoveTarget(Template t, string group)
+        {
+            try
+            {
+                string destDir = group.Length == 0 ? Template.Folder : Path.Combine(Template.Folder, group);
+                Directory.CreateDirectory(destDir);
+                string dest = Path.Combine(destDir, Path.GetFileName(t.Path));
+                if (string.Equals(Path.GetFullPath(dest), Path.GetFullPath(t.Path), StringComparison.OrdinalIgnoreCase)) return;
+                if (File.Exists(dest))
+                {
+                    string baseN = Path.GetFileNameWithoutExtension(dest), ext = Path.GetExtension(dest);
+                    int k = 2;
+                    while (File.Exists(dest)) dest = Path.Combine(destDir, baseN + " (" + k++ + ")" + ext);
+                }
+                File.Move(t.Path, dest);
+                RefreshTargets();
+                cfg.Save();
+            }
+            catch (Exception ex) { Flash("Couldn't move the picture: " + ex.Message); }
         }
 
         void OpenImagesFolder()
@@ -915,7 +1075,7 @@ namespace AC
                 };
             }
 
-            var wr = At(pg, new Card { Title = "WHILE RUNNING" }, 0, 836, 472, 170, Theme.Bg);
+            var wr = At(pg, new Card { Title = "WHILE RUNNING" }, 0, 836, 472, 214, Theme.Bg);
             wr.Add(new InfoLabel { Title = "Pause when another app is in front", Sub = "Alt-tab away and it waits. Come back and it continues." }, 16, 34, 380, 40);
             tglAway = wr.Add(new ToggleSwitch(), 412, 42, 44, 24);
             wr.Add(new InfoLabel { Title = "Status badge on top of the game", Sub = "Shows the step, round or count while it runs." }, 16, 78, 380, 40);
@@ -926,12 +1086,21 @@ namespace AC
             tglOverlay.Changed += (s, e) => { cfg.Overlay = tglOverlay.Checked; segOverlayPos.Locked = !cfg.Overlay; cfg.Save(); };
             segOverlayPos.Changed += (s, e) => { cfg.OverlayPos = segOverlayPos.SelectedIndex; cfg.Save(); };
             tips.SetToolTip(tglOverlay, "Works in windowed and borderless games. Exclusive fullscreen hides it.");
+            wr.Add(new InfoLabel { Title = "Emergency stop (failsafe)", Sub = "Push the mouse into the top-left corner to stop instantly." }, 16, 166, 380, 40);
+            tglFailsafe = wr.Add(new ToggleSwitch(), 412, 174, 44, 24);
+            tglFailsafe.Changed += (s, e) => { cfg.Failsafe = tglFailsafe.Checked; cfg.Save(); };
+            tips.SetToolTip(tglFailsafe, "Works even if your hotkey stops responding. Keep your click spots away from that exact corner.");
 
-            var auto = At(pg, new Card { Title = "SESSIONS" }, 0, 1018, 472, 86, Theme.Bg);
+            var auto = At(pg, new Card { Title = "SESSIONS" }, 0, 1062, 472, 86, Theme.Bg);
             auto.Add(new InfoLabel { Title = "Auto-load linked sessions", Sub = "Loads a session when its linked app comes to the front." }, 16, 34, 380, 40);
             tglAutoLoad = auto.Add(new ToggleSwitch(), 412, 42, 44, 24);
 
-            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1116, 472, 160, Theme.Bg);
+            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1160, 472, 200, Theme.Bg);
+            upd.Add(new TextLabel
+            {
+                Text = "Privacy: " + AppInfo.Name + " only goes online to check GitHub for updates, and when you press Report a bug. It never sends your keys, clicks or screen anywhere.",
+                TextFont = Theme.F(11.5f), Color = Theme.Faint, Wrap = true, VAlign = StringAlignment.Near
+            }, 16, 156, 440, 36);
             btnReport = upd.Add(new PillButton { Text = "Report a bug", Icon = "link" }, 16, 118, 140, 30);
             btnReport.FontPx = 12f;
             upd.Add(new TextLabel { Text = "Opens a GitHub issue with your log. Asks first.", TextFont = Theme.F(11.5f), Color = Theme.Faint }, 166, 118, 290, 30);
@@ -944,7 +1113,7 @@ namespace AC
             btnLogs.Pressed += (s, e) => Log.OpenFolder();
             tips.SetToolTip(btnLogs, "If something goes wrong, the details are saved here. Send the newest file to get it fixed.");
             btnCheckNow = upd.Add(new PillButton { Text = "Check now", Icon = "down" }, 330, 82, 126, 30);
-            tips.SetToolTip(lblVersion, "Open Autoclicker on GitHub");
+            tips.SetToolTip(lblVersion, "Open " + AppInfo.Name + " on GitHub");
             lblVersion.Pressed += (s, e) => { try { System.Diagnostics.Process.Start(pendingUpdate != null ? pendingUpdate.Page : AppInfo.RepoUrl); } catch { } };
             btnCheckNow.Pressed += (s, e) =>
             {
@@ -1171,13 +1340,13 @@ namespace AC
             if (unit == 0)
             {
                 stepSpeed.Decimals = 1;
-                stepSpeed.SetRange(0.1, 1000);
-                stepSpeed.StepFn = v => v < 1 ? 0.1 : v < 20 ? 1 : v < 100 ? 5 : v < 300 ? 10 : 50;
+                stepSpeed.SetRange(0.1, 200);
+                stepSpeed.StepFn = v => v < 1 ? 0.1 : v < 20 ? 1 : v < 100 ? 5 : 10;
             }
             else
             {
                 stepSpeed.Decimals = 0;
-                stepSpeed.SetRange(1, 600000);
+                stepSpeed.SetRange(5, 600000);
                 stepSpeed.StepFn = v => v < 10 ? 1 : v < 100 ? 5 : v < 1000 ? 50 : v < 10000 ? 500 : 5000;
             }
         }
@@ -1197,6 +1366,7 @@ namespace AC
             tglRecMouse.Checked = cfg.RecordMouse;
             tglAutoUpdate.Checked = cfg.AutoUpdate;
             tglAway.Checked = cfg.PauseAway;
+            tglFailsafe.Checked = cfg.Failsafe;
             tglAwayK.Checked = cfg.PauseAway;
             tglOverlay.Checked = cfg.Overlay;
             segOverlayPos.SelectedIndex = cfg.OverlayPos;
@@ -1309,7 +1479,7 @@ namespace AC
         {
             double v = stepSpeed.Value;
             double ms = segUnit.SelectedIndex == 0 ? 1000.0 / v : v;
-            return Math.Max(1.0, ms);
+            return Math.Max(5.0, ms);   // safety cap: 200 clicks per second at most
         }
 
         static string Num(double v, string fmt) { return v.ToString(fmt, CultureInfo.CurrentCulture); }
@@ -1329,8 +1499,17 @@ namespace AC
             else if (tglDouble.Checked) txt += " (double clicks)";
             if (tglHold != null && tglHold.Checked)
                 txt = "Holds each click " + Num(stepHold.Value, "0.#") + " s, then waits " + Num(ms, "0.#") + " ms" + (seq ? ", plus each point's extra wait" : "");
+            double cps = 1000.0 / ms;
+            Color hc = Theme.Muted;
+            if (segMode.SelectedIndex != 4 && !(tglHold != null && tglHold.Checked))
+            {
+                if (cps > 60) { txt += "  \u00b7  most games ignore clicks over 60/s"; hc = Color.FromArgb(255, 196, 77); }
+                else if (cps > 20) { txt += "  \u00b7  over 20/s can get flagged online"; hc = Color.FromArgb(255, 196, 77); }
+            }
             if (segMode.SelectedIndex == 4) txt = "Not used by macros. Each step has its own timing (Keys tab)";
+            speedHint.Color = hc;
             speedHint.Text = txt;
+            speedHint.Invalidate();
             UpdateModeLbl();
         }
 
@@ -2179,6 +2358,61 @@ namespace AC
             Invalidate(true);
         }
 
+        struct SpeedPreset { public string Label; public double Cps; }
+        static readonly SpeedPreset[] SpeedPresets =
+        {
+            new SpeedPreset { Label = "Roblox: clicker simulators", Cps = 10 },
+            new SpeedPreset { Label = "Roblox: hatching and collecting", Cps = 3 },
+            new SpeedPreset { Label = "Roblox: fastest that's still safe online", Cps = 20 },
+            new SpeedPreset { Label = "Idle games, single-player", Cps = 50 },
+            new SpeedPreset { Label = "Menus and everyday tasks", Cps = 2 },
+        };
+
+        void ShowSpeedPresets()
+        {
+            if (ClickEngine.IsRunning) return;
+            var m = DarkMenu();
+            foreach (var p in SpeedPresets)
+            {
+                var pp = p;
+                AddItem(m, p.Label + "   \u00b7   " + Num(p.Cps, "0") + " per second", () =>
+                {
+                    if (segUnit.SelectedIndex != 0) segUnit.SelectedIndex = 0;
+                    stepSpeed.Value = pp.Cps;
+                    UpdateSpeedHint();
+                    CollectSettings();
+                    cfg.Save();
+                    Flash("Speed set to " + Num(pp.Cps, "0") + " per second (" + pp.Label + ")");
+                });
+            }
+            m.Items.Add(new ToolStripSeparator());
+            AddItem(m, "Online games can ban autoclickers. Check each game's rules.", null, false);
+            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Show(btnPresets, new Point(0, btnPresets.Height));
+        }
+
+        /// <summary>Top-left of the main screen if it's a real corner (no screen beyond it), else the desktop's top-left.</summary>
+        static Point FailsafeCornerPoint()
+        {
+            try
+            {
+                var c = Screen.PrimaryScreen.Bounds.Location;
+                bool blocked = Screen.AllScreens.Any(sc => sc.Bounds.Contains(c.X - 1, c.Y) || sc.Bounds.Contains(c.X, c.Y - 1) || sc.Bounds.Contains(c.X - 1, c.Y - 1));
+                return blocked ? SystemInformation.VirtualScreen.Location : c;
+            }
+            catch { return Point.Empty; }
+        }
+
+        void ShowTutorial()
+        {
+            tutorialPending = false;
+            if (updateOpen) return;
+            cfg.Save();
+            updateOpen = true;
+            try { using (var f = new HelpForm()) f.ShowDialog(this); }
+            finally { updateOpen = false; }
+        }
+
         void ShowWhatsNew()
         {
             whatsNewPending = false;
@@ -2202,8 +2436,8 @@ namespace AC
         {
             var r = MessageBox.Show(this,
                 "This opens a new bug report on GitHub in your browser.\n\n"
-                + "It's filled in with your Autoclicker and Windows version, and the last lines of today's log "
-                + "(errors and what Autoclicker was doing, not what you typed).\n\n"
+                + "It's filled in with your " + AppInfo.Name + " and Windows version, and the last lines of today's log "
+                + "(errors and what " + AppInfo.Name + " was doing, not what you typed).\n\n"
                 + "You can read and change everything before you post it. You need to be signed in to GitHub.\n\nContinue?",
                 "Report a bug", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (r != DialogResult.Yes) return;
@@ -2218,7 +2452,7 @@ namespace AC
             catch { }
             var lines = log.Replace("\r", "").Split('\n').Where(l => l.Length > 0).ToList();
             string head = "**What happened?**\n\n\n**What were you doing when it happened?**\n\n\n---\n"
-                + "Autoclicker " + AppInfo.Version + "  \u00b7  " + Environment.OSVersion + "  \u00b7  mode " + cfg.Mode + "\n\n";
+                + AppInfo.Name + " " + AppInfo.Version + "  \u00b7  " + Environment.OSVersion + "  \u00b7  mode " + cfg.Mode + "\n\n";
             string url = null;
             for (int take = Math.Min(60, lines.Count); take >= 0; take -= 5)
             {
@@ -2538,7 +2772,7 @@ namespace AC
             updateWaiting = true;    // shown when you're in Autoclicker and it isn't busy (Tick)
             if (!Visible)
             {
-                tray.Balloon("Autoclicker " + r.Ver + " is out", "Click here to see what's new and update.");
+                tray.Balloon(AppInfo.Name + " " + r.Ver + " is out", "Click here to see what's new and update.");
                 balloonIsUpdate = true;
             }
         }
@@ -2625,7 +2859,7 @@ namespace AC
                 if (app == null) return;
                 if (app.Length == 0 || app.Equals("explorer", StringComparison.OrdinalIgnoreCase))
                 {
-                    Flash("Click on an app's window (not the desktop or Autoclicker)");
+                    Flash("Click on an app's window (not the desktop or " + AppInfo.Name + ")");
                     return;
                 }
                 Settings.SetAutoApp(info.Path, app);
@@ -2642,7 +2876,7 @@ namespace AC
             using (var d = new SaveFileDialog
             {
                 FileName = info.Name + Settings.ExportExt,
-                Filter = "Autoclicker session (*" + Settings.ExportExt + ")|*" + Settings.ExportExt,
+                Filter = AppInfo.Name + " session (*" + Settings.ExportExt + ")|*" + Settings.ExportExt,
                 InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
                 Title = "Export session"
             })
@@ -2652,7 +2886,7 @@ namespace AC
                 {
                     var imgs = Template.LoadAll();
                     var s = Settings.LoadFrom(info.Path);
-                    int n = s.Mode == 3 ? imgs.Count(t => !s.ImgDisabled.Contains(t.Name)) : 0;
+                    int n = s.Mode == 3 ? imgs.Count(t => s.IsImgOn(t.Name) && t.Group != Template.HiddenGroup) : 0;
                     Settings.Export(info.Path, d.FileName, s.Mode == 3 ? imgs : new List<Template>());
                     foreach (var t in imgs) if (t.Thumb != null) t.Thumb.Dispose();
                     Flash("Exported \"" + info.Name + "\"" + (n > 0 ? " with " + n + (n == 1 ? " image" : " images") : ""));
@@ -2666,7 +2900,7 @@ namespace AC
             if (ClickEngine.IsRunning) return;
             using (var d = new OpenFileDialog
             {
-                Filter = "Autoclicker session (*" + Settings.ExportExt + ";*.ini)|*" + Settings.ExportExt + ";*.ini",
+                Filter = AppInfo.Name + " session (*" + Settings.ExportExt + ";*.ini)|*" + Settings.ExportExt + ";*.ini",
                 Title = "Import session"
             })
             {
@@ -2765,7 +2999,7 @@ namespace AC
                 {
                     Flash(problem);
                     if (Visible) SelectTab(TabKeys);
-                    else TrayNote("The macro isn't ready", problem + ". Open Autoclicker and check the Keys tab.");
+                    else TrayNote("The macro isn't ready", problem + ". Open " + AppInfo.Name + " and check the Keys tab.");
                     return;
                 }
             }
@@ -2773,19 +3007,19 @@ namespace AC
             {
                 Flash("Add some points first (Add points or F8)");
                 if (Visible) SelectTab(1);
-                else TrayNote("No points yet", "Open Autoclicker and add points in the Sequence tab, or press F8 over a spot.");
+                else TrayNote("No points yet", "Open " + AppInfo.Name + " and add points in the Sequence tab, or press F8 over a spot.");
                 return;
             }
             List<Template> active = null;
             if (cfg.Mode == 3)
             {
                 RefreshTargets();
-                active = targets.Where(t => !cfg.ImgDisabled.Contains(t.Name) && Fits(t)).ToList();
+                active = targets.Where(ActiveForSearch).ToList();
                 if (active.Count == 0)
                 {
                     Flash("Add an image to find first (Image tab)");
                     if (Visible) SelectTab(TabImage);
-                    else TrayNote("Nothing to find yet", "Open Autoclicker and add an image in the Image tab.");
+                    else TrayNote("Nothing to find yet", "Open " + AppInfo.Name + " and add an image in the Image tab.");
                     return;
                 }
             }
@@ -2827,6 +3061,8 @@ namespace AC
                 StepImages = stepImages,
                 StepArea = SystemInformation.VirtualScreen,
                 PauseAway = cfg.PauseAway,
+                Failsafe = cfg.Failsafe,
+                FailsafeCorner = FailsafeCornerPoint(),
                 FocusHwnd = lastOtherFg,
                 FocusAlways = fromButton && Visible,
                 StartDelayMs = Math.Max(cfg.Mode == 3 ? Math.Min(delayMs, 500) : delayMs, (int)(cfg.StartDelaySec * 1000)),
@@ -2992,7 +3228,8 @@ namespace AC
             {
                 lastEnd = ClickEngine.LastEnd;
                 if (!everRan) everRan = true;
-                if (lastEnd != EndReason.User && cfg.SoundDone) PlaySound(sndDone);
+                if (lastEnd != EndReason.User && lastEnd != EndReason.Failsafe && cfg.SoundDone) PlaySound(sndDone);
+                if (lastEnd == EndReason.Failsafe) Log.Info("Stopped by the failsafe corner");
                 Log.Info("Run ended: " + lastEnd + ", " + n + " actions, " + Dur((int)Math.Min(int.MaxValue, ClickEngine.RunMs)));
                 cfg.StatClicks += n;
                 cfg.StatMs += ClickEngine.RunMs;
@@ -3000,11 +3237,14 @@ namespace AC
                 if (n > 0 || fnd > 0) cfg.StatRuns++;
                 cfg.Save();
                 if (lastEnd != EndReason.User && !Visible)
-                    TrayNote(lastEnd == EndReason.Error ? "Autoclicker stopped" : "Autoclicker finished",
-                        lastEnd == EndReason.Error ? "Something went wrong. Settings > Open logs has the details."
+                    TrayNote(lastEnd == EndReason.Error || lastEnd == EndReason.Failsafe ? AppInfo.Name + " stopped" : AppInfo.Name + " finished",
+                        lastEnd == EndReason.Failsafe ? "The failsafe stopped it (mouse in the corner)."
+                        : lastEnd == EndReason.Error ? "Something went wrong. Settings > Open logs has the details."
                         : lastEnd == EndReason.Timer ? "The timer ended the run." : "It reached your limit.");
             }
             CheckAutoLoad(running);
+            if (tutorialPending && !running && !recording && !updateOpen && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
+                ShowTutorial();
             if (whatsNewPending && !running && !recording && !updateOpen && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowWhatsNew();
             if (updateWaiting && !running && !recording && stepCap == null && capturing == null
@@ -3071,6 +3311,7 @@ namespace AC
             else if (flashing) { status = flashText; sc = Theme.Accent2; }
             else if (!everRan) status = "Ready. Press Start or " + startKey + ".";
             else if (lastEnd == EndReason.Limit) status = "Done! Reached your limit.";
+            else if (lastEnd == EndReason.Failsafe) { status = "Stopped: the mouse hit the failsafe corner."; sc = Color.FromArgb(255, 196, 77); }
             else if (lastEnd == EndReason.Timer) status = "Done! The timer ended the run.";
             else if (lastEnd == EndReason.Error) { status = "Stopped by an error. Settings > Open logs"; sc = Theme.Danger1; }
             else status = "Stopped. Press Start or " + startKey + " to go again.";
@@ -3117,9 +3358,9 @@ namespace AC
             if (Environment.TickCount - lastTray > 300 || running != wasRunning || pausedNow != wasPaused)
             {
                 lastTray = Environment.TickCount;
-                tray.SetState(running && wait == 0 && !pausedNow, pausedNow ? "Autoclicker: paused (" + count + ")  " + Settings.KeyName(cfg.HkPause) + " resumes"
-                    : running ? "Autoclicker: clicking (" + count + ")  " + startKey + " to stop"
-                    : "Autoclicker: ready  " + startKey + " to start");
+                tray.SetState(running && wait == 0 && !pausedNow, pausedNow ? AppInfo.Name + ": paused (" + count + ")  " + Settings.KeyName(cfg.HkPause) + " resumes"
+                    : running ? AppInfo.Name + ": clicking (" + count + ")  " + startKey + " to stop"
+                    : AppInfo.Name + ": ready  " + startKey + " to start");
                 wasPaused = pausedNow;
             }
         }

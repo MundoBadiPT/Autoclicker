@@ -43,9 +43,11 @@ namespace AC
         public Dictionary<string, Template> StepImages = new Dictionary<string, Template>();   // pictures used by macro steps
         public Rectangle StepArea;    // where macro steps look for pictures (whole desktop)
         public bool PauseAway;        // pause while another app is in front
+        public bool Failsafe;         // stop when the mouse is pushed into the failsafe corner
+        public Point FailsafeCorner;
     }
 
-    enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3 }
+    enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4 }
 
 #pragma warning disable 649, 169
     /// <summary>Sends mouse clicks on a background thread with precise timing.</summary>
@@ -678,7 +680,7 @@ namespace AC
             var t = Stopwatch.StartNew();
             while (left > 0 && running)
             {
-                if (hasDeadline && Environment.TickCount - deadline >= 0) return;
+                if (FailsafeHit() || (hasDeadline && Environment.TickCount - deadline >= 0)) return;
                 if (Held()) { PauseGate(beforePause, afterPause); t.Restart(); continue; }
                 Thread.Sleep(Math.Min(left, 25));
                 left -= (int)t.ElapsedMilliseconds;
@@ -775,8 +777,22 @@ namespace AC
         // ---------------- timers & humanize ----------------
 
         /// <summary>True once "Run for" / "Stop at" time is reached (also records why we stopped).</summary>
+        /// <summary>The user pushed the mouse into the corner: stop everything (checked by every loop and wait).</summary>
+        static bool FailsafeHit()
+        {
+            var j = cur;
+            if (j == null || !j.Failsafe) return false;
+            Point p;
+            if (!GetCursorPos(out p)) return false;
+            if (Math.Abs(p.X - j.FailsafeCorner.X) > 2 || Math.Abs(p.Y - j.FailsafeCorner.Y) > 2) return false;
+            endReason = (int)EndReason.Failsafe;
+            running = false;
+            return true;
+        }
+
         static bool TimeUp()
         {
+            if (FailsafeHit()) return true;
             if (!hasDeadline || Environment.TickCount - deadline < 0) return false;
             endReason = (int)EndReason.Timer;
             return true;
@@ -931,7 +947,7 @@ namespace AC
                 {
                     int left = holdMs - (int)t.ElapsedMilliseconds;
                     if (left > 0) Thread.Sleep(Math.Min(left, 25));
-                    if (!running || paused || awayNow || (hasDeadline && Environment.TickCount - deadline >= 0)) break;
+                    if (!running || paused || awayNow || FailsafeHit() || (hasDeadline && Environment.TickCount - deadline >= 0)) break;
                 }
             }
             finally { SendMouse(up, 0, 0); }

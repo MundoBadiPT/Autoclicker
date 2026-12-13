@@ -258,9 +258,7 @@ namespace AC
         public readonly Template T;
         public readonly ToggleSwitch On;
         readonly bool tooBig;
-        int zone = -1;     // 0 test, 1 delete
-        bool confirm;
-        readonly Timer revert = new Timer { Interval = 3000 };
+        int zone = -1;     // 0 test, 1 menu
 
         public event Action<TargetRow, string> Act;
 
@@ -272,7 +270,6 @@ namespace AC
             On.Checked = enabled;
             On.Changed += (s, e) => Raise("toggle");
             Controls.Add(On);
-            revert.Tick += (s, e) => { revert.Stop(); confirm = false; Invalidate(); };
         }
 
         void Raise(string w) { var h = Act; if (h != null) h(this, w); }
@@ -304,12 +301,13 @@ namespace AC
         {
             int z = ZoneAt(p);
             if (z == 0) Raise("test");
-            else if (z == 1)
-            {
-                if (!confirm) { confirm = true; revert.Start(); Invalidate(); return; }
-                revert.Stop();
-                Raise("delete");
-            }
+            else if (z == 1) Raise("menu");
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Right && !Locked) Raise("menu");
         }
 
         protected override void Draw(Graphics g)
@@ -341,18 +339,33 @@ namespace AC
             float tx = th.Right + Theme.SF(12);
             float tw = On.Left - tx - Theme.SF(8);
             Color fade = On.Checked ? Theme.Text : Theme.Muted;
-            Theme.DrawText(g, T.Name, Theme.F(13f, true), fade, new RectangleF(tx, Theme.SF(5), tw, Height / 2f - Theme.SF(3)), StringAlignment.Near, StringAlignment.Far);
-            string sub = confirm ? "Click delete again to remove the file" : tooBig ? "Too big for the search area. Crop it smaller" : T.Describe();
-            Theme.DrawText(g, sub, Theme.F(11.5f), confirm || tooBig ? Theme.Danger1 : Theme.Muted,
+            var nameFont = Theme.F(13f, true);
+            float nameW = g.MeasureString(T.Name, nameFont).Width;
+            Theme.DrawText(g, T.Name, nameFont, fade, new RectangleF(tx, Theme.SF(5), Math.Min(tw, nameW + Theme.SF(2)), Height / 2f - Theme.SF(3)), StringAlignment.Near, StringAlignment.Far);
+            if (T.Group.Length > 0)
+            {
+                bool hid = T.Group == Template.HiddenGroup;
+                var cf = Theme.F(10f, true);
+                float cw = g.MeasureString(T.Group, cf).Width + Theme.SF(12);
+                var chip = new RectangleF(tx + Math.Min(tw, nameW + Theme.SF(2)) + Theme.SF(6), Theme.SF(8), cw, Theme.SF(16));
+                if (chip.Right < On.Left - Theme.SF(6))
+                {
+                    using (var pth = Theme.Round(chip, chip.Height / 2f))
+                    using (var b = new SolidBrush(hid ? Theme.Track : Theme.Fade(Theme.Accent1, 0.18f))) g.FillPath(b, pth);
+                    Theme.DrawText(g, T.Group, cf, hid ? Theme.Faint : Theme.Fade(Theme.Accent2, 0.9f), chip);
+                }
+            }
+            string sub = tooBig ? "Too big for the search area. Crop it smaller" : T.Describe();
+            Theme.DrawText(g, sub, Theme.F(11.5f), tooBig ? Theme.Danger1 : Theme.Muted,
                 new RectangleF(tx, Height / 2f + Theme.SF(1), tw, Height / 2f - Theme.SF(4)), StringAlignment.Near, StringAlignment.Near);
 
-            string[] icons = { "eye", "trash" };
+            string[] icons = { "eye", "more" };
             for (int k = 0; k < 2; k++)
             {
                 var ir = IconR(k);
                 bool hz = zone == k && !Locked;
-                if (hz) using (var b = new SolidBrush(k == 1 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover)) g.FillEllipse(b, ir);
-                Color col = (k == 1 && (hz || confirm)) ? Theme.Danger1 : hz ? Theme.Text : Theme.Muted;
+                if (hz) using (var b = new SolidBrush(Theme.TrackHover)) g.FillEllipse(b, ir);
+                Color col = hz ? Theme.Text : Theme.Muted;
                 Glyphs.Draw(g, icons[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(15), Theme.Fade(col, Alpha));
             }
         }

@@ -35,7 +35,7 @@ namespace AC
                 }
 
                 using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = Math.Max(1f, g.DpiX / 96f);
-                Log.Startup("Autoclicker started:");
+                Log.Startup(AppInfo.Name + " started:");
                 try { var st = Settings.Load(); Theme.UseTheme(st.ThemeIdx); Theme.UseAccent(st.Accent); } catch { }
                 Application.AddMessageFilter(new WheelRedirect());
 
@@ -73,7 +73,7 @@ namespace AC
             var r = MessageBox.Show("Something went wrong" + (closing ? " and Autoclicker has to close" : "") + ":\n\n"
                 + (ex == null ? "Unknown error" : ex.Message)
                 + "\n\nThe details were saved in a log file. Open the logs folder?\n(You can send that file to get it fixed.)",
-                "Autoclicker", MessageBoxButtons.YesNo, MessageBoxIcon.Error);
+                AppInfo.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Error);
             if (r == DialogResult.Yes) Log.OpenFolder();
         }
     }
