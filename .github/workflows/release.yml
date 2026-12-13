@@ -1,0 +1,47 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mono-mcs mono-devel binutils-mingw-w64-x86-64
+
+      - name: Build
+        run: |
+          (cd res && for r in app setup; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
+          ./build.sh
+          cp "out/Autoclicker Setup.exe" out/Autoclicker-Setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Autoclicker-Setup
+          path: out/Autoclicker-Setup.exe
+
+      - name: Check the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VER=$(grep -oP 'Version = "\K[0-9.]+' src/Common/AppInfo.cs)
+          test "v$VER" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME doesn't match AppInfo.Version $VER"; exit 1; }
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES=release-notes/$GITHUB_REF_NAME.md
+          if [ -f "$NOTES" ]; then ARGS=(--notes-file "$NOTES"); else ARGS=(--generate-notes); fi
+          gh release create "$GITHUB_REF_NAME" out/Autoclicker-Setup.exe --title "Autoclicker ${GITHUB_REF_NAME#v}" "${ARGS[@]}"

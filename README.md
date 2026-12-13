@@ -35,6 +35,7 @@ Output: `out/Autoclicker.exe` and `out/Autoclicker Setup.exe`.
 ## Publishing an update
 
 1. Raise the version in `src/Common/AppInfo.cs`, `res/app.rc` and `res/setup.rc`.
-2. Run `tools/release.sh "What changed"` (needs the GitHub CLI, logged in).
+2. Optionally write the notes in `release-notes/vX.Y.Z.md`.
+3. Commit and run `tools/release.sh`. It pushes a `vX.Y.Z` tag, and GitHub Actions builds the installer and publishes the release.
 
 Installed copies check the latest release every few hours and offer the update.
