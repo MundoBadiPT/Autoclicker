@@ -70,7 +70,7 @@ namespace AC
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            e.Graphics.Clear(BackColor);
+            if (!Backdrop.Paint(e.Graphics, this)) e.Graphics.Clear(BackColor);
             Theme.Hi(e.Graphics);
             Draw(e.Graphics);
             // keyboard focus ring (only shown once you use the keyboard, like Windows does)
@@ -151,11 +151,53 @@ namespace AC
             return c;
         }
 
+        float Radius { get { return Theme.SF(18); } }
+
+        /// <summary>The frosted glass fill (drawn behind this card and behind everything on it).</summary>
+        public void PaintGlass(Graphics g)
+        {
+            var sm = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var p = Theme.Round(r, Radius))
+            {
+                using (var b = new SolidBrush(Theme.Glass)) g.FillPath(b, p);
+                // a faint sheen on the top edge, like light on glass
+                var top = new RectangleF(r.X, r.Y, r.Width, Math.Max(2f, Math.Min(r.Height, Theme.SF(60))));
+                using (var b = new LinearGradientBrush(new RectangleF(top.X, top.Y - 1, top.Width, top.Height + 2),
+                    Color.FromArgb(Theme.Light ? 60 : 10, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
+                {
+                    var st = g.Save();
+                    g.SetClip(top, CombineMode.Intersect);
+                    g.FillPath(b, p);
+                    g.Restore(st);
+                }
+            }
+            g.SmoothingMode = sm;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if (!Backdrop.Paint(e.Graphics, this)) base.OnPaintBackground(e);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             Theme.Hi(g);
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            if (Backdrop.Active(this))
+            {
+                using (var p = Theme.Round(r, Radius))
+                {
+                    // hairline border, lit by the accent at the top-left
+                    using (var lg = new LinearGradientBrush(r, Theme.Mix(Theme.Line, Theme.Fade(Theme.Accent1, 0.8f), Theme.Light ? 0.3f : 0.4f), Theme.Line, 60f))
+                    using (var pen = new Pen(lg, 1f))
+                        g.DrawPath(pen, p);
+                    if (found) using (var pen = new Pen(Theme.Accent2, Theme.SF(2f))) g.DrawPath(pen, p);
+                }
+            }
+            else
             using (var p = Theme.Round(r, Theme.SF(14)))
             {
                 using (var b = new SolidBrush(Theme.Card)) g.FillPath(b, p);
@@ -349,11 +391,13 @@ namespace AC
         {
             float pad = Theme.SF(3);
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
-            using (var path = Theme.Round(r, Theme.SF(10)))
-            using (var b = new SolidBrush(TrackColor))
+            bool glass = Backdrop.Active(this) && (TrackColor == Theme.Card || TrackColor == Theme.Track);
+            float trackRad = glass ? r.Height / 2f : Theme.SF(10), pillRad = glass ? (Height - 2 * pad) / 2f : Theme.SF(8);
+            using (var path = Theme.Round(r, trackRad))
+            using (var b = new SolidBrush(glass ? (TrackColor == Theme.Card ? Theme.Glass : Theme.Chip) : TrackColor))
             {
                 g.FillPath(b, path);
-                if (Border) using (var pen = new Pen(Theme.CardBorder, 1f)) g.DrawPath(pen, path);
+                if (Border) using (var pen = new Pen(glass ? Theme.Line : Theme.CardBorder, 1f)) g.DrawPath(pen, path);
             }
 
             var ed = Edges();
@@ -367,14 +411,14 @@ namespace AC
             {
                 var gl = pill;
                 gl.Inflate(gi * Theme.SF(1f), gi * Theme.SF(1f));
-                using (var path = Theme.Round(gl, Theme.SF(8) + gi))
+                using (var path = Theme.Round(gl, pillRad + gi))
                 using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.10f * Alpha)))
                     g.FillPath(b, path);
             }
-            using (var path = Theme.Round(pill, Theme.SF(8)))
+            using (var path = Theme.Round(pill, pillRad))
             using (var b = Theme.Grad(pill, false, Alpha))
                 g.FillPath(b, path);
-            using (var path = Theme.Round(pill, Theme.SF(8)))
+            using (var path = Theme.Round(pill, pillRad))
             using (var b = Gloss(pill, 46 * Alpha))
                 g.FillPath(b, path);
 
@@ -616,10 +660,13 @@ namespace AC
         protected override void Draw(Graphics g)
         {
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
-            float rad = Theme.SF(10);
+            bool glass = Backdrop.Active(this);
+            float rad = glass ? r.Height / 2f : Theme.SF(10);
             using (var path = Theme.Round(r, rad))
-            using (var b = new SolidBrush(Theme.Track))
-                g.FillPath(b, path);
+            {
+                using (var b = new SolidBrush(Theme.Track)) g.FillPath(b, path);
+                if (glass) using (var pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, path);
+            }
 
             float z = Zone;
             for (int side = -1; side <= 1; side += 2)
@@ -629,7 +676,7 @@ namespace AC
                 bool hz = zone == side && !Locked;
                 if (hz)
                 {
-                    using (var path = Theme.Round(zr, Theme.SF(8)))
+                    using (var path = Theme.Round(zr, glass ? zr.Height / 2f : Theme.SF(8)))
                     using (var b = new SolidBrush(pressed ? Theme.Mix(Theme.TrackHover, Color.White, 0.08f) : Theme.TrackHover))
                         g.FillPath(b, path);
                 }
@@ -657,7 +704,8 @@ namespace AC
         {
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
             if (pressed) r.Inflate(-Theme.SF(1), -Theme.SF(1));
-            using (var path = Theme.Round(r, Math.Min(Theme.SF(12), r.Height / 2f)))
+            bool glass = Backdrop.Active(this);
+            using (var path = Theme.Round(r, glass ? r.Height / 2f : Math.Min(Theme.SF(12), r.Height / 2f)))
             {
                 if (Primary || Danger)
                 {
@@ -666,6 +714,11 @@ namespace AC
                         g.FillPath(b, path);
                     if (hover && !Locked)
                         using (var b = new SolidBrush(Color.FromArgb(pressed ? 10 : 28, 255, 255, 255))) g.FillPath(b, path);
+                }
+                else if (glass)
+                {
+                    using (var b = new SolidBrush(hover && !Locked ? Theme.ChipHover : Theme.Chip)) g.FillPath(b, path);
+                    using (var pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, path);
                 }
                 else
                 {
@@ -702,7 +755,14 @@ namespace AC
         protected override void Draw(Graphics g)
         {
             bool close = Glyph == Kind.Close;
-            if (hover)
+            if (hover && Backdrop.Active(this))
+            {
+                var hr = new RectangleF(Theme.SF(4), Theme.SF(5), Width - Theme.SF(8), Height - Theme.SF(10));
+                using (var p = Theme.Round(hr, Theme.SF(8)))
+                using (var b = new SolidBrush(close ? Color.FromArgb(232, 17, 35) : Theme.ChipHover))
+                    g.FillPath(b, p);
+            }
+            else if (hover)
                 using (var b = new SolidBrush(close ? Color.FromArgb(232, 17, 35) : Theme.TrackHover))
                     g.FillRectangle(b, ClientRectangle);
 
@@ -832,7 +892,7 @@ namespace AC
                 gp.AddEllipse(cx - gr, cy - gr, gr * 2, gr * 2);
                 using (var pb = new PathGradientBrush(gp))
                 {
-                    float glow = mode == Mode.Idle ? 0.30f + 0.25f * hov : 0.55f;
+                    float glow = mode == Mode.Idle ? 0.38f + 0.25f * hov : 0.6f;
                     pb.CenterColor = Theme.Fade(glowC, glow);
                     pb.SurroundColors = new[] { Theme.Fade(glowC, 0f) };
                     float f = R0 / gr;
@@ -854,11 +914,19 @@ namespace AC
                 }
             }
 
-            // orbit ring: a thin track, and a spinning comet while running
+            bool glass = Backdrop.Active(this);
+            // orbit ring: a thin track (a frosted halo in glass windows), and a spinning comet while running
             {
                 float orr = R0 + Theme.SF(9);
                 var orect = new RectangleF(cx - orr, cy - orr, orr * 2, orr * 2);
-                using (var pen = new Pen(Theme.Fade(Theme.CardBorder, Alpha), Theme.SF(1.5f))) g.DrawEllipse(pen, orect);
+                if (glass)
+                {
+                    float hr = R0 + Theme.SF(13);
+                    using (var b = new SolidBrush(Theme.Fade(Theme.Chip, Alpha))) g.FillEllipse(b, cx - hr, cy - hr, hr * 2, hr * 2);
+                    using (var pen = new Pen(Theme.Fade(Theme.Line, Alpha), 1f)) g.DrawEllipse(pen, cx - hr, cy - hr, hr * 2, hr * 2);
+                }
+                else
+                    using (var pen = new Pen(Theme.Fade(Theme.CardBorder, Alpha), Theme.SF(1.5f))) g.DrawEllipse(pen, orect);
                 if (mode == Mode.Running)
                 {
                     float ang = (Environment.TickCount % 1600) / 1600f * 360f;
@@ -871,22 +939,66 @@ namespace AC
 
             // button body
             var body = new RectangleF(cx - R0, cy - R0, R0 * 2, R0 * 2);
+            if (glass)
+            {
+                // a bright gradient rim around the orb
+                var rim = body;
+                rim.Inflate(Theme.SF(3), Theme.SF(3));
+                using (var b = Theme.Grad(rim, danger, Alpha)) g.FillEllipse(b, rim);
+                using (var b = new SolidBrush(Color.FromArgb((int)(70 * Alpha), 255, 255, 255))) g.FillEllipse(b, rim);
+            }
             using (var b = Theme.Grad(body, danger, Alpha)) g.FillEllipse(b, body);
+            if (glass)
+            {
+                using (var bodyPath = new GraphicsPath())
+                {
+                    bodyPath.AddEllipse(body);
+                    var st = g.Save();
+                    g.SetClip(bodyPath, CombineMode.Intersect);
+                    // soft shade at the bottom, so it looks round
+                    using (var b = new LinearGradientBrush(new RectangleF(body.X, body.Y - 1, body.Width, body.Height + 2),
+                        Color.FromArgb(0, 0, 0, 0), Color.FromArgb((int)(46 * Alpha), 0, 0, 0), 90f))
+                    {
+                        b.Blend = new Blend { Positions = new[] { 0f, 0.55f, 1f }, Factors = new[] { 0f, 0f, 1f } };
+                        g.FillRectangle(b, body);
+                    }
+                    // glossy light at the top-left
+                    float hr = R0 * 0.78f, hx = cx - R0 * 0.36f, hy = cy - R0 * 0.48f;
+                    using (var hp = new GraphicsPath())
+                    {
+                        hp.AddEllipse(hx - hr, hy - hr, hr * 2, hr * 2);
+                        using (var pb = new PathGradientBrush(hp))
+                        {
+                            pb.CenterColor = Color.FromArgb((int)(120 * Alpha), 255, 255, 255);
+                            pb.SurroundColors = new[] { Color.FromArgb(0, 255, 255, 255) };
+                            pb.Blend = new Blend { Positions = new[] { 0f, 0.5f, 1f }, Factors = new[] { 0f, 0.35f, 1f } };
+                            g.FillPath(pb, hp);
+                        }
+                    }
+                    g.Restore(st);
+                }
+            }
             if (hov > 0)
                 using (var b = new SolidBrush(Color.FromArgb((int)(26 * hov), 255, 255, 255))) g.FillEllipse(b, body);
-            var inner = body;
-            inner.Inflate(-Theme.SF(7), -Theme.SF(7));
-            using (var pen = new Pen(Color.FromArgb(45, 255, 255, 255), Theme.SF(1.5f))) g.DrawEllipse(pen, inner);
+            if (!glass)
+            {
+                var inner = body;
+                inner.Inflate(-Theme.SF(7), -Theme.SF(7));
+                using (var pen = new Pen(Color.FromArgb(45, 255, 255, 255), Theme.SF(1.5f))) g.DrawEllipse(pen, inner);
+            }
 
             // label
             string big, small;
             if (mode == Mode.Countdown) { big = count.ToString(); small = "get ready"; }
             else if (mode == Mode.Running) { big = "STOP"; small = keyLabel; }
             else { big = "START"; small = keyLabel; }
-            float bigPx = mode == Mode.Countdown ? 44f : 22f;
+            float bigPx = mode == Mode.Countdown ? 44f : glass ? 25f : 22f;
+            if (glass && mode != Mode.Countdown)
+                Theme.DrawText(g, big, Theme.F(bigPx, true), Color.FromArgb(40, 0, 0, 0),
+                    new RectangleF(body.X, cy - Theme.SF(bigPx) * 0.85f + Theme.SF(1.5f), body.Width, Theme.SF(bigPx) * 1.4f));
             Theme.DrawText(g, big, Theme.F(bigPx, true), Color.White,
                 new RectangleF(body.X, cy - Theme.SF(bigPx) * 0.85f, body.Width, Theme.SF(bigPx) * 1.4f));
-            Theme.DrawText(g, small, Theme.F(11.5f, true), Color.FromArgb(200, 255, 255, 255),
+            Theme.DrawText(g, small, Theme.F(11.5f, true), Color.FromArgb(210, 255, 255, 255),
                 new RectangleF(body.X, cy + Theme.SF(mode == Mode.Countdown ? 24 : 16), body.Width, Theme.SF(18)));
         }
     }
@@ -905,9 +1017,10 @@ namespace AC
             {
                 float tw = g.MeasureString(row[0], Theme.F(11f, true)).Width;
                 var cap = new RectangleF(0.5f, y + Theme.SF(3), Math.Max(Theme.SF(32), tw + Theme.SF(12)), Theme.SF(22));
-                using (var p = Theme.Round(cap, Theme.SF(6)))
-                using (var b = new SolidBrush(Theme.Card))
-                using (var pen = new Pen(Theme.CardBorder, 1f))
+                bool glass = Backdrop.Active(this);
+                using (var p = Theme.Round(cap, Theme.SF(7)))
+                using (var b = new SolidBrush(glass ? Theme.Chip : Theme.Card))
+                using (var pen = new Pen(glass ? Theme.Line : Theme.CardBorder, 1f))
                 {
                     g.FillPath(b, p);
                     g.DrawPath(pen, p);

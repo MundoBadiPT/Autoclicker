@@ -129,7 +129,7 @@ namespace AC
         protected override void OnPaint(PaintEventArgs pe)
         {
             var g = pe.Graphics;
-            g.Clear(BackColor);
+            if (!Backdrop.Paint(g, this)) g.Clear(BackColor);
             Theme.Hi(g);
 
             // frame like a dashboard tile
@@ -404,7 +404,7 @@ namespace AC
         protected override void OnPaint(PaintEventArgs pe)
         {
             var g = pe.Graphics;
-            g.Clear(BackColor);
+            if (!Backdrop.Paint(g, this)) g.Clear(BackColor);
             Theme.Hi(g);
             if (boxes.Count != items.Length + 1) Measure();
             for (int i = 0; i < boxes.Count; i++)

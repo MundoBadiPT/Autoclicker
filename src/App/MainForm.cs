@@ -13,6 +13,7 @@ namespace AC
     class Page : Panel
     {
         public Page() { DoubleBuffered = true; BackColor = Theme.Bg; }
+        protected override void OnPaintBackground(PaintEventArgs e) { if (!Backdrop.Paint(e.Graphics, this)) base.OnPaintBackground(e); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             var f = FindForm();
@@ -112,16 +113,16 @@ namespace AC
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(BackColor);
+            if (!Backdrop.Paint(g, this)) g.Clear(BackColor);
             if (MaxScroll == 0) return;
             Theme.Hi(g);
             var track = new RectangleF(Width - BarW, 0, BarW, Height);
-            using (var p = Theme.Round(track, BarW / 2f)) using (var b = new SolidBrush(Theme.Track)) g.FillPath(b, p);
+            using (var p = Theme.Round(track, BarW / 2f)) using (var b = new SolidBrush(Backdrop.Active(this) ? Theme.Chip : Theme.Track)) g.FillPath(b, p);
             using (var p = Theme.Round(Thumb(), BarW / 2f)) using (var b = new SolidBrush(dragging ? Theme.Muted : Theme.Faint)) g.FillPath(b, p);
         }
     }
 
-    partial class MainForm : Form
+    partial class MainForm : Form, IGlassHost
     {
         readonly Settings cfg;
         readonly Bitmap titleIcon;
@@ -179,6 +180,7 @@ namespace AC
 
         // updates
         PillButton btnUpdateBadge, btnCheckNow;
+        ThemeChip themeChip;
         Segmented segUpdateEvery, segThemeAuto, segScale;
         ToggleSwitch tglGameClosed, tglTouch, tglFollowWin, tglBreak;
         Stepper stepBreakEvery, stepBreakFor;
@@ -214,7 +216,8 @@ namespace AC
         bool wasPaused, whatsNewPending;
         Stepper stepSpeedM;
         ToggleSwitch tglAwayK, tglAway, tglOverlay;
-        Segmented segOverlayPos, segAccent;
+        Segmented segOverlayPos;
+        AccentPicker segAccent;
         ThemePicker themePick;
         OverlayForm overlay;
         // undo / redo for the macro editor
@@ -403,6 +406,11 @@ namespace AC
             base.OnMouseDown(e);
         }
 
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if (!Backdrop.Paint(e.Graphics, this)) base.OnPaintBackground(e);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -418,10 +426,10 @@ namespace AC
             var chip = new RectangleF(Theme.SF(44) + tw + Theme.SF(4), Theme.SF(13), vw, Theme.SF(18));
             using (var p = Theme.Round(chip, chip.Height / 2f))
             {
-                using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.18f))) g.FillPath(b, p);
-                using (var pen = new Pen(Theme.Fade(Theme.Accent1, 0.45f), 1f)) g.DrawPath(pen, p);
+                using (var b = new SolidBrush(Theme.Chip)) g.FillPath(b, p);
+                using (var pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
             }
-            Theme.DrawText(g, ver, vf, Theme.Light ? Theme.Accent1 : Theme.Mix(Theme.Accent2, Color.White, 0.35f), chip);
+            Theme.DrawText(g, ver, vf, Theme.Muted, chip);
             Theme.DrawText(g, "by " + AppInfo.Author, Theme.F(11.5f), Theme.Muted,
                 new RectangleF(chip.Right + Theme.SF(8), 0, Theme.SF(140), Theme.SF(44)), StringAlignment.Near);
             // glowing hairline under the title bar
@@ -430,7 +438,7 @@ namespace AC
             using (var lg = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0, ly, Width, 2), Color.Transparent, Color.Transparent, 0f))
             {
                 var cb = new System.Drawing.Drawing2D.ColorBlend(4);
-                cb.Colors = new[] { Theme.Fade(Theme.Accent1, 0f), Theme.Fade(Theme.Accent1, 0.55f), Theme.Fade(Theme.Accent2, 0.55f), Theme.Fade(Theme.Accent2, 0f) };
+                cb.Colors = new[] { Theme.Fade(Theme.Accent1, 0f), Theme.Fade(Theme.Accent1, 0.3f), Theme.Fade(Theme.Accent2, 0.3f), Theme.Fade(Theme.Accent2, 0f) };
                 cb.Positions = new[] { 0f, 0.3f, 0.7f, 1f };
                 lg.InterpolationColors = cb;
                 g.FillRectangle(lg, line);
@@ -528,7 +536,11 @@ namespace AC
             btnHelp = Put(new IconButton { Glyph = IconButton.Kind.Help }, W - 230, 0, 46, 40);
             btnHelp.Pressed += (s, e) => ShowTutorial();
             tips.SetToolTip(btnHelp, "Tutorial: what each part does");
-            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 330, 8, 94, 26);
+            themeChip = Put(new ThemeChip(), W - 344, 8, 108, 28);
+            themeChip.AccessibleName = "Theme";
+            themeChip.Pressed += (s, e) => ShowThemeMenu();
+            tips.SetToolTip(themeChip, "Theme: pick a look (more in Settings)");
+            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 446, 9, 94, 26);
             btnUpdateBadge.Visible = false;
             btnUpdateBadge.Pressed += (s, e) => ShowUpdate();
             tips.SetToolTip(btnPin, "Keep this window on top");
@@ -571,7 +583,7 @@ namespace AC
             BuildKeysPage(keysScroll.Content);
             BuildSessionsPage(pages[TabSessions]);
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
-            setScroll.ContentHeight = 1812 + 36 * (Settings.SlotCount - 4);
+            setScroll.ContentHeight = 1812 + 168 + 36 * (Settings.SlotCount - 4);
             BuildSettingsPage(setScroll.Content);
             statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             BuildStatsPage(statScroll.Content);
@@ -1179,25 +1191,26 @@ namespace AC
             setSearch.TextChanged += (s, e) => SearchSettings(false);
             setSearch.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; SearchSettings(true); } };
             tips.SetToolTip(sb, "Type to jump to a setting. Enter goes to the next match.");
-            var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 258, Theme.Bg);
-            themePick = look.Add(new ThemePicker(), 16, 36, 440, 78);
+            const float lookExtra = 168;   // the theme picker has three rows
+            var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 258 + lookExtra, Theme.Bg);
+            themePick = look.Add(new ThemePicker(), 16, 36, 440, 78 + lookExtra);
             themePick.SelectedIndex = cfg.ThemeIdx;
             themePick.Changed += (s, e) => ApplyTheme(themePick.SelectedIndex);
-            look.Add(new TextLabel { Text = "Accent" }, 16, 126, 80, 32);
-            segAccent = look.Add(new Segmented(Theme.Accents.Select(a => a.Name).ToArray()) { FontPx = 11.5f }, 96, 126, 360, 32);
+            look.Add(new TextLabel { Text = "Accent" }, 16, 126 + lookExtra, 80, 32);
+            segAccent = look.Add(new AccentPicker { AccessibleName = "Accent" }, 96, 126 + lookExtra, 360, 32);
             segAccent.SelectedIndex = Math.Max(0, Math.Min(Theme.Accents.Length - 1, cfg.Accent));
             segAccent.Changed += (s, e) => ApplyAccent(segAccent.SelectedIndex);
-            look.Add(new TextLabel { Text = "Light mode" }, 16, 170, 80, 32);
+            look.Add(new TextLabel { Text = "Light mode" }, 16, 170 + lookExtra, 80, 32);
             segThemeAuto = look.Add(new Segmented("My pick", "Like Windows", "Light by day")
             {
                 FontPx = 11.5f,
                 Tooltips = new[] { "Always the theme you picked above",
                                    "Light when Windows is in light mode, your theme when it's dark",
                                    "Light from 7:00 to 19:00, your theme at night" }
-            }, 96, 170, 360, 32);
+            }, 96, 170 + lookExtra, 360, 32);
             segThemeAuto.Changed += (s, e) => { if (applying) return; cfg.ThemeAuto = segThemeAuto.SelectedIndex; cfg.Save(); RefreshTheme(); };
-            look.Add(new TextLabel { Text = "Text size" }, 16, 212, 80, 32);
-            segScale = look.Add(new Segmented("Normal", "Large", "Larger") { FontPx = 11.5f, Tooltips = new[] { "100%", "115%", "130%" } }, 96, 212, 360, 32);
+            look.Add(new TextLabel { Text = "Text size" }, 16, 212 + lookExtra, 80, 32);
+            segScale = look.Add(new Segmented("Normal", "Large", "Larger") { FontPx = 11.5f, Tooltips = new[] { "100%", "115%", "130%" } }, 96, 212 + lookExtra, 360, 32);
             segScale.Changed += (s, e) => { if (!applying) SetUiScale(segScale.SelectedIndex); };
 
             var bg = At(pg, new Card { Title = "BACKGROUND" }, 0, 270, 472, 174, Theme.Bg);
@@ -1332,6 +1345,9 @@ namespace AC
             tglSoundFound.Changed += (s, e) => { cfg.SoundFound = tglSoundFound.Checked; cfg.Save(); if (tglSoundFound.Checked && !applying) PlaySound(sndFound); };
             tglSoundDone.Changed += (s, e) => { cfg.SoundDone = tglSoundDone.Checked; cfg.Save(); if (tglSoundDone.Checked && !applying) PlaySound(sndDone); };
             tglAutoLoad.Changed += (s, e) => { cfg.AutoLoad = tglAutoLoad.Checked; cfg.Save(); };
+
+            // everything below the Look card moves down to make room for its extra rows of themes
+            foreach (Control c in pg.Controls) if (c != look) c.Top += Theme.S(lookExtra);
         }
 
         static readonly Dictionary<string, string> SearchWords = new Dictionary<string, string>
@@ -3871,6 +3887,22 @@ namespace AC
             else if (cfg.ThemeAuto != 0 && i != eff) Flash(cfg.ThemeAuto == 1 ? "Saved. It shows when Windows is in dark mode." : "Saved. It shows at night (Light by day is on).");
             cfg.Save();
             Log.Info("Theme: " + Theme.Themes[i].Name);
+        }
+
+        /// <summary>The title bar's theme menu: every theme, the current one ticked.</summary>
+        void ShowThemeMenu()
+        {
+            var m = DarkMenu();
+            for (int i = 0; i < Theme.Themes.Length; i++)
+            {
+                int k = i;
+                var t = Theme.Themes[i];
+                string label = (i == Theme.ThemeIndex ? "\u2713  " : "      ") + t.Name + (t.Light ? "  (light)" : "");
+                AddItem(m, label, () => { if (themePick.SelectedIndex != k) themePick.SelectedIndex = k; else ApplyTheme(k); }, true, i == cfg.ThemeIdx);
+            }
+            m.Items.Add(new ToolStripSeparator());
+            AddItem(m, "Accent, light mode and text size...", () => { SelectTab(TabSettings); });
+            m.Show(themeChip, new Point(0, themeChip.Height + Theme.S(4)));
         }
 
         /// <summary>Shows a theme without changing your pick (used by "Like Windows" and "Light by day").</summary>

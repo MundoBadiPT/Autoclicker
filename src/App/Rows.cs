@@ -489,6 +489,21 @@ namespace AC
         /// <summary>Thumbnail of a picture in the Images folder, by name (set by the main window).</summary>
         public static Func<string, Bitmap> ImageThumb;
         readonly ToolTip tip = new ToolTip();
+        /// <summary>The theme's color for a kind of step: mouse, keys, waits, logic, pictures.</summary>
+        public static Color KindColor(StepKind k)
+        {
+            int i;
+            switch (k)
+            {
+                case StepKind.Click: case StepKind.Move: case StepKind.Scroll: case StepKind.Drag: i = 0; break;
+                case StepKind.Press: case StepKind.Hold: case StepKind.Down: case StepKind.Up: case StepKind.Type: i = 1; break;
+                case StepKind.Wait: case StepKind.WaitColor: case StepKind.WaitImage: i = 2; break;
+                case StepKind.FindAny: case StepKind.ReadNumber: i = 4; break;
+                default: i = 3; break;
+            }
+            return Theme.Kinds[Math.Min(i, Theme.Kinds.Length - 1)];
+        }
+
         public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color", "Image", "If", "Counter", "Find any", "Run macro", "Set", "Read" };
         /// <summary>A macro's name by its number (set by the main window), for "Run macro" steps.</summary>
         public static Func<int, string> SlotName = k => "Macro " + (k + 1);
@@ -1040,10 +1055,17 @@ namespace AC
             }
             else
             {
-                using (var path = Theme.Round(kp, Theme.SF(8)))
-                using (var b = Theme.Grad(kp, false, zone == 0 && !Locked ? 0.55f : 0.3f))
+                // colored by what kind of step it is: a soft tint, a dot and the name in that color
+                Color kc = KindColor(S.Kind);
+                using (var path = Theme.Round(kp, Theme.SF(9)))
+                using (var b = new SolidBrush(Theme.Fade(kc, (Theme.Light ? 0.13f : 0.2f) + (zone == 0 && !Locked ? 0.12f : 0f))))
                     g.FillPath(b, path);
-                Theme.DrawText(g, KindNames[(int)S.Kind], Theme.F(11.5f, true), Theme.Fade(Theme.OnSoftAccent, Alpha), kp);
+                var kf = Theme.F(11.5f, true);
+                string kn = KindNames[(int)S.Kind];
+                float ktw = Math.Min(kp.Width - Theme.SF(18), g.MeasureString(kn, kf).Width);
+                float dot = Theme.SF(5.5f), kx = kp.X + (kp.Width - (dot + Theme.SF(5) + ktw)) / 2f;
+                using (var b = new SolidBrush(Theme.Fade(kc, Alpha))) g.FillEllipse(b, kx, kp.Y + (kp.Height - dot) / 2f, dot, dot);
+                Theme.DrawText(g, kn, kf, Theme.Fade(kc, Alpha), new RectangleF(kx + dot + Theme.SF(4), kp.Y, ktw + Theme.SF(6), kp.Height), StringAlignment.Near);
             }
 
             var nr = NoteRect;

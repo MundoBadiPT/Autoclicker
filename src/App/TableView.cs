@@ -166,7 +166,7 @@ namespace AC
         protected override void OnPaint(PaintEventArgs pe)
         {
             var g = pe.Graphics;
-            g.Clear(BackColor);
+            if (!Backdrop.Paint(g, this)) g.Clear(BackColor);
             Theme.Hi(g);
             var e = Edges();
             float pad = Theme.SF(5);

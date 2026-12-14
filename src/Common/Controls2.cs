@@ -276,10 +276,11 @@ namespace AC
         protected override void Draw(Graphics g)
         {
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
-            using (var p = Theme.Round(r, Theme.SF(10)))
+            bool glass = Backdrop.Active(this);
+            using (var p = Theme.Round(r, glass ? Theme.SF(14) : Theme.SF(10)))
             {
                 using (var b = new SolidBrush(Theme.Track)) g.FillPath(b, p);
-                Color bc = Box.Focused ? Theme.Accent1 : Theme.CardBorder;
+                Color bc = Box.Focused ? Theme.Accent1 : glass ? Theme.Line : Theme.CardBorder;
                 using (var pen = new Pen(bc, Box.Focused ? Theme.SF(1.5f) : 1f)) g.DrawPath(pen, p);
             }
         }
@@ -540,7 +541,7 @@ namespace AC
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(BackColor);
+            if (!Backdrop.Paint(g, this)) g.Clear(BackColor);
             Theme.Hi(g);
             if (rows.Count == 0 && EmptyText.Length > 0)
                 Theme.DrawText(g, EmptyText, Theme.F(12.5f), Theme.Muted, new RectangleF(Theme.SF(20), 0, Width - Theme.SF(40), Height),
@@ -653,12 +654,15 @@ namespace AC
             }
         }
 
+        /// <summary>Themes per row (more wrap onto the next row).</summary>
+        public int Columns = 6;
+
         RectangleF Tile(int i)
         {
-            int n = Theme.Themes.Length;
+            int n = Theme.Themes.Length, cols = Math.Max(1, Math.Min(Columns, n)), rows = (n + cols - 1) / cols;
             float gap = Theme.SF(Gap);
-            float w = (Width - gap * (n - 1)) / n;
-            return new RectangleF(i * (w + gap), 0, w, Height);
+            float w = (Width - gap * (cols - 1)) / cols, h = (Height - gap * (rows - 1)) / rows;
+            return new RectangleF((i % cols) * (w + gap), (i / cols) * (h + gap), w, h);
         }
 
         int At(Point p)
@@ -703,7 +707,7 @@ namespace AC
                 // the mini window
                 using (var p = Theme.Round(pv, Theme.SF(9)))
                 {
-                    using (var b = new SolidBrush(t.Bg)) g.FillPath(b, p);
+                    Backdrop.Preview(g, p, pv, t);
                     using (var pen = new Pen(on ? Color.Transparent : hot ? Theme.Muted : t.CardBorder, 1f)) g.DrawPath(pen, p);
                 }
                 float pad = Theme.SF(6);
@@ -715,8 +719,8 @@ namespace AC
                 var card = new RectangleF(btn.Right + pad * 0.8f, pv.Y + pad, pv.Right - btn.Right - pad * 1.8f, pv.Height - pad * 2);
                 using (var p = Theme.Round(card, Theme.SF(4)))
                 {
-                    using (var b = new SolidBrush(t.Card)) g.FillPath(b, p);
-                    using (var pen = new Pen(t.CardBorder, 1f)) g.DrawPath(pen, p);
+                    using (var b = new SolidBrush(t.Glass.A > 0 ? t.Glass : t.Card)) g.FillPath(b, p);
+                    using (var pen = new Pen(t.Line.A > 0 ? t.Line : t.CardBorder, 1f)) g.DrawPath(pen, p);
                 }
                 var pill = new RectangleF(card.X + Theme.SF(3), card.Y + Theme.SF(3), card.Width * 0.55f, Theme.SF(6));
                 using (var p = Theme.Round(pill, Theme.SF(3)))
@@ -737,6 +741,101 @@ namespace AC
                 }
                 Theme.DrawText(g, t.Name, Theme.F(11f, on), on ? Theme.Text : hot ? Theme.Text : Theme.Muted,
                     new RectangleF(tile.X, tile.Bottom - nameH, tile.Width, nameH));
+            }
+        }
+    }
+
+    /// <summary>Title bar chip that shows the current theme (its two accent dots and name). Click to switch.</summary>
+    public class ThemeChip : SkControl
+    {
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, Theme.SF(1), Width - 1f, Height - Theme.SF(2));
+            bool glass = Backdrop.Active(this);
+            using (var p = Theme.Round(r, r.Height / 2f))
+            {
+                using (var b = new SolidBrush(hover ? (glass ? Theme.ChipHover : Theme.TrackHover) : (glass ? Theme.Chip : Theme.Track))) g.FillPath(b, p);
+                using (var pen = new Pen(glass ? Theme.Line : Theme.CardBorder, 1f)) g.DrawPath(pen, p);
+            }
+            float d = Theme.SF(10), cy = r.Y + r.Height / 2f, x = r.X + Theme.SF(9);
+            using (var b = new SolidBrush(Theme.Accent1)) g.FillEllipse(b, x, cy - d / 2f, d, d);
+            var d2 = new RectangleF(x + d * 0.6f, cy - d / 2f, d, d);
+            var ring = d2; ring.Inflate(Theme.SF(1.5f), Theme.SF(1.5f));
+            using (var b = new SolidBrush(Theme.Bg)) g.FillEllipse(b, ring);
+            using (var b = new SolidBrush(Theme.Accent2)) g.FillEllipse(b, d2);
+            string name = Theme.Themes[Theme.ThemeIndex].Name;
+            float tx = d2.Right + Theme.SF(6);
+            Theme.DrawText(g, name, Theme.F(11.5f, true), Theme.Fade(hover ? Theme.Text : Theme.Mix(Theme.Muted, Theme.Text, 0.5f), Alpha),
+                new RectangleF(tx, r.Y, r.Right - tx - Theme.SF(18), r.Height), StringAlignment.Near);
+            // small down arrow
+            float ax = r.Right - Theme.SF(12), a = Theme.SF(3);
+            using (var pen = new Pen(Theme.Muted, Theme.SF(1.4f)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
+                g.DrawLines(pen, new[] { new PointF(ax - a, cy - a / 2f), new PointF(ax, cy + a / 2f), new PointF(ax + a, cy - a / 2f) });
+        }
+    }
+
+    /// <summary>Accent colors as a row of gradient dots (the picked one has a ring). Hover shows the name.</summary>
+    public class AccentPicker : SkControl
+    {
+        int sel, hov = -1;
+        readonly ToolTip tip = new ToolTip();
+        public event EventHandler Changed;
+        protected override void Dispose(bool disposing) { if (disposing) tip.Dispose(); base.Dispose(disposing); }
+
+        public int SelectedIndex
+        {
+            get { return sel; }
+            set
+            {
+                value = Math.Max(0, Math.Min(Theme.Accents.Length - 1, value));
+                if (sel == value) return;
+                sel = value;
+                Invalidate();
+                AccessibilityNotifyClients(AccessibleEvents.ValueChange, -1);
+                var h = Changed; if (h != null) h(this, EventArgs.Empty);
+            }
+        }
+
+        float Cell { get { return Width / (float)Theme.Accents.Length; } }
+        int At(Point p) { int i = (int)(p.X / Cell); return i >= 0 && i < Theme.Accents.Length ? i : -1; }
+
+        protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (!Locked && (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right)) { SelectedIndex = sel + (e.KeyCode == Keys.Right ? 1 : -1); e.Handled = true; return; }
+            base.OnKeyDown(e);
+        }
+        protected override void OnKeyActivate() { }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int i = At(e.Location);
+            if (i != hov) { hov = i; Invalidate(); tip.SetToolTip(this, i >= 0 ? Theme.Accents[i].Name : null); }
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseLeave(EventArgs e) { hov = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnPress(Point p) { int i = At(p); if (i >= 0) SelectedIndex = i; }
+
+        protected override void Draw(Graphics g)
+        {
+            float cell = Cell, d = Math.Min(cell - Theme.SF(8), Height - Theme.SF(10));
+            for (int i = 0; i < Theme.Accents.Length; i++)
+            {
+                var a = Theme.Accents[i];
+                var r = new RectangleF(i * cell + (cell - d) / 2f, (Height - d) / 2f, d, d);
+                if (i == sel)
+                {
+                    var ring = r; ring.Inflate(Theme.SF(4), Theme.SF(4));
+                    using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(ring, a.A, a.B, 35f))
+                    using (var pen = new Pen(b, Theme.SF(2f))) g.DrawEllipse(pen, ring);
+                }
+                else if (i == hov && !Locked)
+                {
+                    var ring = r; ring.Inflate(Theme.SF(3), Theme.SF(3));
+                    using (var pen = new Pen(Theme.Muted, 1f)) g.DrawEllipse(pen, ring);
+                }
+                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(r, Theme.Fade(a.A, Alpha), Theme.Fade(a.B, Alpha), 35f)) g.FillEllipse(b, r);
+                using (var b = Segmented.Gloss(r, 50 * Alpha)) g.FillEllipse(b, r);
             }
         }
     }
