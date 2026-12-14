@@ -821,43 +821,6 @@ namespace AC
             stopAtBox.Box.TextChanged += (s, e) => RefreshClickSummary();
         }
 
-        void BuildSequencePage(Page pg)
-        {
-            var card = At(pg, new Card { Title = "SEQUENCE" }, 0, 0, 472, 408, Theme.Bg);
-            seqInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 34, 200, 30);
-            btnAdd = card.Add(new PillButton { Text = "Add points", Icon = "plus", Primary = true }, 216, 34, 124, 30);
-            btnShow = card.Add(new PillButton { Text = "Show", Icon = "eye" }, 346, 34, 52, 30);
-            btnClear = card.Add(new PillButton { Text = "Clear" }, 404, 34, 52, 30);
-            btnShow.Text = "";
-            tips.SetToolTip(btnShow, "Flash every point on screen, in order");
-            tips.SetToolTip(btnAdd, "Click spots on screen one after another");
-
-            float hx = 16;
-            card.Add(new TextLabel { Text = "#", TextFont = Theme.F(10.5f, true), Color = Theme.Faint, Align = StringAlignment.Center }, hx + 8, 74, 24, 16);
-            card.Add(new TextLabel { Text = "POSITION", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 38, 74, 90, 16);
-            card.Add(new TextLabel { Text = "BUTTON", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 136, 74, 60, 16);
-            card.Add(new TextLabel { Text = "EXTRA WAIT", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 196, 74, 110, 16);
-
-            pointList = card.Add(new ScrollList
-            {
-                RowH = Theme.S(42),
-                Gap = Theme.S(6),
-                EmptyText = "No points yet.",
-                Reorderable = true
-            }, 16, 96, 440, 276);
-            pointList.Reordered += MovePoints;
-            card.Add(new TextLabel
-            {
-                Text = "Drag a number to move it. Ctrl or Shift click to pick several.",
-                TextFont = Theme.F(11.5f),
-                Color = Theme.Faint
-            }, 16, 378, 440, 22);
-
-            btnAdd.Pressed += (s, e) => AddPoints();
-            btnShow.Pressed += (s, e) => StartShowAll();
-            btnClear.Pressed += (s, e) => ClearPoints();
-        }
-
         void BuildImagePage(Page pg)
         {
             var card = At(pg, new Card { Title = "IMAGES TO FIND" }, 0, 0, 472, 208, Theme.Bg);
@@ -2106,6 +2069,7 @@ namespace AC
             UpdateHotkeyLabels();
             RefreshTargets();
             RebuildPoints();
+            ApplySequenceSettings();
             RebuildSteps();
             ResetUndo();
             UpdatePositionUi();
@@ -2323,12 +2287,13 @@ namespace AC
                 string verb = m == 2 ? "click"
                             : tglHold.Checked ? btn + "-click and hold " + Num(stepHold.Value, "0.#") + " s"
                             : tglDouble.Checked ? btn + " double-click" : btn + "-click";
-                int n = cfg.Points.Count, tn = targets.Count == 0 ? 0 : ActiveTargetCount();
-                if (m == 2 && n == 0) return "Add points in the **Sequence** tab, then press Start.";
+                int n = cfg.Points.Count(p => !p.Off), tn = targets.Count == 0 ? 0 : ActiveTargetCount();
+                if (m == 2 && cfg.Points.Count == 0) return "Add points in the **Sequence** tab, then press Start.";
+                if (m == 2 && n == 0) return "Every point is off. Turn one on in the **Sequence** tab.";
                 if (m == 3 && tn == 0) return "Capture a picture in the **Image** tab, then press Start.";
                 what = m == 0 ? verb + " wherever your mouse is"
                      : m == 1 ? verb + " at " + cfg.X + ", " + cfg.Y
-                     : m == 2 ? verb + " " + n + (n == 1 ? " point" : " points") + " in order"
+                     : m == 2 ? verb + " " + n + (n == 1 ? " point" : " points") + (cfg.SeqShuffle ? " in random order" : " in order")
                      : verb + " " + tn + (tn == 1 ? " picture" : " pictures");
                 if (m == 3) after = " when " + (tn == 1 ? "it shows" : "they show") + " up";
                 double ms = IntervalMs(), maxMs = IntervalMaxMs();
@@ -2410,7 +2375,7 @@ namespace AC
                               : m == 3 ? (tn == 0 ? "No images yet. Add some in the Image tab" : "Clicks the center of " + tn + (tn == 1 ? " image" : " images") + " when found")
                               : m == 0 ? "Clicks wherever your cursor is"
                               : n == 0 ? "No points yet. Add some in the Sequence tab"
-                              : n + (n == 1 ? " point" : " points") + ", clicked in order";
+                              : SeqLine();
                 coordLbl.Color = Theme.Muted;
                 coordLbl.TextFont = Theme.F(12.5f);
                 coordLbl.IsLink = false;
@@ -2421,6 +2386,13 @@ namespace AC
             actionBtn.Invalidate();
             coordLbl.Invalidate();
             UpdateModeLbl();
+        }
+
+        /// <summary>"5 points, 1 off, in order" for the Click tab.</summary>
+        string SeqLine()
+        {
+            int n = cfg.Points.Count, off = cfg.Points.Count(p => p.Off);
+            return n + (n == 1 ? " point" : " points") + (off > 0 ? ", " + off + " off" : "") + (cfg.SeqShuffle ? ", random order" : ", clicked in order");
         }
 
         void UpdateModeLbl()
@@ -2519,72 +2491,6 @@ namespace AC
             CollectSettings();
             cfg.Save();
             Flash(which.Count == 1 ? "Removed point " + (which[0] + 1) : "Removed " + which.Count + " points");
-        }
-
-        void RebuildPoints()
-        {
-            int n = cfg.Points.Count;
-            var rows = new List<Control>();
-            for (int i = 0; i < n; i++)
-            {
-                var row = new PointRow(i, cfg.Points[i], i == n - 1);
-                row.Act += OnPointAction;
-                row.Locked = ClickEngine.IsRunning;
-                rows.Add(row);
-            }
-            pointList.SetRows(rows);
-            lastActive = -1;
-            seqInfo.Text = n == 0 ? "No points yet" : n + (n == 1 ? " point, clicked in order" : " points, clicked in order");
-            UpdatePositionUi();
-            UpdateLocks();
-        }
-
-        void OnPointAction(PointRow row, string what)
-        {
-            int i = row.Index;
-            var pts = cfg.Points;
-            switch (what)
-            {
-                case "ping":
-                    Marker.Ping(new Point(row.P.X, row.P.Y), (i + 1).ToString());
-                    return;
-                case "changed":
-                    cfg.Save();
-                    return;
-                case "pick":
-                {
-                    if (ClickEngine.IsRunning) return;
-                    Point? p = WithWindowHidden(() => PickOverlay.Pick(
-                        "Click the new spot for point " + (i + 1) + ".     Esc to cancel", PointsOnScreen(), i));
-                    if (!p.HasValue) return;
-                    row.P.X = p.Value.X;
-                    row.P.Y = p.Value.Y;
-                    row.Invalidate();
-                    Marker.Ping(p.Value, (i + 1).ToString());
-                    Flash("Moved point " + (i + 1));
-                    break;
-                }
-                case "up":
-                    if (i <= 0) return;
-                    var a = pts[i]; pts[i] = pts[i - 1]; pts[i - 1] = a;
-                    RebuildPoints();
-                    pointList.ScrollTo(i - 1);
-                    break;
-                case "down":
-                    if (i >= pts.Count - 1) return;
-                    var b = pts[i]; pts[i] = pts[i + 1]; pts[i + 1] = b;
-                    RebuildPoints();
-                    pointList.ScrollTo(i + 1);
-                    break;
-                case "delete":
-                    pts.RemoveAt(i);
-                    RebuildPoints();
-                    pointList.ScrollTo(Math.Min(i, pts.Count - 1));
-                    Flash("Removed point " + (i + 1));
-                    break;
-            }
-            CollectSettings();
-            cfg.Save();
         }
 
         void AddPoints()
@@ -3685,8 +3591,9 @@ namespace AC
                     for (int i = 0; i < cfg.Points.Count; i++)
                     {
                         var p = cfg.Points[i];
-                        string b = new[] { "Left", "Right", "Middle" }[Math.Max(0, Math.Min(2, p.Button))];
-                        items.Add(I(new Point(p.X, p.Y), (i + 1).ToString(), "Point " + (i + 1) + ": " + b + " click", gap + p.ExtraMs));
+                        if (p.Off) continue;
+                        string what = "Point " + (i + 1) + (string.IsNullOrEmpty(p.Name) ? "" : " (" + p.Name + ")") + ": " + PointRow.ClickText(p) + (p.Times > 1 ? " \u00d7" + p.Times : "");
+                        items.Add(I(new Point(p.X, p.Y), (i + 1).ToString(), what, gap * Math.Max(1, p.Times) + p.ExtraMs));
                     }
                     break;
                 case 3:
@@ -4673,7 +4580,10 @@ namespace AC
             else Flash("Recording into " + cfg.SlotNames[k] + ". " + key + " or Esc stops.");
         }
 
-        void ToggleRecord()
+        void ToggleRecord() { ToggleRecord(false); }
+
+        /// <summary>Records a macro, or (points) your clicks for the sequence.</summary>
+        void ToggleRecord(bool points)
         {
             if (recording) { StopRecording(); return; }
             if (ClickEngine.IsRunning) return;
@@ -4681,8 +4591,9 @@ namespace AC
             if (capturing != null) { capturing.Capturing = false; capturing = null; }
             RebaseSpots(false);
             recording = true;
+            recPoints = points;
             rec = new List<MacroRecorder.Ev>();
-            if (cfg.RecordMouse)
+            if (cfg.RecordMouse || points)
             {
                 mhook = new MouseHook();
                 mhook.Button += (b, down, x, y) =>
@@ -4698,12 +4609,14 @@ namespace AC
                     BeginInvoke(new Action(() => RecMouse(0, false, d, x, y, t, ours)));
                 };
             }
-            btnRecord.Text = "Stop";
-            btnRecord.Icon = "stop";
-            btnRecord.Danger = true;
-            btnRecord.Invalidate();
+            var rb = points ? btnRecPts : btnRecord;
+            rb.Text = "Stop";
+            rb.Icon = "stop";
+            rb.Danger = true;
+            rb.Invalidate();
             UpdateLocks();
             foreach (var r in stepList.Rows) ((SkControl)r).Locked = true;
+            if (points) foreach (var r in pointList.Rows) ((SkControl)r).Locked = true;
             Tick();
         }
 
@@ -4744,6 +4657,7 @@ namespace AC
             if (!recording) return;
             recording = false;
             if (mhook != null) { mhook.Dispose(); mhook = null; }
+            if (recPoints) { recPoints = false; FinishPointRecording(); return; }
             btnRecord.Text = "Record";
             btnRecord.Icon = "record";
             btnRecord.Danger = false;
@@ -5374,6 +5288,13 @@ namespace AC
                     return;
                 }
             }
+            if (cfg.Mode == 2 && !macro && cfg.Points.Count > 0 && cfg.Points.All(p => p.Off))
+            {
+                Flash("Every point is turned off. Turn one on in the Sequence tab.");
+                if (Visible) SelectTab(1);
+                else TrayNote("Every point is off", "Open " + AppInfo.Name + " and turn a point on in the Sequence tab.");
+                return;
+            }
             if (cfg.Mode == 2 && !macro && cfg.Points.Count == 0)
             {
                 Flash("Add some points first (Add points or F8)");
@@ -5433,7 +5354,9 @@ namespace AC
                 X = cfg.X,
                 Y = cfg.Y,
                 Button = cfg.Button,
-                Points = cfg.Points.Select(p => new PointData { X = p.X, Y = p.Y, Button = p.Button, ExtraMs = p.ExtraMs }).ToArray(),
+                Points = SequenceJob(),
+                SeqGapMs = cfg.SeqGapMs,
+                SeqShuffle = cfg.SeqShuffle,
                 Double = cfg.Double,
                 IntervalMs = IntervalMs(),
                 IntervalMaxMs = cfg.Mode == 4 ? 0 : IntervalMaxMs(),
@@ -5532,7 +5455,7 @@ namespace AC
             if (stepList != null)
             {
                 int sn = cfg.Steps.Count;
-                btnRecord.Locked = run;
+                btnRecord.Locked = run || (recording && recPoints);
                 btnAddStep.Locked = run || recording;
                 btnClearSteps.Locked = run || recording || sn == 0;
                 foreach (var r in stepList.Rows) ((SkControl)r).Locked = run || recording;
@@ -5545,7 +5468,15 @@ namespace AC
             tglDouble.Locked = run;
             tglLimit.Locked = run;
             stepLimit.Locked = run || !tglLimit.Checked;
-            btnAdd.Locked = run;
+            btnAdd.Locked = run || recording;
+            if (btnRecPts != null)
+            {
+                btnRecPts.Locked = run || (recording && !recPoints);
+                tglRounds.Locked = run;
+                stepRounds.Locked = run || !tglRounds.Checked;
+                stepSeqGap.Locked = run;
+                segOrder.Locked = run;
+            }
             btnShow.Locked = n == 0;
             btnClear.Locked = run || n == 0;
             foreach (var r in pointList.Rows) ((SkControl)r).Locked = run;
@@ -5844,6 +5775,7 @@ namespace AC
                 var rows = pointList.Rows;
                 for (int i = 0; i < rows.Count; i++) ((PointRow)rows[i]).Active = i == active;
                 if (active >= 0 && pages[1].Visible) pointList.ScrollTo(active);
+                if (pointMap != null) pointMap.Highlight = active;
                 lastActive = active;
             }
             int activeStep = running && runMacro && runSlot == cfg.CurSlot && wait == 0 ? ClickEngine.CurrentPoint : -1;

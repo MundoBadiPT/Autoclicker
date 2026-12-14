@@ -11,13 +11,16 @@ namespace AC
         public static Color RaisedHover { get { return Theme.RaisedHover; } }
     }
 
-    /// <summary>One point in the sequence: number, position, button, extra wait, and edit actions.</summary>
+    /// <summary>
+    /// One point in the sequence: number (drag it), name and position, its click, how many times,
+    /// the wait after it, on/off and a menu. Every part is a full-height column, so it's easy to hit.
+    /// </summary>
     class PointRow : SkControl, IListRow
     {
         // ---- pick (Ctrl/Shift click) and drag by the number ----
         bool selectedRow;
         public bool Selected { get { return selectedRow; } set { selectedRow = value; } }
-        public bool OnHandle(Point p) { var b = Badge; b.Inflate(Theme.SF(4), Theme.SF(6)); return b.Contains(p); }
+        public bool OnHandle(Point p) { return p.X < Theme.SF(38); }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -25,54 +28,55 @@ namespace AC
             var list = Parent as ScrollList;
             if (list == null || e.Button != MouseButtons.Left || Locked) return;
             if (OnHandle(e.Location)) list.BeginRowDrag(this, e.Location);
-            else if ((ModifierKeys & (Keys.Control | Keys.Shift)) != 0 && !Hit(e.Location)) list.ClickRow(this, ModifierKeys);
-        }
-
-        void HandleCursor(MouseEventArgs e)
-        {
-            if (!Locked && OnHandle(e.Location) && Parent is ScrollList && ((ScrollList)Parent).Reorderable) Cursor = Cursors.SizeNS;
-        }
-
-        void DrawSelected(Graphics g)
-        {
-            if (!selectedRow) return;
-            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
-            using (var path = Theme.Round(r, Theme.SF(10)))
-            {
-                using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.16f))) g.FillPath(b, path);
-                using (var pen = new Pen(Theme.Accent1, Theme.SF(1.5f))) g.DrawPath(pen, path);
-            }
+            else if ((ModifierKeys & (Keys.Control | Keys.Shift)) != 0) list.ClickRow(this, ModifierKeys);
         }
 
         public readonly int Index;
         public readonly ClickPoint P;
         bool active;
         readonly Stepper wait;
-        int zone = -1; // 0 coords, 1 button, 2 pick, 3 up, 4 down, 5 delete
+        readonly ToolTip tip = new ToolTip();
+        int zone = -1;   // 0 handle, 1 name, 2 click, 3 times, 4 on/off, 5 menu
+        static readonly string[] ZoneTips =
+        {
+            "Drag to move it. Ctrl or Shift click to pick several.",
+            "Click: show it on screen. Double-click: rename it.",
+            "How it clicks: left, right or middle, single, double or hold",
+            "How many times it clicks here each round",
+            "On or off. An off point is skipped but kept.",
+            "Move, duplicate, add a point after it, delete..."
+        };
 
         public event Action<PointRow, string> Act;
         static readonly string[] BtnNames = { "Left", "Right", "Middle" };
-        static readonly string[] IconKinds = { "crosshair", "up", "down", "trash" };
 
+        protected override void Dispose(bool disposing) { if (disposing) tip.Dispose(); base.Dispose(disposing); }
         protected override void OnKeyActivate() { Raise("ping"); }
 
-        public PointRow(int index, ClickPoint p, bool last)
+        public PointRow(int index, ClickPoint p)
         {
             Index = index;
             P = p;
-            AccessibleName = "Point " + (index + 1) + " at " + p.X + ", " + p.Y;
+            AccessibleName = "Point " + (index + 1) + (string.IsNullOrEmpty(p.Name) ? "" : ", " + p.Name) + ", " + ClickText(p) + (p.Off ? ", off" : "");
             AccessibleRole = AccessibleRole.ListItem;
             wait = new Stepper { ZoneScale = 0.78f, Decimals = 0, BackColor = RowColors.Raised };
-            wait.FontPx = 12.5f;
-            wait.SetRange(0, 60000);
+            wait.FontPx = 12f;
+            wait.SetRange(0, 600000);
             wait.StepFn = v => v < 100 ? 10 : v < 1000 ? 50 : v < 10000 ? 500 : 1000;
             wait.Value = p.ExtraMs;
             wait.ValueChanged += (s, e) => { P.ExtraMs = (int)wait.Value; Raise("changed"); };
             Controls.Add(wait);
-            isLast = last;
+            tip.SetToolTip(wait, "Wait after this point, in ms (on top of your speed)");
         }
 
-        readonly bool isLast;
+        /// <summary>"Left click", "Right double", "Left hold 0.5 s".</summary>
+        public static string ClickText(ClickPoint p)
+        {
+            string b = BtnNames[Math.Max(0, Math.Min(2, p.Button))];
+            if (p.Style == 1) return b + " double";
+            if (p.Style == 2) return b + " hold " + (p.HoldMs / 1000.0).ToString("0.##") + " s";
+            return b + " click";
+        }
 
         public bool Active
         {
@@ -82,111 +86,126 @@ namespace AC
 
         void Raise(string what) { var h = Act; if (h != null) h(this, what); }
 
-        protected override void OnLockedChanged() { wait.Locked = Locked; }
+        protected override void OnLockedChanged() { wait.Locked = Locked || P.Off; }
 
-        RectangleF Badge { get { return new RectangleF(Theme.SF(8), (Height - Theme.SF(24)) / 2f, Theme.SF(24), Theme.SF(24)); } }
-        RectangleF Coords { get { return new RectangleF(Theme.SF(38), 0, Theme.SF(92), Height); } }
-        RectangleF Pill { get { return new RectangleF(Theme.SF(134), (Height - Theme.SF(26)) / 2f, Theme.SF(54), Theme.SF(26)); } }
-        RectangleF Icon(int k)
+        // columns, from the right edge: menu, on/off, wait, times, click; the name takes the rest
+        float R(float fromRight) { return Width - Theme.SF(fromRight); }
+        RectangleF Col(int z)
         {
-            float s = Theme.SF(26);
-            return new RectangleF(Width - Theme.SF(6) - (4 - k) * Theme.SF(27), (Height - s) / 2f, s, s);
+            switch (z)
+            {
+                case 0: return new RectangleF(0, 0, Theme.SF(38), Height);
+                case 1: return new RectangleF(Theme.SF(38), 0, R(296) - Theme.SF(38), Height);
+                case 2: return new RectangleF(R(296), 0, Theme.SF(104), Height);
+                case 3: return new RectangleF(R(192), 0, Theme.SF(42), Height);
+                case 4: return new RectangleF(R(64), 0, Theme.SF(36), Height);
+                case 5: return new RectangleF(R(28), 0, Theme.SF(28), Height);
+            }
+            return RectangleF.Empty;
         }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            wait.SetBounds(Theme.S(194), (Height - Theme.S(28)) / 2, Theme.S(86), Theme.S(28));
+            wait.SetBounds((int)R(148), (Height - Theme.S(30)) / 2, Theme.S(82), Theme.S(30));
         }
 
-        int ZoneAt(Point p)
-        {
-            if (Coords.Contains(p)) return 0;
-            if (Pill.Contains(p)) return 1;
-            for (int k = 0; k < 4; k++) if (Icon(k).Contains(p)) return 2 + k;
-            return -1;
-        }
+        int ZoneAt(Point p) { for (int z = 0; z <= 5; z++) if (Col(z).Contains(p)) return z; return -1; }
 
-        bool ZoneOn(int z)
-        {
-            if (z == 3) return Index > 0;
-            if (z == 4) return !isLast;
-            return z >= 0;
-        }
-
-        protected override bool Hit(Point p) { int z = ZoneAt(p); return z >= 0 && ZoneOn(z) && (!Locked || z == 0); }
+        protected override bool Hit(Point p) { int z = ZoneAt(p); return z >= 1 && (!Locked || z == 1); }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             int z = ZoneAt(e.Location);
-            if (z != zone) { zone = z; Invalidate(); }
+            if (z != zone) { zone = z; Invalidate(); tip.SetToolTip(this, z >= 0 ? ZoneTips[z] : null); }
             base.OnMouseMove(e);
-            HandleCursor(e);
+            if (!Locked && z == 0 && Parent is ScrollList && ((ScrollList)Parent).Reorderable) Cursor = Cursors.SizeNS;
         }
 
         protected override void OnMouseLeave(EventArgs e) { zone = -1; base.OnMouseLeave(e); }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
-            // coords stay clickable (to show the spot) even while clicking is running
-            if (Locked && pressed == false && e.Button == MouseButtons.Left && ZoneAt(e.Location) == 0) { Raise("ping"); return; }
+            // the name stays clickable (to show the spot) even while a run goes
+            if (Locked && pressed == false && e.Button == MouseButtons.Left && ZoneAt(e.Location) == 1) { Raise("ping"); return; }
             base.OnMouseUp(e);
+        }
+
+        protected override void OnMouseDoubleClick(MouseEventArgs e)
+        {
+            base.OnMouseDoubleClick(e);
+            if (!Locked && e.Button == MouseButtons.Left && ZoneAt(e.Location) == 1) Raise("rename");
         }
 
         protected override void OnPress(Point p)
         {
+            if ((ModifierKeys & (Keys.Control | Keys.Shift)) != 0) return;   // picking rows, not pressing
             switch (ZoneAt(p))
             {
-                case 0: Raise("ping"); break;
-                case 1: P.Button = (P.Button + 1) % 3; Invalidate(); Raise("changed"); break;
-                case 2: Raise("pick"); break;
-                case 3: Raise("up"); break;
-                case 4: Raise("down"); break;
-                case 5: Raise("delete"); break;
+                case 1: Raise("ping"); break;
+                case 2: Raise("style"); break;
+                case 3: Raise("times"); break;
+                case 4: P.Off = !P.Off; wait.Locked = Locked || P.Off; Invalidate(); Raise("toggle"); break;
+                case 5: Raise("menu"); break;
             }
         }
 
         protected override void Draw(Graphics g)
         {
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
-            using (var path = Theme.Round(r, Theme.SF(10)))
+            using (var b = new SolidBrush(hover ? RowColors.RaisedHover : RowColors.Raised)) g.FillRectangle(b, r);
+            if (active) using (var pen = new Pen(Theme.Accent2, Theme.SF(1.5f))) g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+            if (selectedRow)
             {
-                using (var b = new SolidBrush(hover || zone >= 0 ? RowColors.RaisedHover : RowColors.Raised)) g.FillPath(b, path);
-                if (active) using (var pen = new Pen(Theme.Accent2, Theme.SF(1.5f))) g.DrawPath(pen, path);
+                using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.16f))) g.FillRectangle(b, r);
+                using (var pen = new Pen(Theme.Accent1, Theme.SF(1.5f))) g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
             }
-            DrawSelected(g);
+            float fade = P.Off ? 0.45f : 1f;
+            Func<Color, Color> F = c => Theme.Fade(c, fade * Alpha);
 
-            // number badge
-            var bd = Badge;
-            if (active) using (var b = Theme.Grad(bd, false)) Theme.FillDot(g, b, bd);
-            else using (var b = new SolidBrush(Theme.Track)) Theme.FillDot(g, b, bd);
-            Theme.DrawText(g, (Index + 1).ToString(), Theme.F(11.5f, true), active ? Color.White : Theme.Text, bd);
+            // hovered column (the whole column is the target)
+            if (zone >= 1 && zone != 1 && !Locked)
+                using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.10f))) g.FillRectangle(b, Col(zone));
 
-            // position (click to show it on screen)
-            Theme.DrawText(g, P.X + ", " + P.Y, Theme.F(12.5f, true), zone == 0 ? Theme.Accent2 : Theme.Text, Coords, StringAlignment.Near);
+            // number (drag handle)
+            float d = Theme.SF(24), cy = Height / 2f;
+            var bd = new RectangleF(Theme.SF(8), cy - d / 2f, d, d);
+            if (active) using (var b = Theme.Grad(bd, false)) g.FillRectangle(b, bd);
+            else using (var b = new SolidBrush(zone == 0 && !Locked ? Theme.TrackHover : Theme.Track)) g.FillRectangle(b, bd);
+            Theme.DrawText(g, (Index + 1).ToString(), Theme.F(11f, true), active ? Color.White : F(Theme.Text), bd);
 
-            // mouse button (click to change)
-            var pl = Pill;
-            using (var path = Theme.Round(pl, Theme.SF(8)))
-            using (var b = new SolidBrush(zone == 1 && !Locked ? Theme.TrackHover : Theme.Track))
-                g.FillPath(b, path);
-            Theme.DrawText(g, BtnNames[P.Button], Theme.F(11.5f, true), Theme.Fade(zone == 1 ? Theme.Text : Theme.Muted, Alpha), pl);
+            // name and position
+            var nc = Col(1);
+            nc.X += Theme.SF(6); nc.Width -= Theme.SF(8);
+            bool named = !string.IsNullOrEmpty(P.Name);
+            Theme.DrawText(g, named ? P.Name : "Point " + (Index + 1), Theme.F(12.5f, true), F(zone == 1 ? Theme.Accent2 : named ? Theme.Text : Theme.Muted),
+                new RectangleF(nc.X, 0, nc.Width, cy + Theme.SF(1)), StringAlignment.Near, StringAlignment.Far);
+            Theme.DrawText(g, P.X + ", " + P.Y + (P.Off ? "  ·  off" : ""), Theme.F(10.5f), F(Theme.Faint),
+                new RectangleF(nc.X, cy + Theme.SF(1), nc.Width, cy - Theme.SF(2)), StringAlignment.Near, StringAlignment.Near);
 
-            Theme.DrawText(g, "ms", Theme.F(11f), Theme.Faint, new RectangleF(Theme.SF(283), 0, Theme.SF(22), Height), StringAlignment.Near);
+            // how it clicks (opens a menu)
+            var cc = Col(2); cc.Inflate(-Theme.SF(4), -Theme.SF(10));
+            using (var b = new SolidBrush(zone == 2 && !Locked ? Theme.TrackHover : Theme.Track)) g.FillRectangle(b, cc);
+            Theme.DrawText(g, ClickText(P), Theme.F(11.5f, true), F(Theme.Text), new RectangleF(cc.X + Theme.SF(8), cc.Y, cc.Width - Theme.SF(22), cc.Height), StringAlignment.Near);
+            Glyphs.Draw(g, "down", cc.Right - Theme.SF(10), cy, Theme.SF(10), F(Theme.Muted));
 
-            // actions
-            for (int k = 0; k < 4; k++)
-            {
-                var ir = Icon(k);
-                int z = 2 + k;
-                bool en = ZoneOn(z) && !Locked;
-                bool hz = zone == z && en;
-                if (hz)
-                    using (var b = new SolidBrush(k == 3 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover))
-                        Theme.FillDot(g, b, ir);
-                Color c = !en ? Theme.Fade(Theme.Faint, 0.5f) : hz ? (k == 3 ? Theme.Danger1 : Theme.Text) : Theme.Muted;
-                Glyphs.Draw(g, IconKinds[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(14), c);
-            }
+            // times
+            var tc = Col(3); tc.Inflate(-Theme.SF(3), -Theme.SF(10));
+            using (var b = new SolidBrush(zone == 3 && !Locked ? Theme.TrackHover : Theme.Track)) g.FillRectangle(b, tc);
+            Theme.DrawText(g, "×" + P.Times, Theme.F(11.5f, true), F(P.Times > 1 ? Theme.Accent2 : Theme.Muted), tc);
+
+            // on / off: a small square switch
+            var oc = Col(4);
+            var sw = new RectangleF(oc.X + (oc.Width - Theme.SF(30)) / 2f, cy - Theme.SF(9), Theme.SF(30), Theme.SF(18));
+            if (P.Off) using (var b = new SolidBrush(Theme.Fade(Theme.SwitchOff, Alpha))) g.FillRectangle(b, sw);
+            else using (var b = Theme.Grad(sw, false, Alpha)) g.FillRectangle(b, sw);
+            float k = Theme.SF(12);
+            using (var b = new SolidBrush(Theme.Fade(Color.White, Alpha)))
+                g.FillRectangle(b, P.Off ? sw.X + Theme.SF(3) : sw.Right - Theme.SF(3) - k, cy - k / 2f, k, k);
+
+            // menu
+            var mc = Col(5);
+            Glyphs.Draw(g, "more", mc.X + mc.Width / 2f, cy, Theme.SF(14), Theme.Fade(zone == 5 && !Locked ? Theme.Text : Theme.Muted, Alpha));
         }
     }
 

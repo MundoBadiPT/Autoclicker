@@ -12,8 +12,26 @@ namespace AC
         public int X, Y;
         public int Button;   // 0 left, 1 right, 2 middle
         public int ExtraMs;  // extra wait after clicking this point
+        public string Name = "";   // "" = "Point N"
+        public int Times = 1;      // clicks each time the sequence gets here
+        public int Style;          // 0 a normal click (the Click tab's Double click counts), 1 double click, 2 hold
+        public int HoldMs = 500;   // Style 2: how long the button stays down
+        public bool Off;           // skipped, but kept
 
-        public ClickPoint Clone() { return new ClickPoint { X = X, Y = Y, Button = Button, ExtraMs = ExtraMs }; }
+        public ClickPoint Clone()
+        {
+            return new ClickPoint { X = X, Y = Y, Button = Button, ExtraMs = ExtraMs, Name = Name, Times = Times, Style = Style, HoldMs = HoldMs, Off = Off };
+        }
+
+        /// <summary>
+        /// Saved as x,y,button,wait (all that versions before 1.17 read) then times,style,hold,off,name.
+        /// Older versions ignore the rest, so a session saved here still opens there.
+        /// </summary>
+        public string Save()
+        {
+            return X + "," + Y + "," + Button + "," + ExtraMs + "," + Times + "," + Style + "," + HoldMs + "," + (Off ? 1 : 0) + ","
+                + Convert.ToBase64String(Encoding.UTF8.GetBytes(Name ?? ""));
+        }
     }
 
     enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14, FindAny = 15, RunMacro = 16, SetVar = 17, ReadNumber = 18, WaitWindow = 19 }
@@ -214,6 +232,8 @@ namespace AC
         public bool LimitOn = false;
         public double Limit = 100;
         public List<ClickPoint> Points = new List<ClickPoint>();
+        public int SeqGapMs;        // pause after each round of the sequence
+        public bool SeqShuffle;     // a new random order every round
         /// <summary>Which Click tab cards are folded up: 1 click style, 2 start and stop, 4 humanize, 8 game window.</summary>
         public int ClickFolds = 15;
         public int ImgLevel = 1;                 // 0 exact, 1 close, 2 loose
@@ -446,6 +466,8 @@ namespace AC
                     case "limitOn": LimitOn = v == "1"; break;
                     case "limit": if (isDbl && d >= 1) Limit = d; break;
                     case "points": Points = ParsePoints(v); break;
+                    case "seqGap": if (isInt) SeqGapMs = Math.Max(0, Math.Min(3600000, n)); break;
+                    case "seqShuffle": SeqShuffle = v == "1"; break;
                     case "holdOn": HoldOn = v == "1"; break;
                     case "holdSec": if (isDbl && d > 0) HoldSec = d; break;
                     case "startDelay": if (isDbl && d >= 0) StartDelaySec = d; break;
@@ -526,11 +548,20 @@ namespace AC
             foreach (var part in v.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 var f = part.Split(',');
-                int x, y, b = 0, ms = 0;
+                int x, y, b = 0, ms = 0, times = 1, style = 0, hold = 500, off = 0;
                 if (f.Length < 2 || !int.TryParse(f[0], NumberStyles.Integer, Inv, out x) || !int.TryParse(f[1], NumberStyles.Integer, Inv, out y)) continue;
                 if (f.Length > 2) int.TryParse(f[2], NumberStyles.Integer, Inv, out b);
                 if (f.Length > 3) int.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
-                list.Add(new ClickPoint { X = x, Y = y, Button = Math.Max(0, Math.Min(2, b)), ExtraMs = Math.Max(0, ms) });
+                if (f.Length > 4 && !int.TryParse(f[4], NumberStyles.Integer, Inv, out times)) times = 1;
+                if (f.Length > 5) int.TryParse(f[5], NumberStyles.Integer, Inv, out style);
+                if (f.Length > 6 && !int.TryParse(f[6], NumberStyles.Integer, Inv, out hold)) hold = 500;
+                if (f.Length > 7) int.TryParse(f[7], NumberStyles.Integer, Inv, out off);
+                list.Add(new ClickPoint
+                {
+                    X = x, Y = y, Button = Math.Max(0, Math.Min(2, b)), ExtraMs = Math.Max(0, ms),
+                    Times = Math.Max(1, Math.Min(100, times)), Style = Math.Max(0, Math.Min(2, style)), HoldMs = Math.Max(10, Math.Min(600000, hold)),
+                    Off = off == 1, Name = B64(f, 8)
+                });
             }
             return list;
         }
@@ -680,7 +711,8 @@ namespace AC
                 "speed=" + Speed.ToString(Inv), "speedRangeOn=" + (SpeedRangeOn ? 1 : 0), "speedTo=" + SpeedTo.ToString(Inv), "button=" + Button,
                 "double=" + (Double ? 1 : 0), "limitOn=" + (LimitOn ? 1 : 0),
                 "limit=" + Limit.ToString(Inv),
-                "points=" + string.Join(";", Points.Select(p => p.X + "," + p.Y + "," + p.Button + "," + p.ExtraMs)),
+                "points=" + string.Join(";", Points.Select(p => p.Save())),
+                "seqGap=" + SeqGapMs.ToString(Inv), "seqShuffle=" + (SeqShuffle ? 1 : 0),
                 "imgLevel=" + ImgLevel, "imgOnce=" + (ImgOnce ? 1 : 0), "imgReturn=" + (ImgReturn ? 1 : 0),
                 "imgUseArea=" + (ImgUseArea ? 1 : 0),
                 "imgArea=" + ImgArea.X + "," + ImgArea.Y + "," + ImgArea.Width + "," + ImgArea.Height,
@@ -895,6 +927,7 @@ namespace AC
             SpeedRangeOn = s.SpeedRangeOn; SpeedTo = s.SpeedTo;
             Double = s.Double; LimitOn = s.LimitOn; Limit = s.Limit;
             Points = s.Points.Select(p => p.Clone()).ToList();
+            SeqGapMs = s.SeqGapMs; SeqShuffle = s.SeqShuffle;
             ImgLevel = s.ImgLevel; ImgOnce = s.ImgOnce; ImgReturn = s.ImgReturn;
             ImgUseArea = s.ImgUseArea; ImgArea = s.ImgArea;
             ImgDisabled = s.ImgDisabled.ToList(); ImgEnabled = s.ImgEnabled.ToList(); ImgEnabledSet = s.ImgEnabledSet; ImgGroup = s.ImgGroup;

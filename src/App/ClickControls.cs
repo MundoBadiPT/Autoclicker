@@ -146,4 +146,112 @@ namespace AC
             }
         }
     }
+
+    /// <summary>
+    /// A small map of your screens with every sequence point on it, joined in order.
+    /// Hover a row to light its point; click a point to find its row.
+    /// </summary>
+    class PointMap : SkControl
+    {
+        List<ClickPoint> pts = new List<ClickPoint>();
+        int hi = -1, hov = -1;
+        public bool Shuffle;
+        public event Action<int> PointClicked;
+
+        public void SetPoints(List<ClickPoint> p) { pts = p ?? new List<ClickPoint>(); Invalidate(); }
+        /// <summary>The point to light up (a hovered row, or the one being clicked now). -1 for none.</summary>
+        public int Highlight { get { return hi; } set { if (hi != value) { hi = value; Invalidate(); } } }
+
+        Rectangle Desk { get { try { return SystemInformation.VirtualScreen; } catch { return new Rectangle(0, 0, 1920, 1080); } } }
+
+        RectangleF Area
+        {
+            get
+            {
+                var d = Desk;
+                float pad = Theme.SF(8);
+                float w = Width - 2 * pad, h = Height - 2 * pad;
+                float sc = Math.Min(w / Math.Max(1, d.Width), h / Math.Max(1, d.Height));
+                float aw = d.Width * sc, ah = d.Height * sc;
+                return new RectangleF(pad + (w - aw) / 2f, pad + (h - ah) / 2f, aw, ah);
+            }
+        }
+
+        PointF Map(int x, int y)
+        {
+            var d = Desk; var a = Area;
+            return new PointF(a.X + (x - d.X) * a.Width / Math.Max(1, d.Width), a.Y + (y - d.Y) * a.Height / Math.Max(1, d.Height));
+        }
+
+        int At(Point p)
+        {
+            float s = Theme.SF(9);
+            for (int i = pts.Count - 1; i >= 0; i--)
+            {
+                var q = Map(pts[i].X, pts[i].Y);
+                if (Math.Abs(p.X - q.X) <= s && Math.Abs(p.Y - q.Y) <= s) return i;
+            }
+            return -1;
+        }
+
+        protected override bool Hit(Point p) { return At(p) >= 0; }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int i = At(e.Location);
+            if (i != hov) { hov = i; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { hov = -1; base.OnMouseLeave(e); }
+
+        protected override void OnPress(Point p) { int i = At(p); if (i >= 0) { var h = PointClicked; if (h != null) h(i); } }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var b = new SolidBrush(Theme.Fade(Theme.Track, 0.85f))) g.FillRectangle(b, r);
+            using (var pen = new Pen(Backdrop.Active(this) ? Theme.Line : Theme.CardBorder, 1f)) g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+
+            // each monitor, outlined
+            try
+            {
+                foreach (var sc in Screen.AllScreens)
+                {
+                    var a = Map(sc.Bounds.X, sc.Bounds.Y); var z = Map(sc.Bounds.Right, sc.Bounds.Bottom);
+                    using (var pen = new Pen(Theme.Fade(Theme.Muted, 0.45f), 1f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
+                        g.DrawRectangle(pen, a.X, a.Y, z.X - a.X, z.Y - a.Y);
+                }
+            }
+            catch { }
+
+            if (pts.Count == 0)
+            {
+                Theme.DrawText(g, "Your points show up here", Theme.F(11f), Theme.Faint, r);
+                return;
+            }
+            // the path, in order (dashed when the order is shuffled)
+            var on = new List<PointF>();
+            for (int i = 0; i < pts.Count; i++) if (!pts[i].Off) on.Add(Map(pts[i].X, pts[i].Y));
+            if (on.Count > 1)
+                using (var pen = new Pen(Theme.Fade(Theme.Accent1, 0.8f), Theme.SF(1.5f)))
+                {
+                    if (Shuffle) pen.DashStyle = System.Drawing.Drawing2D.DashStyle.Dot;
+                    g.DrawLines(pen, on.ToArray());
+                }
+            float s = Theme.SF(15);
+            var f = Theme.F(s > 14 ? 9f : 8f, true);
+            for (int i = 0; i < pts.Count; i++)
+            {
+                var q = Map(pts[i].X, pts[i].Y);
+                var box = new RectangleF(q.X - s / 2f, q.Y - s / 2f, s, s);
+                bool lit = i == hi || i == hov;
+                if (pts[i].Off) using (var b = new SolidBrush(Theme.SwitchOff)) g.FillRectangle(b, box);
+                else if (lit) using (var b = new SolidBrush(Theme.Accent2)) g.FillRectangle(b, box);
+                else using (var b = Theme.Grad(box, false)) g.FillRectangle(b, box);
+                if (lit) using (var pen = new Pen(Theme.Fade(Theme.Accent2, 0.5f), Theme.SF(3))) { var o = box; o.Inflate(Theme.SF(2), Theme.SF(2)); g.DrawRectangle(pen, o.X, o.Y, o.Width, o.Height); }
+                Theme.DrawText(g, (i + 1).ToString(), f, lit ? Theme.Bg : Color.White, box);
+            }
+        }
+    }
 }
