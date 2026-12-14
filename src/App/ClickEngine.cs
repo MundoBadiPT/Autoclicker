@@ -45,6 +45,8 @@ namespace AC
         public bool PauseAway;        // pause while another app is in front
         public bool Failsafe;         // stop when the mouse is pushed into the failsafe corner
         public Template StopImage;    // stop when this picture appears (null = off)
+        public int BreakEveryMs, BreakForMs;   // human breaks: about every X, rest about Y (0 = off)
+        public bool PauseOnTouch;     // pause while you move the mouse yourself
         public bool StopGameClosed;   // stop when the window it works in closes
         public Point FailsafeCorner;
     }
@@ -155,7 +157,60 @@ namespace AC
             catch { return awayNow = false; }
         }
 
-        static bool Held() { return paused || Away(); }
+        static bool Held() { return paused || Away() || OnBreak() || Touched(); }
+
+        // ---- human breaks: rest for a while about every X minutes (times vary +/- 30%) ----
+        static int breakEvery, breakFor, nextBreak, breakUntil;
+        static volatile bool onBreak;
+        static readonly Random brng = new Random();
+        static int Vary30(int ms) { lock (brng) return (int)(ms * (0.7 + brng.NextDouble() * 0.6)); }
+
+        static bool OnBreak()
+        {
+            if (breakEvery <= 0 || breakFor <= 0) return onBreak = false;
+            int now = Environment.TickCount;
+            if (onBreak)
+            {
+                if (now - breakUntil < 0) return true;
+                nextBreak = now + Vary30(breakEvery);
+                return onBreak = false;
+            }
+            if (now - nextBreak >= 0) { breakUntil = now + Vary30(breakFor); return onBreak = true; }
+            return false;
+        }
+
+        /// <summary>Taking a human break right now: milliseconds left, or -1.</summary>
+        public static int BreakMsLeft { get { return running && onBreak ? Math.Max(0, breakUntil - Environment.TickCount) : -1; } }
+
+        // ---- pause while you use the mouse yourself ----
+        static volatile bool touchPause;
+        static int lastTouch, lastEngineMove;
+        static volatile bool touchedOnce;
+
+        /// <summary>Called (from the mouse hook) when you move or click the mouse yourself.</summary>
+        public static void UserTouched()
+        {
+            if (!touchPause || !running) return;
+            if (Environment.TickCount - lastEngineMove < 80) return;   // that was us moving it
+            lastTouch = Environment.TickCount;
+            touchedOnce = true;
+        }
+
+        static bool Touched() { return touchPause && touchedOnce && Environment.TickCount - lastTouch < 1500; }
+
+        /// <summary>Paused because you're using the mouse (continues 1.5 s after you stop).</summary>
+        public static bool TouchPaused { get { return running && !paused && Touched(); } }
+
+        // ---- what's left, for the status badge ----
+        static volatile int pubDeadline;
+        static volatile bool pubHasDeadline;
+        static volatile int counterNow, counterGoal;
+
+        /// <summary>Time left before "Run for" / "Stop at" ends the run, or -1.</summary>
+        public static int MsLeft { get { return running && pubHasDeadline ? Math.Max(0, pubDeadline - Environment.TickCount) : -1; } }
+
+        /// <summary>The last Counter step's progress (count / goal), goal 0 if none.</summary>
+        public static void CounterProgress(out int now, out int goal) { now = counterNow; goal = counterGoal; }
 
         // ---- find-image status, read by the UI ----
         static readonly object statLock = new object();
@@ -291,6 +346,12 @@ namespace AC
                 runForDeadline = false;
                 if (job.RunForMs > 0) { hasDeadline = true; runForDeadline = true; deadline = Environment.TickCount + (int)Math.Min(job.RunForMs, int.MaxValue / 2); }
                 if (job.HasStopAt && (!hasDeadline || job.StopAtTick - deadline < 0)) { hasDeadline = true; runForDeadline = false; deadline = job.StopAtTick; }
+                pubHasDeadline = hasDeadline; pubDeadline = deadline;
+                breakEvery = job.BreakEveryMs; breakFor = job.BreakForMs; onBreak = false;
+                nextBreak = Environment.TickCount + Vary30(Math.Max(1, breakEvery));
+                touchPause = job.PauseOnTouch && job.Mode != 0;
+                touchedOnce = false;
+                counterNow = 0; counterGoal = 0;
                 if (!running) return;
                 runSw.Start();
                 if (job.Mode == 3) { FindLoop(job); return; }
@@ -531,6 +592,7 @@ namespace AC
                     {
                         Interlocked.Increment(ref clicks);
                         counters[idx]++;
+                        counterNow = counters[idx]; counterGoal = Math.Max(1, st.Count);
                         if (counters[idx] >= Math.Max(1, st.Count))
                         {
                             counters[idx] = 0;
@@ -747,7 +809,7 @@ namespace AC
                 Thread.Sleep(20);
             }
             awayNow = false;
-            if (hasDeadline && runForDeadline) deadline += Environment.TickCount - t0;   // "Run for" counts active time only
+            if (hasDeadline && runForDeadline) { deadline += Environment.TickCount - t0; pubDeadline = deadline; }   // "Run for" counts active time only
             if (running) runSw.Start();
             if (after != null && running) after();
             return true;
@@ -958,10 +1020,12 @@ namespace AC
             int vw = Math.Max(2, GetSystemMetrics(78)), vh = Math.Max(2, GetSystemMetrics(79));
             int nx = (int)Math.Round((x - vx) * 65535.0 / (vw - 1));
             int ny = (int)Math.Round((y - vy) * 65535.0 / (vh - 1));
+            lastEngineMove = Environment.TickCount;
             SendMouse(MOVE | ABSOLUTE | VIRTUALDESK, nx, ny);
             SendMouse(MOVE, 1, 0);   // tiny real wiggle so the game updates "what's under the mouse"
             SendMouse(MOVE, -1, 0);
             SetCursorPos(x, y);      // exact final position
+            lastEngineMove = Environment.TickCount;
         }
 
         /// <summary>If the window under the point isn't the active window, activate it (so the click isn't eaten by activation).</summary>

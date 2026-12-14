@@ -23,12 +23,15 @@ namespace AC
             new Sec { Glyph = "keyboard", Title = "Hotkeys (left side)", Lines = new[] {
                 "F6 start / stop, F9 pause / resume, F7 set the fixed spot, F8 add a point.",
                 "They work even while your game is the active window.",
-                "In the app: Ctrl+1 to Ctrl+7 switch tabs, Ctrl+S saves the session, F1 opens this." } },
+                "In the app: Ctrl+1 to Ctrl+7 switch tabs, Ctrl+S saves, Ctrl+F searches settings, F1 opens this.",
+                "Tab moves between buttons, Enter or Space presses them, arrows change a choice." } },
             new Sec { Glyph = "crosshair", Title = "Click tab", Lines = new[] {
                 "Pick what to do: Follow mouse, Fixed spot, Sequence, Find image, or Macro.",
                 "Set speed, mouse button, double-click, hold, a timer, and Humanize for random timing.",
                 "Spots pins your click spots on screen. Dry run shows them in order without clicking.",
-                "Stop when it sees: ends the run when a picture shows up, like a full inventory." } },
+                "Stop when it sees: ends the run when a picture shows up, like a full inventory.",
+                "Spots follow the game window: Link your game and spots move when its window moves.",
+                "Take short breaks (Humanize): rests a few minutes about every hour, like a person." } },
             new Sec { Glyph = "list", Title = "Sequence tab", Lines = new[] {
                 "A list of spots clicked in order. Add one with F8 over a spot.",
                 "Drag a number to move a point. Ctrl or Shift click to pick several, then Delete.",
@@ -46,10 +49,15 @@ namespace AC
             new Sec { Glyph = "bookmark", Title = "Sessions tab", Lines = new[] {
                 "Save a whole setup and load it later. Export or import to share it.",
                 "Auto-load makes a session open when its game comes to the front.",
-                "The note icon adds notes, like which world or what it farms." } },
+                "The ... button adds notes or a schedule (start by itself at 03:00, say).",
+                "Starters: ready-made setups to begin with. Adjust one, then save it as yours." } },
             new Sec { Glyph = "gear", Title = "Settings", Lines = new[] {
                 "Themes, light mode by Windows or by daytime, bigger text, sounds and your hotkeys.",
-                "Auto-pause, stop when the game closes, the status badge, backups, updates, Report a bug." } },
+                "Auto-pause, pause when you use the mouse, stop when the game closes, the status badge,",
+                "a key to record a new macro from anywhere, backups, updates and Report a bug." } },
+            new Sec { Glyph = "chart", Title = "Stats tab", Lines = new[] {
+                "Your totals, plus a history of every run: when, which session, how long, how it ended.",
+                "Click a column title to sort, type to filter, and Export saves it for Excel." } },
             new Sec { Glyph = "eye", Title = "Runs in the tray", Lines = new[] {
                 "Closing the window keeps it running with your hotkeys.",
                 "The tray icon, by the Windows clock, reopens it or quits." } },

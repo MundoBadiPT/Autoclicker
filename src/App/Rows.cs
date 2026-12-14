@@ -53,10 +53,14 @@ namespace AC
         static readonly string[] BtnNames = { "Left", "Right", "Middle" };
         static readonly string[] IconKinds = { "crosshair", "up", "down", "trash" };
 
+        protected override void OnKeyActivate() { Raise("ping"); }
+
         public PointRow(int index, ClickPoint p, bool last)
         {
             Index = index;
             P = p;
+            AccessibleName = "Point " + (index + 1) + " at " + p.X + ", " + p.Y;
+            AccessibleRole = AccessibleRole.ListItem;
             wait = new Stepper { ZoneScale = 0.78f, Decimals = 0, BackColor = RowColors.Raised };
             wait.FontPx = 12.5f;
             wait.SetRange(0, 60000);
@@ -189,20 +193,27 @@ namespace AC
     class SessionRow : SkControl
     {
         public readonly SessionInfo Info;
-        int zone = -1;      // 0 load, 1 notes, 2 link, 3 export, 4 delete
+        int zone = -1;      // 0 load, 1 more (notes, schedule, export), 2 link, 3 delete
         bool confirm;
         readonly Timer revert = new Timer { Interval = 3000 };
         readonly ToolTip tip = new ToolTip();
-        static readonly string[] Icons = { "bookmark", "link", "export", "trash" };
-        const int NIcons = 4;
+        static readonly string[] Icons = { "more", "link", "trash" };
+        const int NIcons = 3;
 
         public event Action<SessionRow, string> Act;
 
+        protected override void OnKeyActivate() { Raise("load"); }
+        protected override void OnMenuKey() { Raise("menu"); }
+
         public SessionRow(SessionInfo info)
         {
+            AccessibleRole = AccessibleRole.ListItem;
             Info = info;
             revert.Tick += (s, e) => { revert.Stop(); confirm = false; Invalidate(); };
-            if (!string.IsNullOrEmpty(info.Notes)) tip.SetToolTip(this, info.Notes);
+            string t = (info.Notes ?? "") + (info.ScheduleAt.Length > 0 ? (info.Notes.Length > 0 ? "\n" : "") + "Starts by itself: " + ScheduleForm.Describe(info.ScheduleOn, info.ScheduleAt, info.ScheduleDays) : "");
+            if (t.Length > 0) tip.SetToolTip(this, t);
+            AccessibleName = info.Name;
+            AccessibleDescription = info.Summary;
         }
 
         // rows are rebuilt often: release the tooltip window and timer, or each rebuild would leak them
@@ -212,7 +223,7 @@ namespace AC
             base.Dispose(disposing);
         }
 
-        RectangleF IconR(int k)   // k: 0 notes, 1 link, 2 export, 3 delete
+        RectangleF IconR(int k)   // k: 0 more, 1 link, 2 delete
         {
             float s = Theme.SF(28);
             return new RectangleF(Width - Theme.SF(8) - (NIcons - k) * Theme.SF(30), (Height - s) / 2f, s, s);
@@ -238,10 +249,16 @@ namespace AC
 
         void Raise(string w) { var h = Act; if (h != null) h(this, w); }
 
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Right && !Locked) Raise("menu");
+        }
+
         protected override void OnPress(Point p)
         {
             int z = ZoneAt(p);
-            if (z == 4 || (z == 0 && confirm))
+            if (z == 3 || (z == 0 && confirm))
             {
                 if (!confirm) { confirm = true; revert.Start(); Invalidate(); return; }
                 revert.Stop();
@@ -249,9 +266,8 @@ namespace AC
                 return;
             }
             if (z == 0) Raise("load");
-            else if (z == 1) Raise("notes");
+            else if (z == 1) Raise("menu");
             else if (z == 2) Raise("link");
-            else if (z == 3) Raise("export");
         }
 
         protected override void Draw(Graphics g)
@@ -266,11 +282,13 @@ namespace AC
             Theme.DrawText(g, Info.Name, Theme.F(13.5f, true), Theme.Text,
                 new RectangleF(Theme.SF(14), Theme.SF(7), textW, Height / 2f - Theme.SF(5)), StringAlignment.Near, StringAlignment.Far);
             bool hasNotes = !string.IsNullOrEmpty(Info.Notes);
+            bool sched = Info.ScheduleOn && Info.ScheduleAt.Length > 0;
+            string rest = hasNotes ? Info.Notes : Info.Summary;
             string sub = confirm ? "Click Delete again to remove it"
-                       : linked ? "Auto-loads with " + Info.AutoApp + "  \u00b7  " + (hasNotes ? Info.Notes : Info.Summary)
-                       : hasNotes ? Info.Notes
-                       : Info.Summary;
-            Theme.DrawText(g, sub, Theme.F(11.5f), confirm ? Theme.Danger1 : linked ? Theme.Accent2 : hasNotes ? Theme.Text : Theme.Muted,
+                       : sched ? ScheduleForm.Describe(true, Info.ScheduleAt, Info.ScheduleDays) + "  \u00b7  " + rest
+                       : linked ? "Auto-loads with " + Info.AutoApp + "  \u00b7  " + rest
+                       : rest;
+            Theme.DrawText(g, sub, Theme.F(11.5f), confirm ? Theme.Danger1 : linked || sched ? Theme.Accent2 : hasNotes ? Theme.Text : Theme.Muted,
                 new RectangleF(Theme.SF(14), Height / 2f + Theme.SF(1), textW, Height / 2f - Theme.SF(6)), StringAlignment.Near, StringAlignment.Near);
 
             var lr = LoadR;
@@ -285,9 +303,9 @@ namespace AC
             {
                 var ir = IconR(k);
                 bool hz = zone == k + 1 && !Locked;
-                if (hz) using (var b = new SolidBrush(k == 3 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover)) g.FillEllipse(b, ir);
-                Color c = k == 3 ? ((hz || confirm) ? Theme.Danger1 : Theme.Muted)
-                        : (k == 1 && linked) || (k == 0 && hasNotes) ? Theme.Accent2
+                if (hz) using (var b = new SolidBrush(k == 2 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover)) g.FillEllipse(b, ir);
+                Color c = k == 2 ? ((hz || confirm) ? Theme.Danger1 : Theme.Muted)
+                        : (k == 1 && linked) || (k == 0 && (hasNotes || sched)) ? Theme.Accent2
                         : hz ? Theme.Text : Theme.Muted;
                 Glyphs.Draw(g, Icons[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(15), Theme.Fade(c, Alpha));
             }
@@ -307,9 +325,14 @@ namespace AC
 
         public event Action<TargetRow, string> Act;
 
+        protected override void OnKeyActivate() { Raise("menu"); }
+        protected override void OnMenuKey() { Raise("menu"); }
+
         public TargetRow(Template t, bool enabled, bool tooBig)
         {
             T = t;
+            AccessibleName = "Picture " + t.Name;
+            AccessibleRole = AccessibleRole.ListItem;
             this.tooBig = tooBig;
             On = new ToggleSwitch { BackColor = RowColors.Raised };
             On.Checked = enabled;
@@ -471,10 +494,15 @@ namespace AC
 
         public event Action<StepRow, string> Act;
 
+        protected override void OnKeyActivate() { Raise("menu"); }
+        protected override void OnMenuKey() { Raise("menu"); }
+
         public StepRow(int index, MacroStep s, int count)
         {
             Index = index;
             S = s;
+            AccessibleName = "Step " + (index + 1) + ": " + KindNames[(int)s.Kind] + (s.NeedsKey && s.Vk > 0 ? " " + MacroStep.KeyText(s.Vk, s.Mods) : "");
+            AccessibleRole = AccessibleRole.ListItem;
             total = count;
             isLast = index >= count - 1;
             var k = s.Kind;

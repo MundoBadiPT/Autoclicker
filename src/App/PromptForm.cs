@@ -60,12 +60,12 @@ namespace AC
         }
 
         /// <summary>Shows the dialog and returns the trimmed text, or null if cancelled or empty.</summary>
-        public static string Ask(IWin32Window owner, string title, string hint, string initial)
+        public static string Ask(IWin32Window owner, string title, string hint, string initial, bool allowEmpty = false)
         {
             using (var f = new PromptForm(title, hint, initial))
             {
                 var r = owner != null ? f.ShowDialog(owner) : f.ShowDialog();
-                return r == DialogResult.OK && f.Value.Length > 0 ? f.Value : null;
+                return r == DialogResult.OK && (allowEmpty || f.Value.Length > 0) ? f.Value : null;
             }
         }
     }

@@ -73,15 +73,68 @@ namespace AC
             e.Graphics.Clear(BackColor);
             Theme.Hi(e.Graphics);
             Draw(e.Graphics);
+            // keyboard focus ring (only shown once you use the keyboard, like Windows does)
+            if (Focused && ShowFocusCues && KeyFocusable)
+            {
+                var r = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
+                using (var p = Theme.Round(r, Math.Min(Theme.SF(9), Height / 2f - 1)))
+                using (var pen = new Pen(Theme.Accent2, Theme.SF(2f)))
+                    e.Graphics.DrawPath(pen, p);
+            }
         }
 
         protected virtual void Draw(Graphics g) { }
+
+        // ---- keyboard: Tab reaches every clickable control, Enter or Space presses it ----
+
+        /// <summary>The name a screen reader says for it.</summary>
+        public virtual string AccessibleNameText { set { AccessibleName = value; } }
+
+        /// <summary>Can be reached with Tab. Default: anything you can click.</summary>
+        protected virtual bool KeyFocusable { get { return Clickable; } }
+
+        protected override void OnCreateControl()
+        {
+            base.OnCreateControl();
+            SetStyle(ControlStyles.Selectable, KeyFocusable);
+            TabStop = KeyFocusable;
+        }
+
+        /// <summary>What Enter / Space does. Default: a click in the middle.</summary>
+        protected virtual void OnKeyActivate() { OnPress(new Point(Width / 2, Height / 2)); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.Handled || locked) return;
+            if ((e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) && e.Modifiers == Keys.None)
+            {
+                OnKeyActivate();
+                e.Handled = e.SuppressKeyPress = true;
+            }
+            else if (e.KeyCode == Keys.Apps || (e.KeyCode == Keys.F10 && e.Modifiers == Keys.Shift))
+            {
+                OnMenuKey();
+                e.Handled = e.SuppressKeyPress = true;
+            }
+        }
+
+        /// <summary>The menu key (or Shift+F10): opens the control's menu, if it has one.</summary>
+        protected virtual void OnMenuKey() { }
+
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
     }
 
     /// <summary>Rounded card with a small caps title.</summary>
     public class Card : Panel
     {
         public string Title = "";
+        /// <summary>Extra words a search should find this card by.</summary>
+        public string Keywords = "";
+        bool found;
+        /// <summary>Outlined in the accent color (a search found it).</summary>
+        public bool Found { get { return found; } set { if (found != value) { found = value; Invalidate(); } } }
 
         public Card()
         {
@@ -111,6 +164,7 @@ namespace AC
                     Theme.Mix(Theme.CardBorder, Theme.Accent1, Theme.Light ? 0.35f : 0.45f), Theme.CardBorder, 60f))
                 using (var pen = new Pen(lg, 1f))
                     g.DrawPath(pen, p);
+                if (found) using (var pen = new Pen(Theme.Accent2, Theme.SF(2f))) g.DrawPath(pen, p);
             }
             if (!string.IsNullOrEmpty(Title))
             {
@@ -200,6 +254,43 @@ namespace AC
                 if (Math.Abs(sel - pos) < 0.01f) { pos = sel; anim.Stop(); }
                 Invalidate();
             };
+        }
+
+        protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (!Locked && (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right))
+            {
+                int n = sel + (e.KeyCode == Keys.Right ? 1 : -1);
+                // skip icon-only tabs that have no name? no: every segment is a real choice
+                if (n >= 0 && n < items.Length) SelectedIndex = n;
+                e.Handled = true;
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnKeyActivate() { }   // Enter / Space: nothing (arrows choose)
+
+        protected override AccessibleObject CreateAccessibilityInstance() { return new SegAcc(this); }
+
+        class SegAcc : ControlAccessibleObject
+        {
+            readonly Segmented s;
+            public SegAcc(Segmented s) : base(s) { this.s = s; }
+            public override AccessibleRole Role { get { return AccessibleRole.PageTabList; } }
+            public override string Value
+            {
+                get
+                {
+                    int i = s.sel;
+                    string t = i >= 0 && i < s.items.Length ? s.items[i] : "";
+                    if (t.Length == 0 && s.Tooltips != null && i < s.Tooltips.Length) t = s.Tooltips[i] ?? "";
+                    return t;
+                }
+                set { }
+            }
         }
 
         public int SelectedIndex
@@ -351,7 +442,19 @@ namespace AC
             }
         }
 
-        protected override void OnPress(Point p) { Checked = !Checked; }
+        protected override void OnPress(Point p) { Checked = !Checked; AccessibilityNotifyClients(AccessibleEvents.StateChange, -1); }
+
+        protected override AccessibleObject CreateAccessibilityInstance() { return new SwitchAcc(this); }
+
+        class SwitchAcc : ControlAccessibleObject
+        {
+            readonly ToggleSwitch t;
+            public SwitchAcc(ToggleSwitch t) : base(t) { this.t = t; }
+            public override AccessibleRole Role { get { return AccessibleRole.CheckButton; } }
+            public override AccessibleStates State { get { return base.State | (t.Checked ? AccessibleStates.Checked : AccessibleStates.None); } }
+            public override string DefaultAction { get { return t.Checked ? "Turn off" : "Turn on"; } }
+            public override void DoDefaultAction() { if (!t.Locked) t.Checked = !t.Checked; }
+        }
 
         protected override void Draw(Graphics g)
         {
@@ -397,7 +500,7 @@ namespace AC
                 BackColor = Theme.Track,
                 ForeColor = Theme.Text,
                 Font = Theme.F(15f, true),
-                TabStop = false
+                TabStop = true
             };
             Controls.Add(tb);
             tb.KeyDown += (s, e) =>
@@ -414,6 +517,9 @@ namespace AC
             tb.MouseUp += (s, e) => { if (selectOnUp) { tb.SelectAll(); selectOnUp = false; } };
             rep.Tick += (s, e) => { rep.Interval = 55; Step(repDir); };
         }
+
+        protected override bool KeyFocusable { get { return false; } }   // its number box takes the focus
+        public override string AccessibleNameText { set { AccessibleName = value; tb.AccessibleName = value; } }
 
         public float ZoneScale = 1f;
         float Zone { get { return Height * ZoneScale; } }

@@ -61,6 +61,7 @@ namespace AC
         protected override bool ShowWithoutActivation { get { return true; } }
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle); }
+        protected override void OnShown(EventArgs e) { base.OnShown(e); ActiveControl = null; }   // nothing focused until you press Tab
 
         protected override void OnMouseDown(MouseEventArgs e)
         {

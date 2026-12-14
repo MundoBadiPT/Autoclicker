@@ -67,6 +67,9 @@ namespace AC
     class SessionInfo
     {
         public string Name, Path, Summary, Notes = "";
+        public bool ScheduleOn;
+        public string ScheduleAt = "";
+        public int ScheduleDays;
         public string AutoApp;          // process name this session auto-loads with (null = none)
         public DateTime Modified;
     }
@@ -136,6 +139,14 @@ namespace AC
             set { Slots[CurSlot] = value ?? new List<MacroStep>(); }
         }
         public string Notes = "";                 // session notes
+        public bool BreakOn;                      // human breaks
+        public double BreakEveryMin = 60, BreakForMin = 3;
+        public bool FollowWin;                    // spots follow the game window
+        public string WinApp = "";                // its program name
+        public System.Drawing.Rectangle WinRect;                 // its inside area when the spots were set
+        public bool ScheduleOn;                   // (session files) start at a time
+        public string ScheduleAt = "";            // "HH:mm"
+        public int ScheduleDays;                  // 0 every day, 1 weekdays, 2 weekends
         public bool StopImgOn;                    // stop the run when a picture appears
         public string StopImg = "";
         public double MacroGapMs = 0;
@@ -160,6 +171,8 @@ namespace AC
         public int ThemeAuto;                     // 0 my pick, 1 follow Windows light/dark, 2 light by day (7:00-19:00)
         public string LastUpdateCheck = "";       // UTC time of the last update check
         public int UiScale;                       // 0 normal, 1 large, 2 larger
+        public bool PauseOnTouch = true;          // pause while you use the mouse yourself
+        public int HkRecord;                      // quick-record hotkey (0 = none)
         public string SkipVersion = "";
         public long StatClicks, StatMs, StatFinds, StatRuns;
         public string StatSince = "";
@@ -191,6 +204,14 @@ namespace AC
                 if (File.Exists(path)) { s.Parse(File.ReadAllLines(path, Encoding.UTF8)); s.Loaded = true; }
             }
             catch { }
+            return s;
+        }
+
+        /// <summary>A setup from text lines (used for the built-in starter sessions).</summary>
+        public static Settings FromLines(IEnumerable<string> lines)
+        {
+            var s = new Settings();
+            s.Parse(lines);
             return s;
         }
 
@@ -274,6 +295,25 @@ namespace AC
                     case "stopAtOn": StopAtOn = v == "1"; break;
                     case "stopAt": StopAt = v; break;
                     case "humanOn": HumanOn = v == "1"; break;
+                    case "breakOn": BreakOn = v == "1"; break;
+                    case "breakEvery": if (isDbl && d >= 1 && d <= 1440) BreakEveryMin = d; break;
+                    case "breakFor": if (isDbl && d >= 0.25 && d <= 240) BreakForMin = d; break;
+                    case "followWin": FollowWin = v == "1"; break;
+                    case "winApp": WinApp = v; break;
+                    case "winRect":
+                    {
+                        var r = v.Split(',');
+                        int a1, a2, a3, a4;
+                        if (r.Length == 4 && int.TryParse(r[0], NumberStyles.Integer, Inv, out a1) && int.TryParse(r[1], NumberStyles.Integer, Inv, out a2)
+                            && int.TryParse(r[2], NumberStyles.Integer, Inv, out a3) && int.TryParse(r[3], NumberStyles.Integer, Inv, out a4) && a3 > 0 && a4 > 0)
+                            WinRect = new System.Drawing.Rectangle(a1, a2, a3, a4);
+                        break;
+                    }
+                    case "scheduleOn": ScheduleOn = v == "1"; break;
+                    case "scheduleAt": ScheduleAt = v; break;
+                    case "scheduleDays": if (isInt) ScheduleDays = Math.Max(0, Math.Min(2, n)); break;
+                    case "pauseOnTouch": PauseOnTouch = v == "1"; break;
+                    case "hkRecord": if (isInt) HkRecord = n; break;
                     case "humanPct": if (isDbl && d >= 0) HumanPct = d; break;
                     case "humanPx": if (isDbl && d >= 0) HumanPx = d; break;
                     case "hkStart": if (isInt) HkStart = n; break;
@@ -455,6 +495,9 @@ namespace AC
                 "runForOn=" + (RunForOn ? 1 : 0), "runForMin=" + RunForMin.ToString(Inv),
                 "stopAtOn=" + (StopAtOn ? 1 : 0), "stopAt=" + StopAt,
                 "humanOn=" + (HumanOn ? 1 : 0), "humanPct=" + HumanPct.ToString(Inv), "humanPx=" + HumanPx.ToString(Inv),
+                "breakOn=" + (BreakOn ? 1 : 0), "breakEvery=" + BreakEveryMin.ToString(Inv), "breakFor=" + BreakForMin.ToString(Inv),
+                "followWin=" + (FollowWin ? 1 : 0), "winApp=" + OneLine(WinApp),
+                "winRect=" + WinRect.X.ToString(Inv) + "," + WinRect.Y.ToString(Inv) + "," + WinRect.Width.ToString(Inv) + "," + WinRect.Height.ToString(Inv),
                 "macro=" + StepsText(Slots[0]), "macro2=" + StepsText(Slots[1]), "macro3=" + StepsText(Slots[2]), "macro4=" + StepsText(Slots[3]),
                 "slotName1=" + OneLine(SlotNames[0]), "slotName2=" + OneLine(SlotNames[1]), "slotName3=" + OneLine(SlotNames[2]), "slotName4=" + OneLine(SlotNames[3]),
                 "slotKey1=" + SlotKeys[0], "slotKey2=" + SlotKeys[1], "slotKey3=" + SlotKeys[2], "slotKey4=" + SlotKeys[3], "macroSlot=" + CurSlot,
@@ -478,7 +521,7 @@ namespace AC
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0),
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "failsafe=" + (Failsafe ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
-                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause,
+                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + ThemeIdx, "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion,
@@ -508,9 +551,12 @@ namespace AC
             Directory.CreateDirectory(SessionsDir);
             string path = SessionPath(name);
             string app = ReadAutoApp(path);   // keep an existing auto-load link and notes when overwriting
-            string notes = File.Exists(path) ? LoadFrom(path).Notes : "";
+            var old = File.Exists(path) ? LoadFrom(path) : null;
+            string notes = old != null ? old.Notes : "";
             var lines = SessionLines();
             if (!string.IsNullOrEmpty(notes)) lines.Add("notes=" + OneLine(notes));
+            if (old != null && old.ScheduleAt.Length > 0)
+                lines.AddRange(new[] { "scheduleOn=" + (old.ScheduleOn ? 1 : 0), "scheduleAt=" + old.ScheduleAt, "scheduleDays=" + old.ScheduleDays });
             if (!string.IsNullOrEmpty(app)) lines.Add("autoApp=" + app);
             File.WriteAllLines(path, lines, Encoding.UTF8);
         }
@@ -528,6 +574,14 @@ namespace AC
         }
 
         /// <summary>Link a session to an app (process name), or unlink with null. A process links to one session only.</summary>
+        /// <summary>Writes a session's schedule (time "HH:mm", empty = none).</summary>
+        public static void SetSchedule(string path, bool on, string at, int days)
+        {
+            var lines = File.ReadAllLines(path, Encoding.UTF8).Where(l => !l.StartsWith("scheduleOn=") && !l.StartsWith("scheduleAt=") && !l.StartsWith("scheduleDays=")).ToList();
+            if (!string.IsNullOrEmpty(at)) lines.AddRange(new[] { "scheduleOn=" + (on ? 1 : 0), "scheduleAt=" + at, "scheduleDays=" + days });
+            File.WriteAllLines(path, lines, Encoding.UTF8);
+        }
+
         /// <summary>Writes a session's notes (empty = none).</summary>
         public static void SetNotes(string path, string notes)
         {
@@ -623,6 +677,7 @@ namespace AC
                         Path = f,
                         Summary = s.Summary(),
                         Notes = s.Notes,
+                        ScheduleOn = s.ScheduleOn, ScheduleAt = s.ScheduleAt, ScheduleDays = s.ScheduleDays,
                         AutoApp = ReadAutoApp(f),
                         Modified = File.GetLastWriteTime(f)
                     });
@@ -643,6 +698,8 @@ namespace AC
             HoldOn = s.HoldOn; HoldSec = s.HoldSec; StartDelaySec = s.StartDelaySec;
             RunForOn = s.RunForOn; RunForMin = s.RunForMin; StopAtOn = s.StopAtOn; StopAt = s.StopAt;
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx;
+            BreakOn = s.BreakOn; BreakEveryMin = s.BreakEveryMin; BreakForMin = s.BreakForMin;
+            FollowWin = s.FollowWin; WinApp = s.WinApp; WinRect = s.WinRect;
             for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; }
             CurSlot = s.CurSlot; MacroGapMs = s.MacroGapMs; MacroSpeed = s.MacroSpeed;
             StopImgOn = s.StopImgOn; StopImg = s.StopImg;

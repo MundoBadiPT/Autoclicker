@@ -2,7 +2,7 @@
 set -e
 cd "$(dirname "$0")"
 API=/usr/lib/mono/4.8-api
-REFS="-noconfig -nostdlib -r:$API/mscorlib.dll -r:$API/System.dll -r:$API/System.Core.dll -r:$API/System.Drawing.dll -r:$API/System.Windows.Forms.dll"
+REFS="-noconfig -nostdlib -r:$API/Accessibility.dll -r:$API/mscorlib.dll -r:$API/System.dll -r:$API/System.Core.dll -r:$API/System.Drawing.dll -r:$API/System.Windows.Forms.dll"
 mkdir -p out
 VER=$(grep -oP 'Version = "\K[0-9.]+' src/Common/AppInfo.cs)
 NOTES=""

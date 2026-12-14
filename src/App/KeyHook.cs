@@ -84,6 +84,9 @@ namespace AC
         public event Action<int, bool, int, int> Button;
         /// <summary>wheel delta (+ up, - down), x, y</summary>
         public event Action<int, int, int> Wheel;
+        /// <summary>You moved or used the mouse yourself (not a program sending input).</summary>
+        public event Action Touched;
+        int lastX = int.MinValue, lastY;
 
         public MouseHook()
         {
@@ -103,6 +106,19 @@ namespace AC
                     int x = Marshal.ReadInt32(lParam), y = Marshal.ReadInt32(lParam, 4);
                     int data = Marshal.ReadInt32(lParam, 8);
                     IntPtr extra = Marshal.ReadIntPtr(lParam, IntPtr.Size == 8 ? 24 : 20);
+                    int flags = Marshal.ReadInt32(lParam, 12);
+                    var th = Touched;
+                    if (th != null && extra != KeyHook.OwnMarker && (flags & 1) == 0)   // 1 = injected by a program
+                    {
+                        int m = wParam.ToInt32();
+                        if (m == 0x200)
+                        {
+                            // ignore tiny sensor jitter: count it as you using the mouse after a few pixels
+                            if (lastX == int.MinValue) { lastX = x; lastY = y; }
+                            else if (Math.Abs(x - lastX) + Math.Abs(y - lastY) > 6) { lastX = x; lastY = y; th(); }
+                        }
+                        else th();
+                    }
                     if (extra != KeyHook.OwnMarker)
                     {
                         switch (wParam.ToInt32())
