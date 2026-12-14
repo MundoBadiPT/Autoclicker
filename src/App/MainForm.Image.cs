@@ -113,6 +113,7 @@ namespace AC
                 LayoutImagePage();
             };
             LayoutImagePage();
+            BuildImageDetails(pg);
 
             try
             {
@@ -308,7 +309,7 @@ namespace AC
             if (!Fits(t)) return "Bigger than the area";
             if (!cfg.IsImgOn(t.Name)) return t.Group == Template.HiddenGroup ? "Hidden" : "Off";
             string where = cfg.ImgGroup.Length == 0 && t.Group.Length > 0 ? t.Group + " · " : "";
-            return where + (t.IsColor ? "Color" : t.W + " × " + t.H);
+            return where + (OptLine(t) ?? (t.IsColor ? "Color" : t.W + " × " + t.H));
         }
 
         void TogglePicture(Template t)
@@ -517,7 +518,8 @@ namespace AC
             if (ClickEngine.IsRunning) return;
             bool hidden = t.Group == Template.HiddenGroup;
             var m = DarkMenu();
-            AddItem(m, cfg.IsImgOn(t.Name) ? "Turn off" : "Turn on", () => TogglePicture(t), true, true);
+            AddItem(m, "Details: click spot, action, trim...", () => OpenPictureDetails(t), true, true);
+            AddItem(m, cfg.IsImgOn(t.Name) ? "Turn off" : "Turn on", () => TogglePicture(t));
             AddItem(m, "Test now", () =>
             {
                 try { using (var f = new ImageFinder()) Flash(TestPicture(f, t) ? "Found \"" + t.Name + "\"" : "\"" + t.Name + "\" isn't on screen right now"); }
@@ -557,6 +559,7 @@ namespace AC
 
         void DeletePicture(Template t)
         {
+            if (detT == t) { edDirty = false; ClosePictureDetails(); }
             try
             {
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(t.Path,
@@ -567,19 +570,22 @@ namespace AC
             Flash("Moved \"" + t.Name + "\" to the Recycle Bin");
         }
 
-        void RenamePicture(Template t)
+        /// <summary>Asks for a new name and renames the file. Gives its new path (null if nothing changed).</summary>
+        string RenamePicture(Template t)
         {
+            if (t == null) return null;
             string raw = PromptForm.Ask(this, "Rename picture", "New name", t.Name);
             string name = CleanFolderName(raw);
-            if (name == null || name == t.Name) { if (raw != null && name == null) Flash("That name can't be used"); return; }
+            if (name == null || name == t.Name) { if (raw != null && name == null) Flash("That name can't be used"); return null; }
             string dest = Path.Combine(Path.GetDirectoryName(t.Path), name + Path.GetExtension(t.Path));
-            if (File.Exists(dest)) { Flash("There's already a picture named \"" + name + "\" there"); return; }
+            if (File.Exists(dest)) { Flash("There's already a picture named \"" + name + "\" there"); return null; }
             try { File.Move(t.Path, dest); }
-            catch (Exception ex) { Flash("Couldn't rename it: " + ex.Message); return; }
+            catch (Exception ex) { Flash("Couldn't rename it: " + ex.Message); return null; }
             RenamePictureUses(t.Name, name);
             RefreshTargets();
             cfg.Save();
             Flash("Renamed to \"" + name + "\". Macro steps that use it were updated.");
+            return dest;
         }
 
         /// <summary>Keeps everything that names a picture pointing at it after a rename: on/off, order, macro steps, the stop picture.</summary>
@@ -590,6 +596,8 @@ namespace AC
             cfg.SetImgOn(newName, wasOn);
             for (int i = 0; i < cfg.ImgOrder.Count; i++) if (cfg.ImgOrder[i] == oldName) cfg.ImgOrder[i] = newName;
             if (cfg.StopImg == oldName) cfg.StopImg = newName;
+            PicOpt po;
+            if (cfg.ImgOpts.TryGetValue(oldName, out po)) { cfg.ImgOpts.Remove(oldName); cfg.ImgOpts[newName] = po; }
             foreach (var slot in cfg.Slots)
                 foreach (var st in slot)
                 {

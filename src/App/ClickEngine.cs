@@ -33,6 +33,7 @@ namespace AC
         public bool AreaWindow;       // find image: look inside the window in front (its area is read on every look)
         public int ScanMs = 60;       // find image: look again about this often when nothing is found
         public int AfterClickMs;      // find image, click once: rest this long after each click
+        public Dictionary<Template, PicOpt> Opts = new Dictionary<Template, PicOpt>();   // find image: each picture's own options
         // quality of life
         public int HoldClickMs;       // > 0: hold each click this long (hold-click mode)
         public int JitterPct;         // humanize: +/- this % on every wait
@@ -511,6 +512,13 @@ namespace AC
             Rectangle lastWin = Rectangle.Empty;
             int scanMs = Math.Max(5, job.ScanMs);
             Point? returnTo = null;   // keep-clicking: where the mouse was before we started on a target
+            var opts = job.Opts ?? new Dictionary<Template, PicOpt>();
+            var none = new PicOpt();
+            Func<Template, PicOpt> optOf = t => { PicOpt o; return t != null && opts.TryGetValue(t, out o) ? o : none; };
+            var cooled = new Dictionary<Template, int>();   // picture -> when its cooldown ends
+            Template stableT = null; Point stableAt = Point.Empty; int stableSince = 0;
+            Func<Template, int> levelOf = t => { var o = optOf(t); return o.Level >= 0 ? o.Level : job.MatchLevel; };
+            Func<Template, bool> skip = t => { int until; return cooled.TryGetValue(t, out until) && Environment.TickCount - until < 0; };
             try
             {
                 using (var finder = new ImageFinder())
@@ -529,10 +537,26 @@ namespace AC
                             area = FrontWindowArea(ref lastWin);
                             if (area.IsEmpty) { Thread.Sleep(200); continue; }   // nothing in front (desktop, a minimized game)
                         }
-                        try { found = finder.Find(job.Targets, area, job.MatchLevel, Exclude, out hit, out which); }
+                        try { found = finder.Find(job.Targets, area, job.MatchLevel, Exclude, out hit, out which, levelOf, cooled.Count > 0 ? skip : null); }
                         catch { Thread.Sleep(400); continue; } // screen locked, UAC prompt, etc.
                         int ms = (int)sw.ElapsedMilliseconds;
                         lock (statLock) { lastScanMs = ms; lastFound = found ? which.Name : null; if (found) lastPos = hit; }
+
+                        if (found)
+                        {
+                            var o = optOf(which);
+                            if (o.SpotX >= 0 && !which.IsColor)
+                                hit = new Point(hit.X + Math.Min(o.SpotX, which.W - 1) - which.W / 2, hit.Y + Math.Min(o.SpotY, which.H - 1) - which.H / 2);
+                            // "must be on screen for": wait until the same picture stays put long enough
+                            if (o.StableMs > 0)
+                            {
+                                bool same = which == stableT && Math.Abs(hit.X - stableAt.X) < 12 && Math.Abs(hit.Y - stableAt.Y) < 12;
+                                if (!same) { stableT = which; stableAt = hit; stableSince = Environment.TickCount; }
+                                if (Environment.TickCount - stableSince < o.StableMs) { Thread.Sleep(Math.Max(10, Math.Min(scanMs, 50))); continue; }
+                            }
+                            else stableT = null;
+                        }
+                        else stableT = null;
 
                         if (!found)
                         {
@@ -550,7 +574,9 @@ namespace AC
                             if (!same)
                             {
                                 Interlocked.Increment(ref finds);
-                                ClickTarget(Jitter(hit), job);
+                                var o = optOf(which);
+                                ClickTarget(Jitter(hit), job, o);
+                                if (o.CooldownMs > 0) cooled[which] = Environment.TickCount + o.CooldownMs;
                                 lastClick = hit; holding = true;
                                 long c = Interlocked.Increment(ref clicks);
                                 if (job.MaxClicks > 0 && c >= job.MaxClicks) { End(EndReason.Limit); return; }
@@ -564,19 +590,24 @@ namespace AC
                             if (!seen) { seen = true; Interlocked.Increment(ref finds); }
                             if (job.ReturnMouse && !returnTo.HasValue) { Point o; if (GetCursorPos(out o)) returnTo = o; }
                             var at = Jitter(hit);
-                            if (!CursorAt(at.X, at.Y))
+                            var ko = optOf(which);
+                            if (ko.Action != 5 && !CursorAt(at.X, at.Y))
                             {
                                 EnsureActive(at);
                                 MoveReal(at.X, at.Y);
                                 Thread.Sleep(SettleMs);
                             }
+                            if (ko.Action == 4) { Thread.Sleep(Math.Max(10, scanMs)); continue; }   // just move there
+                            int kb = ko.Action == 1 || ko.Action == 3 ? 0 : ko.Action == 2 ? 1 : job.Button;
+                            bool kd = ko.Action == 3 || (ko.Action == 0 && job.Double);
                             int hold = job.HoldClickMs > 0 ? job.HoldClickMs
                                      : Math.Max(20, (int)Math.Min(HoldMs, interval * 0.45)); // >= 1 game frame
                             var burst = Stopwatch.StartNew();
                             double next = 0;
                             while (running && !Held() && burst.ElapsedMilliseconds < 250 && !TimeUp())
                             {
-                                PressN(job.Button, job.Double, Vary(hold));
+                                if (ko.Action == 5) KeyCombo(ko.Vk, 0, Vary(40));
+                                else PressN(kb, kd, Vary(hold));
                                 long c = Interlocked.Increment(ref clicks);
                                 if (job.MaxClicks > 0 && c >= job.MaxClicks) { End(EndReason.Limit); return; }
                                 if (job.HoldClickMs > 0) next = burst.Elapsed.TotalMilliseconds + Vary(Gap(job, interval));
@@ -616,14 +647,24 @@ namespace AC
         }
 
         /// <summary>One careful click on a found image: activate its window, glide there, press, release, (go back).</summary>
-        static void ClickTarget(Point p, ClickJob job)
+        static void ClickTarget(Point p, ClickJob job, PicOpt o)
         {
+            if (o.Action == 5)
+            {
+                // press a key: the mouse stays where it is
+                EnsureActive(p);
+                KeyCombo(o.Vk, 0, job.HoldClickMs > 0 ? job.HoldClickMs : Vary(40));
+                return;
+            }
             Point old = Point.Empty;
-            bool back = job.ReturnMouse && GetCursorPos(out old);
+            bool back = o.Action != 4 && job.ReturnMouse && GetCursorPos(out old);
             EnsureActive(p);
             MoveReal(p.X, p.Y);
             Thread.Sleep(SettleMs);
-            PressN(job.Button, job.Double, job.HoldClickMs > 0 ? job.HoldClickMs : Vary(HoldMs));
+            if (o.Action == 4) return;   // just move there
+            int button = o.Action == 1 || o.Action == 3 ? 0 : o.Action == 2 ? 1 : job.Button;
+            bool dbl = o.Action == 3 || (o.Action == 0 && job.Double);
+            PressN(button, dbl, job.HoldClickMs > 0 ? job.HoldClickMs : Vary(HoldMs));
             if (back)
             {
                 Thread.Sleep(AfterMs);
