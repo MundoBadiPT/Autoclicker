@@ -2539,6 +2539,7 @@ namespace AC
                     return;
                 case "changed":
                     if (st[i].IsJump) { MacroStep.BindJumps(st); row.Invalidate(); }
+                    { string bad = MathProblem(st[i]); if (bad != null) Flash("Step " + (i + 1) + ": " + bad); }
                     cfg.Save();
                     StepsCommitted(true, i);
                     return;
@@ -2547,6 +2548,9 @@ namespace AC
                     return;
                 case "slot":
                     ShowRunMacroMenu(row);
+                    return;
+                case "cond":
+                    EditCondition(i);
                     return;
                 case "toggle":
                     SetStepsOff(new List<int> { i }, st[i].Off);   // the row already flipped it
@@ -2599,13 +2603,15 @@ namespace AC
             "If:  check a picture or a pixel, and jump to another step if it's true",
             "Counter:  count how often it's reached, then stop or jump (stop after 50 sells)",
             "Find any:  wait for one of several pictures, then go where that one says",
-            "Run macro:  play another of your macros once, then carry on here"
+            "Run macro:  play another of your macros once, then carry on here",
+            "Set:  math with variables (gold = gold + 10, count++)",
+            "Read number:  read a number on screen into a variable (HP, gold...)"
         };
 
         void ShowKindMenu(StepRow row)
         {
             var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
-            int[][] groups = { new[] { 0, 1, 2, 3, 4 }, new[] { 6, 7, 8, 9 }, new[] { 5, 11, 12, 15 }, new[] { 13, 10, 14, 16 } };
+            int[][] groups = { new[] { 0, 1, 2, 3, 4 }, new[] { 6, 7, 8, 9 }, new[] { 5, 11, 12, 15 }, new[] { 13, 10, 14, 16 }, new[] { 17, 18 } };
             foreach (var grp in groups)
             {
                 if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
@@ -2641,6 +2647,9 @@ namespace AC
             if (k == StepKind.If) { s.Button = 0; s.Target = Math.Max(1, Math.Min(cfg.Steps.Count, s.Target == 0 ? 1 : s.Target)); }
             if (k == StepKind.Counter) { s.Button = 0; s.Count = Math.Max(1, s.Count <= 1 ? 50 : s.Count); s.Target = Math.Max(1, Math.Min(cfg.Steps.Count, s.Target == 0 ? 1 : s.Target)); }
             if (k == StepKind.FindAny) { s.Text = ""; s.Count = 0; s.Ms = 0; s.Button = 0; }
+            if (k == StepKind.SetVar) s.Text = "";
+            if (k == StepKind.ReadNumber) { s.Text = "hp"; s.Button = 0; s.At = false; }
+            if (k == StepKind.If && s.Button == 4) s.Text = "";
             if (k == StepKind.RunMacro)
             {
                 // the first other macro that has steps, or the next one
@@ -2653,6 +2662,7 @@ namespace AC
             StepsCommitted();
             if (IsKeyStep(k) && s.Vk <= 0) BeginStepCapture(i);
             else if (k == StepKind.Type) Flash("Type the text in step " + (i + 1));
+            else if (k == StepKind.SetVar) Flash("Step " + (i + 1) + ": write the math, like  gold = gold + 10  or  count++");
             else if (s.NeedsSpot && !s.At) BeginInvoke(new Action(() => PickStepSpot(i)));
             else if (s.UsesPictures && string.IsNullOrEmpty(s.Text)) BeginInvoke(new Action(() => { if (i < stepList.Rows.Count) ShowImageMenu((StepRow)stepList.Rows[i]); }));
             else if (k == StepKind.RunMacro) Flash("Step " + (i + 1) + " plays " + cfg.SlotNames[s.Count] + " once, then carries on. Click its name to pick another.");
@@ -2917,6 +2927,36 @@ namespace AC
             StepsCommitted();
             Flash(which.Count == 1 ? "Step " + (which[0] + 1) + (off ? " is off. The run skips it." : " is on again")
                                    : which.Count + " steps " + (off ? "turned off" : "turned on"));
+        }
+
+        /// <summary>What's wrong with a Set, If "Math" or Read number step (null if nothing).</summary>
+        static string MathProblem(MacroStep st)
+        {
+            string err = null, name;
+            Func<Func<string, double>, double> v;
+            Func<Func<string, double>, bool> t;
+            if (st.Kind == StepKind.SetVar) Vars.TryParseSet(st.Text, out name, out v, out err);
+            else if (st.IsMathIf) Vars.TryParseCondition(st.Text, out t, out err);
+            else if (st.Kind == StepKind.ReadNumber && !Vars.IsName((st.Text ?? "").Trim()))
+                err = "give the number a name (letters, digits and _), like hp";
+            return err;
+        }
+
+        /// <summary>If "Math": edit its check, like "hp &lt; 30".</summary>
+        void EditCondition(int i)
+        {
+            if (i < 0 || i >= cfg.Steps.Count || ClickEngine.IsRunning || recording) return;
+            var st = cfg.Steps[i];
+            string t = PromptForm.Ask(this, "Check for step " + (i + 1),
+                "Compare variables and numbers: hp < 30,  gold >= 1000,  count = 10,  a != b. Then it goes to step " + st.Target + ".", st.Text ?? "");
+            if (t == null) return;
+            Func<Func<string, double>, bool> test; string err;
+            if (!Vars.TryParseCondition(t, out test, out err)) { Flash(err); return; }
+            st.Text = t.Trim();
+            if (i < stepList.Rows.Count) stepList.Rows[i].Invalidate();
+            cfg.Save();
+            StepsCommitted();
+            Flash("Step " + (i + 1) + ": if " + st.Text + ", go to step " + st.Target);
         }
 
         /// <summary>Points a Repeat / If / Counter at step <paramref name="to"/> (by its note, so it follows the step).</summary>
@@ -3416,10 +3456,12 @@ namespace AC
                             case StepKind.Repeat: what = "go back to step " + st.Target + GotoText(st) + " (" + st.Count + " times in total)"; break;
                             case StepKind.WaitColor: what = "wait for this pixel's color"; break;
                             case StepKind.WaitImage: what = "wait for \"" + st.Text + "\""; at = null; break;
-                            case StepKind.If: what = "check " + (st.Button < 2 ? "\"" + st.Text + "\"" : "this pixel") + ", maybe jump to step " + st.Target + GotoText(st); if (st.Button < 2) at = null; break;
+                            case StepKind.If: what = "check " + (st.IsMathIf ? st.Text : st.Button < 2 ? "\"" + st.Text + "\"" : "this pixel") + ", maybe jump to step " + st.Target + GotoText(st); if (st.Button < 2) at = null; break;
                             case StepKind.Counter: what = "count to " + st.Count + ", then " + (st.Button == 0 ? "stop" : "go to step " + st.Target + GotoText(st)); break;
                             case StepKind.FindAny: what = "wait for any of " + string.Join(", ", st.Pictures().Select(p => "\"" + p + "\"")); at = null; break;
                             case StepKind.RunMacro: what = "play " + cfg.SlotNames[Math.Max(0, Math.Min(Settings.SlotCount - 1, st.Count))] + " once"; break;
+                            case StepKind.SetVar: what = "set " + st.Text; at = null; break;
+                            case StepKind.ReadNumber: what = "read the number here into " + st.Text; break;
                             default: what = st.Kind.ToString(); break;
                         }
                         items.Add(I(at, "K" + (i + 1), n + what, ms));
@@ -4183,6 +4225,24 @@ namespace AC
             if (ClickEngine.IsRunning || recording || i < 0 || i >= cfg.Steps.Count) return;
             var st = cfg.Steps[i];
             string n = (i + 1).ToString();
+            if (st.Kind == StepKind.ReadNumber)
+            {
+                Bitmap crop = null;
+                Rectangle? r = WithWindowHidden(() => PickOverlay.PickRegion("Step " + n + ": drag a box around the number (a little room around it helps).     Esc to cancel", false, out crop));
+                if (!r.HasValue) { if (crop != null) crop.Dispose(); return; }
+                st.X = r.Value.Left; st.Y = r.Value.Top; st.X2 = r.Value.Right; st.Y2 = r.Value.Bottom;
+                st.At = true;
+                string seen = null;
+                if (crop != null) using (crop) seen = Ocr.ReadImage(crop);
+                double v;
+                if (i < stepList.Rows.Count) stepList.Rows[i].Invalidate();
+                cfg.Save();
+                StepsCommitted();
+                if (seen == null) Flash("Area set. " + (Ocr.Problem.Length > 0 ? Ocr.Problem : "Windows couldn't read it"));
+                else if (Ocr.ParseNumber(seen, st.Button == 1, out v)) Flash("Area set. It reads " + Vars.Show(v) + (seen.Trim().Length < 30 ? " (\"" + seen.Trim() + "\")" : ""));
+                else Flash("Area set, but no number in it right now" + (seen.Trim().Length > 0 ? " (reads \"" + (seen.Trim().Length > 30 ? seen.Trim().Substring(0, 30) : seen.Trim()) + "\")" : ""));
+                return;
+            }
             if (st.Kind == StepKind.Drag)
             {
                 Point? a = WithWindowHidden(() => PickOverlay.Pick("Step " + n + ": click where the drag STARTS.     Esc to cancel"));
@@ -4954,6 +5014,10 @@ namespace AC
                 string problem = null;
                 int bad = macroSteps.FindIndex(st => !st.Off && (st.Kind == StepKind.Press || st.Kind == StepKind.Hold || st.Kind == StepKind.Down || st.Kind == StepKind.Up) && st.Vk <= 0);
                 int noSpot = macroSteps.FindIndex(st => !st.Off && st.NeedsSpot && !st.At);
+                int badMath = macroSteps.FindIndex(st => !st.Off && MathProblem(st) != null);
+                if (badMath >= 0) problem = "Step " + (badMath + 1) + ": " + MathProblem(macroSteps[badMath]);
+                else if (cfg.Slots.Any(sl => sl.Any(st => !st.Off && st.Kind == StepKind.ReadNumber)) && !Ocr.Available)
+                    problem = "Read number can't work here: " + Ocr.Problem;
                 int noSub = macroSteps.FindIndex(st => !st.Off && st.Kind == StepKind.RunMacro && (st.Count < 0 || st.Count >= Settings.SlotCount || cfg.Slots[st.Count].Count == 0));
                 if (noSub >= 0) problem = "Step " + (noSub + 1) + " plays " + cfg.SlotNames[Math.Max(0, Math.Min(Settings.SlotCount - 1, macroSteps[noSub].Count))] + ", which has no steps";
                 if (macroSteps.Count == 0) problem = cfg.SlotNames[slot] + " has no steps yet (Macro tab)";
@@ -5292,6 +5356,7 @@ namespace AC
                 if (lastEnd == EndReason.GameClosed) Log.Info("Stopped: the game window closed");
                 if (lastEnd == EndReason.Picture) Log.Info("Stopped: the stop picture appeared");
                 Log.Info("Run ended: " + lastEnd + ", " + n + " actions, " + Dur((int)Math.Min(int.MaxValue, ClickEngine.RunMs)));
+                if (runIsTest && ClickEngine.VarsText.Length > 0) Flash("Test: " + ClickEngine.VarsText);
                 if (!runIsTest && (n > 0 || fnd > 0 || ClickEngine.RunMs > 1000))
                 {
                     var rr = new RunRecord { When = runStarted, Session = currentSession ?? "", What = runWhat, Ms = ClickEngine.RunMs, Actions = n, Finds = fnd, Ended = EndText(lastEnd) };
@@ -5371,7 +5436,8 @@ namespace AC
                 if (MacroUi)
                 {
                     int cp = Math.Max(0, ClickEngine.CurrentPoint);
-                    status = RunLabel() + "Step " + (cp + 1) + " of " + runStepCount + RunNote(cp) + "  ·  round " + (ClickEngine.Rounds + 1);
+                    status = RunLabel() + "Step " + (cp + 1) + " of " + runStepCount + RunNote(cp) + "  ·  round " + (ClickEngine.Rounds + 1)
+                           + (ClickEngine.VarsText.Length > 0 ? "  ·  " + ClickEngine.VarsText : "");
                 }
                 else if (seq)
                 {

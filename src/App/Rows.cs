@@ -489,7 +489,7 @@ namespace AC
         /// <summary>Thumbnail of a picture in the Images folder, by name (set by the main window).</summary>
         public static Func<string, Bitmap> ImageThumb;
         readonly ToolTip tip = new ToolTip();
-        public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color", "Image", "If", "Counter", "Find any", "Run macro" };
+        public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color", "Image", "If", "Counter", "Find any", "Run macro", "Set", "Read" };
         /// <summary>A macro's name by its number (set by the main window), for "Run macro" steps.</summary>
         public static Func<int, string> SlotName = k => "Macro " + (k + 1);
         static readonly string[] BtnNames = { "Left", "Right", "Middle" };
@@ -612,11 +612,15 @@ namespace AC
                 }
                 Controls.Add(num);
             }
-            if (k == StepKind.Type)
+            if (k == StepKind.Type || k == StepKind.SetVar || k == StepKind.ReadNumber)
             {
-                text = new InputBox { BackColor = RowColors.Raised, Placeholder = "Text to type" };
+                text = new InputBox { BackColor = RowColors.Raised,
+                    Placeholder = k == StepKind.SetVar ? "gold = gold + 10" : k == StepKind.ReadNumber ? "into" : "Text to type" };
                 text.Box.Font = Theme.F(12.5f);
-                text.Box.MaxLength = 500;
+                text.Box.MaxLength = k == StepKind.Type ? 500 : k == StepKind.ReadNumber ? Vars.MaxNameLength : 120;
+                if (k == StepKind.SetVar) tip.SetToolTip(text.Box, "Math with variables: gold = gold + 10,  hp -= 5,  count++,  x = random(1, 6)");
+                else if (k == StepKind.ReadNumber) tip.SetToolTip(text.Box, "The variable that gets the number (like hp). Use it in If (hp < 30), Set or Type ({hp}).");
+                else tip.SetToolTip(text.Box, "Put a variable's value in with {name}, like Gold: {gold}");
                 text.Box.Text = s.Text ?? "";
                 text.Box.TextChanged += (o, e) => { S.Text = text.Box.Text; };
                 text.Box.Leave += (o, e) => Raise("changed");
@@ -678,6 +682,8 @@ namespace AC
                         return new RectangleF(Theme.SF(230), PillY, DetailsEnd - Theme.SF(230), Theme.SF(28));
                     case StepKind.RunMacro:
                         return new RectangleF(Theme.SF(116), PillY, DetailsEnd - Theme.SF(116), Theme.SF(28));
+                    case StepKind.ReadNumber:
+                        return new RectangleF(Theme.SF(212), PillY, Theme.SF(46), Theme.SF(28));
                     case StepKind.If:
                         return new RectangleF(Theme.SF(116), PillY, Theme.SF(58), Theme.SF(28));
                     case StepKind.Counter:
@@ -711,12 +717,17 @@ namespace AC
                     case StepKind.WaitColor:
                         return new RectangleF(Theme.SF(116), PillY, Theme.SF(120), Theme.SF(28));
                     case StepKind.If:
-                        if (S.Button >= 2) return new RectangleF(Theme.SF(178), PillY, Theme.SF(70), Theme.SF(28));
+                        if (S.Button == 2 || S.Button == 3) return new RectangleF(Theme.SF(178), PillY, Theme.SF(70), Theme.SF(28));
                         break;
+                    case StepKind.ReadNumber:
+                        return new RectangleF(Theme.SF(116), PillY, Theme.SF(92), Theme.SF(28));
                 }
                 return RectangleF.Empty;
             }
         }
+
+        /// <summary>If "Math": the condition, like "hp &lt; 30" (click to edit).</summary>
+        RectangleF CondPill { get { return S.IsMathIf ? new RectangleF(Theme.SF(178), PillY, Theme.SF(70), Theme.SF(28)) : RectangleF.Empty; } }
 
         RectangleF ClearSpot
         {
@@ -766,8 +777,11 @@ namespace AC
                     if (num != null) num.SetBounds(Theme.S(152), y, Theme.S(80), h);
                     if (num2 != null) num2.SetBounds(Theme.S(252), y, Math.Min(Theme.S(90), end - Theme.S(252)), h);
                     break;
-                case StepKind.Type:
+                case StepKind.Type: case StepKind.SetVar:
                     if (text != null) text.SetBounds(x, y, Math.Max(Theme.S(60), end - x), h);
+                    break;
+                case StepKind.ReadNumber:
+                    if (text != null) text.SetBounds(Theme.S(262), y, Math.Max(Theme.S(50), end - Theme.S(262)), h);
                     break;
                 default:
                     if (Kc != null) Kc.SetBounds(x, y, Math.Min(Theme.S(190), end - x), h);
@@ -803,6 +817,7 @@ namespace AC
             if (ImagePill.Contains(p)) return 7;
             if (OptPill.Contains(p)) return 1;
             if (Icon(0).Contains(p)) return 8;
+            if (CondPill.Contains(p)) return 11;
             if (RangeRect.Contains(p)) return 10;
             for (int k = 1; k < IconCount; k++) if (Icon(k).Contains(p)) return 1 + k;
             if (band && !string.IsNullOrEmpty(S.Note) && NoteRect.Contains(p)) return 9;
@@ -837,6 +852,9 @@ namespace AC
                 else if (z == 8) t = S.Off ? "Turned off: the run skips this step. Click to turn it on." : "On. Click to turn it off (the run skips it, it stays here).";
                 else if (z == 9) t = "Click to edit the note";
                 else if (z == 10) t = "Holds a random time in this range. Click to change.";
+                else if (z == 11) t = "The check, like hp < 30 or gold >= 1000. Click to change.";
+                else if (z == 1 && S.Kind == StepKind.ReadNumber) t = "123: the first number it reads.  x/y %: \"45/150\" becomes 30 (percent), good for HP bars";
+                else if (z == 5 && S.Kind == StepKind.ReadNumber) t = "Drag a box around the number on screen";
                 else if (S.IsJump && !string.IsNullOrEmpty(S.Goto) && z < 0) t = "Goes to the step with the note \"" + S.Goto + "\", wherever it is";
                 else if (z == 1 && S.Kind == StepKind.WaitImage) t = "Wait until it appears, appears and click it, or disappears";
                 else if (z == 1 && S.Kind == StepKind.If) t = "What to check: a picture on screen, or a pixel's color";
@@ -868,7 +886,13 @@ namespace AC
                         else if (S.Button == 0) { S.Button = 1; S.Count = 0; }
                         else { S.Button = 0; S.Count = 0; }
                     }
-                    else if (S.Kind == StepKind.If) S.Button = (S.Button + 1) % 4;
+                    else if (S.Kind == StepKind.If)
+                    {
+                        int was = S.Button;
+                        S.Button = (S.Button + 1) % 5;
+                        if (S.Button == 4 || was == 4) S.Text = "";   // a picture name isn't a check, and the other way round
+                    }
+                    else if (S.Kind == StepKind.ReadNumber) S.Button = S.Button == 0 ? 1 : 0;
                     else if (S.Kind == StepKind.Counter) { S.Button = S.Button == 0 ? 1 : 0; if (num2 != null) num2.Visible = S.Button == 1; }
                     else S.Button = (S.Button + 1) % 3;
                     Invalidate();
@@ -883,6 +907,7 @@ namespace AC
                 case 8: S.Off = !S.Off; Invalidate(); Raise("toggle"); break;
                 case 9: Raise("note"); break;
                 case 10: Raise("range"); break;
+                case 11: Raise("cond"); break;
             }
         }
 
@@ -972,6 +997,7 @@ namespace AC
                 case StepKind.Drag: return S.At ? S.X + "," + S.Y + "  →  " + S.X2 + "," + S.Y2 : "Pick from and to";
                 case StepKind.WaitColor: return S.At ? S.X + ", " + S.Y : "Pick a pixel";
                 case StepKind.If: return S.At ? S.X + "," + S.Y : "Pick pixel";
+                case StepKind.ReadNumber: return S.At ? (Math.Abs(S.X2 - S.X)) + "\u00d7" + (Math.Abs(S.Y2 - S.Y)) + " area" : "Pick area";
             }
             return "";
         }
@@ -1045,7 +1071,8 @@ namespace AC
                 string t = S.Kind == StepKind.Scroll ? (S.Button == 1 ? "Up" : "Down")
                          : S.Kind == StepKind.WaitColor ? (S.Button == 0 ? "Becomes it" : "Changes")
                          : S.Kind == StepKind.WaitImage ? (S.Button == 1 ? "Disappears" : S.Count == 1 ? "Appears + click" : "Appears")
-                         : S.Kind == StepKind.If ? (S.Button == 0 ? "Image is" : S.Button == 1 ? "Image not" : S.Button == 2 ? "Color is" : "Color not")
+                         : S.Kind == StepKind.If ? (S.Button == 0 ? "Image is" : S.Button == 1 ? "Image not" : S.Button == 2 ? "Color is" : S.Button == 3 ? "Color not" : "Math")
+                         : S.Kind == StepKind.ReadNumber ? (S.Button == 1 ? "x/y %" : "123")
                          : S.Kind == StepKind.Counter ? (S.Button == 0 ? "stop" : "go to")
                          : S.Kind == StepKind.FindAny ? (S.Count == 1 ? "Found + click" : "Found")
                          : S.Kind == StepKind.RunMacro ? "\u25b6  " + SlotName(Math.Max(0, S.Count)) + ", then go on"
@@ -1055,6 +1082,18 @@ namespace AC
 
             var ip = ImagePill;
             if (!ip.IsEmpty) DrawImagePill(g, ip);
+            var cp = CondPill;
+            if (!cp.IsEmpty)
+            {
+                bool empty = string.IsNullOrWhiteSpace(S.Text);
+                using (var path = Theme.Round(cp, Theme.SF(8)))
+                {
+                    using (var b = new SolidBrush(zone == 11 && !Locked ? Theme.TrackHover : Theme.Track)) g.FillPath(b, path);
+                    if (empty) using (var pen = new Pen(Theme.Fade(Theme.Accent2, 0.6f), 1f)) g.DrawPath(pen, path);
+                }
+                Theme.DrawText(g, empty ? "hp < 30" : S.Text, Theme.F(10.5f, !empty), Theme.Fade(empty ? Theme.Accent2 : Theme.Text, Alpha), cp);
+            }
+
             if (S.Kind == StepKind.If)
                 Theme.DrawText(g, "\u2192", Theme.F(12f, true), Theme.Muted, Strip(Theme.SF(249), Theme.SF(14)));
 
