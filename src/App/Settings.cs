@@ -296,6 +296,7 @@ namespace AC
         public int UiScale;                       // 0 normal, 1 large, 2 larger
         public bool PauseOnTouch = true;          // pause while you use the mouse yourself
         public int HkRecord;                      // quick-record hotkey (0 = none)
+        public int HkSession;                     // load the next saved session (0 = none)
         public string SkipVersion = "";
         public long StatClicks, StatMs, StatFinds, StatRuns;
         public string StatSince = "";
@@ -464,6 +465,7 @@ namespace AC
                     case "scheduleDays": if (isInt) ScheduleDays = Math.Max(0, Math.Min(2, n)); break;
                     case "pauseOnTouch": PauseOnTouch = v == "1"; break;
                     case "hkRecord": if (isInt) HkRecord = n; break;
+                    case "hkSession": if (isInt) HkSession = n; break;
                     case "humanPct": if (isDbl && d >= 0) HumanPct = d; break;
                     case "humanPx": if (isDbl && d >= 0) HumanPx = d; break;
                     case "hkStart": if (isInt) HkStart = n; break;
@@ -708,7 +710,7 @@ namespace AC
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0),
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "failsafe=" + (Failsafe ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
-                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
+                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + ThemeIdx, "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion,

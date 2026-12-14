@@ -9,9 +9,9 @@ namespace AC
     {
         public PillButton Toggle;
         public IconButton Expand;
-        TextLabel count, status;
+        TextLabel count, status, vars;
         readonly Bitmap icon;
-        public const int W = 320, H = 68;
+        public const int W = 320, H = 68, VarsH = 24;
 
         public event Action ToggleRequested, ExpandRequested, Moved;
 
@@ -32,6 +32,8 @@ namespace AC
             Toggle = Put(new PillButton { Text = "Start", Primary = true, FontPx = 13.5f }, 30, 16, 82, 36);
             count = Put(new TextLabel { TextFont = Theme.F(15f, true), Text = "0 clicks" }, 124, 10, 150, 26);
             status = Put(new TextLabel { TextFont = Theme.F(11f), Color = Theme.Muted, Text = "Ready" }, 124, 36, 150, 20);
+            vars = Put(new TextLabel { TextFont = Theme.F(11.5f, true), Color = Theme.Accent2, Text = "" }, 12, H - 2, W - 24, VarsH - 4);
+            vars.Visible = false;
             Expand = Put(new IconButton { Glyph = IconButton.Kind.Expand }, W - 44, 1, 43, H - 2);
             Toggle.Pressed += (s, e) => { var h = ToggleRequested; if (h != null) h(); };
             Expand.Pressed += (s, e) => { var h = ExpandRequested; if (h != null) h(); };
@@ -73,8 +75,23 @@ namespace AC
         {
             var g = e.Graphics;
             Theme.Hi(g);
-            g.DrawImage(icon, Theme.S(8), (Height - icon.Height) / 2);
+            g.DrawImage(icon, Theme.S(8), (Theme.S(H) - icon.Height) / 2);
+            if (vars.Visible)
+                using (var pen = new Pen(Theme.Line, 1f)) g.DrawLine(pen, Theme.S(12), Theme.S(H - 5), Width - Theme.S(12), Theme.S(H - 5));
             using (var pen = new Pen(Theme.CardBorder, 1f)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        }
+
+        /// <summary>The run's variables ("hp 45  coins 1,200") on a line under the status. Empty hides the line.</summary>
+        public void SetVars(string text)
+        {
+            text = text ?? "";
+            bool show = text.Length > 0;
+            if (show && vars.Text != text) { vars.Text = text; vars.Invalidate(); }
+            if (show == vars.Visible) return;
+            vars.Visible = show;
+            ClientSize = new Size(Theme.S(W), Theme.S(show ? H + VarsH : H));
+            Native.RoundCorners(Handle);
+            Invalidate();
         }
 
         public void SetState(string btn, bool danger, string countText, string statusText, Color statusColor)

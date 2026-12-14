@@ -22,6 +22,7 @@ namespace AC
             Application.ThreadException += (s, e) => ShowError(e.Exception, "window", false);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowError(e.ExceptionObject as Exception, "background", e.IsTerminating);
 
+            AppInfo.DetectPortable(Application.ExecutablePath);
             bool background = args.Any(a => a.Trim('-', '/').Equals("background", StringComparison.OrdinalIgnoreCase));
             bool restart = args.Any(a => a.Trim('-', '/').Equals("restart", StringComparison.OrdinalIgnoreCase));
 
@@ -44,6 +45,7 @@ namespace AC
                     return;
                 }
 
+                Updater.CleanOldExe();
                 using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = Math.Max(1f, g.DpiX / 96f);
                 Log.Startup(AppInfo.Name + " started:");
                 try
