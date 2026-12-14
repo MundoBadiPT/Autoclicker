@@ -746,7 +746,7 @@ namespace AC
             stActions = LimitRow(p, ref y, "Most actions in a run", "The AI stops after this many actions", 5, 500, 0);
             stSec = LimitRow(p, ref y, "Longest run (seconds)", "The AI stops after this long", 20, 1800, 0);
             stCost = LimitRow(p, ref y, "Most cost per run ($)", "Only with your own Claude key", 0.05, 10, 2);
-            stCap = LimitRow(p, ref y, "Monthly cap ($)", "Only with your own Claude key. AI stops for the month when it's reached", 0, 200, 2);
+            stCap = LimitRow(p, ref y, "Monthly cap ($)", "Only with your own Claude key", 0, 200, 2);
             stActions.ValueChanged += (s, e) => { if (!loading) { cfg.MaxActions = (int)stActions.Value; cfg.Save(); } };
             stSec.ValueChanged += (s, e) => { if (!loading) { cfg.MaxSec = (int)stSec.Value; cfg.Save(); } };
             stCost.ValueChanged += (s, e) => { if (!loading) { cfg.MaxRunCost = stCost.Value; cfg.Save(); } };
