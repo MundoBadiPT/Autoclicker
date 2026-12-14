@@ -2818,6 +2818,7 @@ namespace AC
             }
             if (keyData == Keys.F1 && capturing == null && stepCap == null && !recording) { ShowTutorial(); return true; }
             if (keyData == Keys.Escape && detScroll != null && detScroll.Visible && picKeyCap == null && !(ActiveControl is TextBoxBase)) { ClosePictureDetails(); return true; }
+            if (keyData == Keys.Escape && sdScroll != null && sdScroll.Visible && !TypingInTextBox()) { CloseSessionDetails(); return true; }
             bool listKeys = !TypingInTextBox() && !ClickEngine.IsRunning && !recording && capturing == null && stepCap == null;
             if (pages[TabSequence].Visible && listKeys)
             {

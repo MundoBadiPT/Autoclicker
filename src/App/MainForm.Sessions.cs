@@ -97,6 +97,7 @@ namespace AC
                 Gap = Theme.S(4),
                 EmptyText = "No saved sessions yet.\nSet things up, then press Save as new above."
             }, 16, 106, 440, 194);
+            BuildSessionDetails(pg);
         }
 
         void LockSessions(bool run)
@@ -104,6 +105,7 @@ namespace AC
             foreach (var r in sessionList.Rows) ((SkControl)r).Locked = run;
             foreach (var b in new SkControl[] { btnSesSaveNew, btnSesUndo, btnImport, btnStarters, tglSesAuto }) b.Locked = run;
             btnSesSave.Locked = run || !sesDirty;
+            if (sdScroll != null && sdScroll.Visible && run != btnSdLoad.Locked) RefreshSessionDetails();
         }
 
         // ---------------- the list ----------------
@@ -209,6 +211,7 @@ namespace AC
             var info = row.Info;
             var m = DarkMenu();
             AddItem(m, "Load", () => LoadSession(info, true), true, true);
+            AddItem(m, "Details...", () => OpenSessionDetails(info));
             m.Items.Add(new ToolStripSeparator());
             AddItem(m, info.Fav ? "Remove the star" : "Star it (keeps it on top)", () => ToggleFav(info));
             AddItem(m, "Rename...", () => RenameSession(info));
