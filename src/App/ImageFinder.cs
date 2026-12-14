@@ -232,7 +232,8 @@ namespace AC
         public void Dispose() { if (buf != null) buf.Dispose(); }
 
         /// <summary>Looks for each target in order inside <paramref name="area"/>. Returns the screen point to click.</summary>
-        public unsafe bool Find(IList<Template> targets, Rectangle area, int level, Rectangle exclude, out Point center, out Template which)
+        public unsafe bool Find(IList<Template> targets, Rectangle area, int level, Rectangle exclude, out Point center, out Template which,
+                                Func<Template, int> levelOf = null, Func<Template, bool> skip = null)
         {
             center = Point.Empty;
             which = null;
@@ -256,6 +257,12 @@ namespace AC
                 ex.Offset(-area.X, -area.Y);
                 foreach (var t in targets)
                 {
+                    if (skip != null && skip(t)) continue;
+                    if (levelOf != null)
+                    {
+                        int lv = Math.Max(0, Math.Min(2, levelOf(t)));
+                        tol = Tol[lv]; miss = Miss[lv];
+                    }
                     Point p;
                     bool ok = t.IsColor
                         ? FindColor(scr, area.Width, area.Height, stride, t.Color, tol, ex, out p)

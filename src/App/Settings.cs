@@ -36,6 +36,47 @@ namespace AC
 
     enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14, FindAny = 15, RunMacro = 16, SetVar = 17, ReadNumber = 18, WaitWindow = 19 }
 
+    /// <summary>One picture's own Find image options. Defaults do what older versions did.</summary>
+    class PicOpt
+    {
+        public int SpotX = -1, SpotY = -1;  // where in the picture to click, in its pixels (-1 = the center)
+        public int Action;                  // 0 as the Click tab says, 1 left, 2 right, 3 double, 4 just move there, 5 press a key
+        public int Vk;                      // Action 5: the key
+        public int Level = -1;              // match level for this picture (-1 = the tab's)
+        public int CooldownMs;              // after clicking it, ignore it this long
+        public int StableMs;                // it must stay on screen this long before it's clicked
+
+        public bool IsDefault { get { return SpotX < 0 && Action == 0 && Level < 0 && CooldownMs == 0 && StableMs == 0; } }
+        public PicOpt Clone() { return (PicOpt)MemberwiseClone(); }
+
+        public string Save(string name)
+        {
+            var I = CultureInfo.InvariantCulture;
+            return Convert.ToBase64String(Encoding.UTF8.GetBytes(name)) + "," + SpotX.ToString(I) + "," + SpotY.ToString(I) + "," + Action.ToString(I) + ","
+                 + Vk.ToString(I) + "," + Level.ToString(I) + "," + CooldownMs.ToString(I) + "," + StableMs.ToString(I);
+        }
+
+        public static bool TryParse(string s, out string name, out PicOpt o)
+        {
+            name = null; o = null;
+            try
+            {
+                var f = s.Split(',');
+                if (f.Length < 8) return false;
+                var I = CultureInfo.InvariantCulture;
+                name = Encoding.UTF8.GetString(Convert.FromBase64String(f[0]));
+                o = new PicOpt
+                {
+                    SpotX = int.Parse(f[1], I), SpotY = int.Parse(f[2], I), Action = Math.Max(0, Math.Min(5, int.Parse(f[3], I))),
+                    Vk = int.Parse(f[4], I), Level = Math.Max(-1, Math.Min(2, int.Parse(f[5], I))),
+                    CooldownMs = Math.Max(0, int.Parse(f[6], I)), StableMs = Math.Max(0, int.Parse(f[7], I))
+                };
+                return name.Length > 0;
+            }
+            catch { return false; }
+        }
+    }
+
     /// <summary>Find any: one of its pictures, and the step to go to when that one shows up (0 = carry on).</summary>
     class Branch
     {
@@ -250,6 +291,15 @@ namespace AC
         public List<string> ImgOrder = new List<string>();      // picture names in search order (the first found wins); others follow
         public int ImgScan = 1;                                  // how often to look: 0 fast, 1 normal, 2 light
         public int ImgAfterMs;                                   // wait after clicking a found picture (Click once)
+        public Dictionary<string, PicOpt> ImgOpts = new Dictionary<string, PicOpt>(StringComparer.OrdinalIgnoreCase);   // per picture (by name)
+
+        public PicOpt Opt(string name) { PicOpt o; return ImgOpts.TryGetValue(name ?? "", out o) ? o : new PicOpt(); }
+
+        public void SetOpt(string name, PicOpt o)
+        {
+            if (o == null || o.IsDefault) ImgOpts.Remove(name);
+            else ImgOpts[name] = o;
+        }
         public static readonly int[] ImgScanMs = { 15, 60, 250 };
 
         public bool IsImgOn(string name) { return ImgEnabledSet ? ImgEnabled.Contains(name) : !ImgDisabled.Contains(name); }
@@ -465,6 +515,14 @@ namespace AC
                     case "imgOrder": ImgOrder = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList(); break;
                     case "imgScan": if (isInt) ImgScan = Math.Max(0, Math.Min(2, n)); break;
                     case "imgAfter": if (isInt) ImgAfterMs = Math.Max(0, Math.Min(600000, n)); break;
+                    case "imgOpts":
+                        ImgOpts.Clear();
+                        foreach (var e in v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            string pn; PicOpt po;
+                            if (PicOpt.TryParse(e, out pn, out po)) ImgOpts[pn] = po;
+                        }
+                        break;
                     case "x": if (isInt) X = n; break;
                     case "y": if (isInt) Y = n; break;
                     case "unit": if (isInt) Unit = n == 1 ? 1 : 0; break;
@@ -729,6 +787,7 @@ namespace AC
                 "imgOn=" + string.Join("|", ImgEnabled), "imgEnSet=" + (ImgEnabledSet ? 1 : 0),
                 "imgGroup=" + ImgGroup, "imgOff=" + string.Join("|", ImgDisabled),
                 "imgLook=" + ImgLook, "imgOrder=" + string.Join("|", ImgOrder), "imgScan=" + ImgScan, "imgAfter=" + ImgAfterMs,
+                "imgOpts=" + string.Join("|", ImgOpts.Select(kv => kv.Value.Save(kv.Key))),
                 "holdOn=" + (HoldOn ? 1 : 0), "holdSec=" + HoldSec.ToString(Inv),
                 "startDelay=" + StartDelaySec.ToString(Inv),
                 "runForOn=" + (RunForOn ? 1 : 0), "runForMin=" + RunForMin.ToString(Inv),
@@ -943,6 +1002,8 @@ namespace AC
             ImgUseArea = s.ImgUseArea; ImgArea = s.ImgArea;
             ImgDisabled = s.ImgDisabled.ToList(); ImgEnabled = s.ImgEnabled.ToList(); ImgEnabledSet = s.ImgEnabledSet; ImgGroup = s.ImgGroup;
             ImgLook = s.ImgLook; ImgOrder = s.ImgOrder.ToList(); ImgScan = s.ImgScan; ImgAfterMs = s.ImgAfterMs;
+            ImgOpts = new Dictionary<string, PicOpt>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in s.ImgOpts) ImgOpts[kv.Key] = kv.Value.Clone();
             HoldOn = s.HoldOn; HoldSec = s.HoldSec; StartDelaySec = s.StartDelaySec;
             RunForOn = s.RunForOn; RunForMin = s.RunForMin; StopAtOn = s.StopAtOn; StopAt = s.StopAt;
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx;

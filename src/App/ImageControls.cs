@@ -509,3 +509,214 @@ namespace AC
         }
     }
 }
+
+namespace AC
+{
+    /// <summary>
+    /// A picture, big, to edit: click to set where it gets clicked, drag a box to trim it,
+    /// or paint over parts that change so they are ignored (they become see-through).
+    /// </summary>
+    class PicEditor : SkControl
+    {
+        Bitmap pic;
+        public int Mode;                         // 0 click spot, 1 trim, 2 erase
+        public Point Spot = new Point(-1, -1);   // in picture pixels (-1 = the center)
+        public event Action SpotChanged, Edited;
+        readonly Stack<Bitmap> undo = new Stack<Bitmap>();
+        bool drag;
+        Point dragFrom, dragTo, mouse = new Point(-1, -1);
+        public bool CanUndo { get { return undo.Count > 0; } }
+
+        public Bitmap Pic
+        {
+            get { return pic; }
+            set
+            {
+                ClearUndo();
+                if (pic != null && pic != value) pic.Dispose();
+                pic = value;
+                Invalidate();
+            }
+        }
+
+        void ClearUndo() { while (undo.Count > 0) undo.Pop().Dispose(); }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { ClearUndo(); if (pic != null) pic.Dispose(); pic = null; }
+            base.Dispose(disposing);
+        }
+
+        public void Undo()
+        {
+            if (undo.Count == 0) return;
+            var old = pic;
+            pic = undo.Pop();
+            if (old != null) old.Dispose();
+            if (Spot.X >= pic.Width || Spot.Y >= pic.Height) Spot = new Point(-1, -1);
+            Invalidate();
+            var h = Edited; if (h != null) h();
+        }
+
+        float Zoom
+        {
+            get
+            {
+                if (pic == null) return 1;
+                float pad = Theme.SF(16);
+                return Math.Max(0.05f, Math.Min(Math.Min((Width - pad) / pic.Width, (Height - pad) / pic.Height), 8f));
+            }
+        }
+
+        RectangleF View
+        {
+            get
+            {
+                if (pic == null) return RectangleF.Empty;
+                float s = Zoom, w = pic.Width * s, h = pic.Height * s;
+                return new RectangleF((float)Math.Floor((Width - w) / 2), (float)Math.Floor((Height - h) / 2), w, h);
+            }
+        }
+
+        Point ToPic(Point p)
+        {
+            var v = View; float s = Zoom;
+            return new Point((int)Math.Floor((p.X - v.X) / s), (int)Math.Floor((p.Y - v.Y) / s));
+        }
+
+        protected override bool Hit(Point p) { return pic != null && View.Contains(p); }
+        protected override bool SquareShapes { get { return true; } }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (pic == null || Locked) return;
+            if (e.Button == MouseButtons.Right && Mode == 0) { Spot = new Point(-1, -1); Invalidate(); var h = SpotChanged; if (h != null) h(); return; }
+            if (e.Button != MouseButtons.Left) return;
+            drag = true;
+            dragFrom = dragTo = e.Location;
+            if (Mode == 2) { undo.Push(new Bitmap(pic)); EraseAt(e.Location); }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            mouse = e.Location;
+            if (drag)
+            {
+                dragTo = e.Location;
+                if (Mode == 2) EraseAt(e.Location);
+            }
+            if (Mode != 0) Cursor = Cursors.Cross;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { mouse = new Point(-1, -1); base.OnMouseLeave(e); }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            bool was = drag;
+            drag = false;
+            pressed = false;
+            if (!was || pic == null || Locked) { Invalidate(); return; }
+            if (Mode == 0)
+            {
+                var p = ToPic(e.Location);
+                if (p.X >= 0 && p.Y >= 0 && p.X < pic.Width && p.Y < pic.Height)
+                {
+                    Spot = p;
+                    var h = SpotChanged; if (h != null) h();
+                }
+            }
+            else if (Mode == 1)
+            {
+                var a = ToPic(dragFrom); var b = ToPic(dragTo);
+                var r = Rectangle.FromLTRB(Math.Max(0, Math.Min(a.X, b.X)), Math.Max(0, Math.Min(a.Y, b.Y)),
+                                           Math.Min(pic.Width, Math.Max(a.X, b.X) + 1), Math.Min(pic.Height, Math.Max(a.Y, b.Y) + 1));
+                if (r.Width >= 2 && r.Height >= 2 && r.Size != pic.Size)
+                {
+                    undo.Push(pic);
+                    pic = pic.Clone(r, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    if (Spot.X >= 0) { Spot = new Point(Spot.X - r.X, Spot.Y - r.Y); if (Spot.X < 0 || Spot.Y < 0 || Spot.X >= r.Width || Spot.Y >= r.Height) Spot = new Point(-1, -1); }
+                    var h = Edited; if (h != null) h();
+                }
+            }
+            else { var h = Edited; if (h != null) h(); }
+            Invalidate();
+        }
+
+        float BrushPx { get { return Math.Max(1f, Theme.SF(9) / Zoom); } }   // brush radius in picture pixels
+
+        void EraseAt(Point screen)
+        {
+            var c = ToPic(screen);
+            float r = BrushPx;
+            int x0 = Math.Max(0, (int)(c.X - r)), x1 = Math.Min(pic.Width - 1, (int)(c.X + r));
+            int y0 = Math.Max(0, (int)(c.Y - r)), y1 = Math.Min(pic.Height - 1, (int)(c.Y + r));
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                    if ((x - c.X) * (x - c.X) + (y - c.Y) * (y - c.Y) <= r * r) pic.SetPixel(x, y, Color.Transparent);
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            using (var b = new SolidBrush(Theme.Fade(Color.FromArgb(16, 18, 31), 0.85f))) g.FillRectangle(b, 0, 0, Width, Height);
+            if (pic == null) return;
+            var v = View;
+            // checkerboard: see-through parts show it
+            using (var b1 = new SolidBrush(Color.FromArgb(26, 29, 46)))
+            using (var b2 = new SolidBrush(Color.FromArgb(40, 44, 64)))
+            {
+                g.FillRectangle(b1, v);
+                float cs = Theme.SF(8);
+                var old = g.Clip;
+                g.SetClip(v, CombineMode.Intersect);
+                for (float yy = v.Top; yy < v.Bottom; yy += cs)
+                    for (float xx = v.Left + (((int)((yy - v.Top) / cs)) % 2) * cs; xx < v.Right; xx += cs * 2)
+                        g.FillRectangle(b2, xx, yy, cs, cs);
+                g.Clip = old;
+            }
+            var ip = g.InterpolationMode; var pm = g.PixelOffsetMode;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.DrawImage(pic, new Rectangle((int)v.X, (int)v.Y, (int)v.Width, (int)v.Height), 0, 0, pic.Width, pic.Height, GraphicsUnit.Pixel);
+            g.InterpolationMode = ip; g.PixelOffsetMode = pm;
+            using (var pen = new Pen(Theme.Fade(Theme.Text, 0.25f), 1f)) g.DrawRectangle(pen, v.X - 1, v.Y - 1, v.Width + 1, v.Height + 1);
+
+            // the click spot
+            float s = Zoom;
+            float sx = Spot.X >= 0 ? v.X + (Spot.X + 0.5f) * s : v.X + v.Width / 2;
+            float sy = Spot.Y >= 0 ? v.Y + (Spot.Y + 0.5f) * s : v.Y + v.Height / 2;
+            var gold = Color.FromArgb(252, 211, 77);
+            using (var pen = new Pen(Theme.Fade(gold, Mode == 0 ? 1f : 0.5f), Theme.SF(2)))
+            {
+                float r = Theme.SF(9);
+                bool sq = Theme.Square; Theme.Square = false;
+                g.DrawEllipse(pen, sx - r, sy - r, 2 * r, 2 * r);
+                Theme.Square = sq;
+                g.DrawLine(pen, sx - r * 1.8f, sy, sx + r * 1.8f, sy);
+                g.DrawLine(pen, sx, sy - r * 1.8f, sx, sy + r * 1.8f);
+            }
+            // trim box while dragging
+            if (Mode == 1 && drag)
+            {
+                var r = RectangleF.FromLTRB(Math.Min(dragFrom.X, dragTo.X), Math.Min(dragFrom.Y, dragTo.Y), Math.Max(dragFrom.X, dragTo.X), Math.Max(dragFrom.Y, dragTo.Y));
+                r.Intersect(v);
+                using (var b = new SolidBrush(Color.FromArgb(110, 0, 0, 0)))
+                {
+                    var region = new Region(v); region.Exclude(r);
+                    g.FillRegion(b, region); region.Dispose();
+                }
+                using (var pen = new Pen(Theme.Accent2, Theme.SF(2)) { DashStyle = DashStyle.Dash }) g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+            }
+            // eraser brush
+            if (Mode == 2 && mouse.X >= 0 && v.Contains(mouse))
+            {
+                float r = BrushPx * s;
+                bool sq = Theme.Square; Theme.Square = false;
+                using (var pen = new Pen(Color.FromArgb(248, 113, 113), Theme.SF(1.5f))) g.DrawEllipse(pen, mouse.X - r, mouse.Y - r, 2 * r, 2 * r);
+                Theme.Square = sq;
+            }
+        }
+    }
+}

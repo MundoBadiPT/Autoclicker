@@ -350,6 +350,7 @@ namespace AC
                 if (!IsHandleCreated) return;
                 if (recording) { int t = Environment.TickCount; bool ours = OursInFront(); BeginInvoke(new Action(() => RecKey(vk, true, t, ours))); return; }
                 if (stepCap != null) { BeginInvoke(new Action(() => StepCapKey(vk, true))); return; }
+                if (picKeyCap != null) { BeginInvoke(new Action(() => { var c = picKeyCap; if (c != null) c(vk); })); return; }
                 if (capturing != null) { BeginInvoke(new Action(() => FinishCapture(vk))); return; }
                 if (vk != cfg.HkStart && vk != cfg.HkFixed && vk != cfg.HkAdd && vk != cfg.HkPause && vk != cfg.HkRecord && vk != cfg.HkSession && Array.IndexOf(cfg.SlotKeys, vk) < 0) return;
                 BeginInvoke(new Action(() => OnHotkey(vk)));
@@ -973,6 +974,7 @@ namespace AC
                 File.Move(t.Path, dest);
                 RefreshTargets();
                 cfg.Save();
+                if (detT == t) ReopenDetails(dest);
             }
             catch (Exception ex) { Flash("Couldn't move the picture: " + ex.Message); }
         }
@@ -2844,6 +2846,7 @@ namespace AC
                 if (k == Keys.F && capturing == null && stepCap == null) { SelectTab(TabSettings); setSearch.Focus(); setSearch.SelectAll(); return true; }
             }
             if (keyData == Keys.F1 && capturing == null && stepCap == null && !recording) { ShowTutorial(); return true; }
+            if (keyData == Keys.Escape && detScroll != null && detScroll.Visible && picKeyCap == null && !(ActiveControl is TextBoxBase)) { ClosePictureDetails(); return true; }
             bool listKeys = !TypingInTextBox() && !ClickEngine.IsRunning && !recording && capturing == null && stepCap == null;
             if (pages[TabSequence].Visible && listKeys)
             {
@@ -5258,6 +5261,7 @@ namespace AC
                 AreaWindow = LookKey() == "window",
                 ScanMs = Settings.ImgScanMs[Math.Max(0, Math.Min(2, cfg.ImgScan))],
                 AfterClickMs = cfg.ImgAfterMs,
+                Opts = (active ?? new List<Template>()).Distinct().ToDictionary(t => t, t => cfg.Opt(t.Name).Clone()),
                 HoldClickMs = cfg.HoldOn ? (int)Math.Round(cfg.HoldSec * 1000) : 0,
                 JitterPct = cfg.HumanOn ? (int)cfg.HumanPct : 0,
                 JitterPx = cfg.HumanOn ? (int)cfg.HumanPx : 0,
@@ -5370,6 +5374,7 @@ namespace AC
             foreach (var b in new SkControl[] { btnPaste, btnImportPic, btnTestAll, segScan, stepImgAfter }) b.Locked = run;
             tglReturn.Locked = run;
             tileGrid.Locked = run;
+            if (run && detScroll != null && detScroll.Visible) BeginInvoke(new Action(ClosePictureDetails));
             if (tglHold == null) return;
             tglHold.Locked = run;
             stepHold.Locked = run || !tglHold.Checked;
