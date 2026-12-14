@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Anti-AFK",
+    "game": "Any Roblox game",
+    "author": "MundoBadi",
+    "file": "anti-afk.acsession",
+    "about": "Jumps once every 10 to 14 minutes (a random time) so you don't get kicked for being idle. Uses the macro mode, so Start plays it.",
+    "tags": ["afk", "macro"],
+    "added": "2026-12-14"
+  },
+  {
+    "name": "Human-like clicker",
+    "game": "Any clicker game",
+    "author": "MundoBadi",
+    "file": "human-clicker.acsession",
+    "about": "Follows your mouse at a random 8 to 12 clicks per second, with human timing and a 2 minute break about every 45 minutes.",
+    "tags": ["clicker", "safe speed"],
+    "added": "2026-12-14"
+  }
+]

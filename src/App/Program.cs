@@ -25,6 +25,10 @@ namespace AC
             bool background = args.Any(a => a.Trim('-', '/').Equals("background", StringComparison.OrdinalIgnoreCase));
             bool restart = args.Any(a => a.Trim('-', '/').Equals("restart", StringComparison.OrdinalIgnoreCase));
 
+            // a shared session or link to import: left in a file for whichever window picks it up
+            string import = ShareLinks.FromArgs(args);
+            if (import != null) ShareLinks.Leave(import);
+
             bool first;
             using (var mtx = new Mutex(true, "Autoclicker.SingleInstance.5b8e", out first))
             {
@@ -64,7 +68,7 @@ namespace AC
                             try
                             {
                                 if (!form.IsHandleCreated || form.IsDisposed) continue;
-                                if (i == 0) form.BeginInvoke(new Action(form.ShowFromTray));
+                                if (i == 0) form.BeginInvoke(new Action(() => { form.ShowFromTray(); form.ProcessImports(); }));
                                 else { form.BeginInvoke(new Action(form.ExitApp)); return; }
                             }
                             catch { return; }
