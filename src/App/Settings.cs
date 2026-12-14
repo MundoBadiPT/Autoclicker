@@ -278,7 +278,9 @@ namespace AC
         public bool PauseAway = true, Overlay = true;
         public int OverlayPos = 1;          // 0 top left, 1 top middle, 2 top right
         public int Accent;                  // accent colors
-        public int ThemeIdx;                // whole-app theme
+        public int ThemeIdx;                // whole-app theme (Theme.CustomIndex = your own theme)
+        public CustomTheme OwnTheme;        // made in the theme maker (null if none)
+        bool useOwnTheme;
         public string LastVersion = "";
         public bool Loaded;                 // the settings file existed
 
@@ -371,6 +373,7 @@ namespace AC
         void Parse(IEnumerable<string> lines)
         {
             ParseLines(lines);
+            if (useOwnTheme && OwnTheme != null) ThemeIdx = Theme.CustomIndex;
             if (!sawUpdateEvery && !AutoUpdate) UpdateEvery = 3;   // older setting "auto update off" = never
         }
 
@@ -410,6 +413,8 @@ namespace AC
                     case "overlayPos": if (isInt) OverlayPos = Math.Max(0, Math.Min(2, n)); break;
                     case "accent": if (isInt) Accent = Math.Max(0, Math.Min(Theme.Accents.Length - 1, n)); break;
                     case "theme": if (isInt) ThemeIdx = Math.Max(0, Math.Min(Theme.Themes.Length - 1, n)); break;
+                    case "useOwnTheme": useOwnTheme = v == "1"; break;
+                    case "ownTheme": OwnTheme = CustomTheme.Parse(v); break;
                     case "lastVersion": LastVersion = v; break;
                     case "imgLevel": if (isInt) ImgLevel = Math.Max(0, Math.Min(2, n)); break;
                     case "imgOnce": ImgOnce = v == "1"; break;
@@ -626,7 +631,7 @@ namespace AC
         public int EffectiveTheme()
         {
             // a light pick is used for light times (and Aurora for dark); a dark pick pairs with Frost
-            bool pickLight = Theme.Themes[Math.Max(0, Math.Min(Theme.Themes.Length - 1, ThemeIdx))].Light;
+            bool pickLight = Theme.Get(ThemeIdx).Light;
             int dark = pickLight ? 0 : ThemeIdx, light = pickLight ? ThemeIdx : LightTheme;
             if (ThemeAuto == 1) return WindowsIsLight() ? light : dark;
             if (ThemeAuto == 2) { int h = DateTime.Now.Hour; return h >= 7 && h < 19 ? light : dark; }
@@ -634,6 +639,9 @@ namespace AC
         }
 
         public const int LightTheme = 5;
+
+        /// <summary>The theme index written to the file: your own theme is saved as its base theme (so older versions show that).</summary>
+        int SavedThemeIdx { get { return ThemeIdx == Theme.CustomIndex ? (OwnTheme != null ? OwnTheme.Base : 0) : ThemeIdx; } }
 
         public static bool WindowsIsLight()
         {
@@ -712,7 +720,8 @@ namespace AC
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "failsafe=" + (Failsafe ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
-                    "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + ThemeIdx, "lastVersion=" + LastVersion,
+                    "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + SavedThemeIdx, "useOwnTheme=" + (ThemeIdx == Theme.CustomIndex ? 1 : 0),
+                    "ownTheme=" + (OwnTheme == null ? "" : OwnTheme.Code), "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion,
                     "stopGameClosed=" + (StopGameClosed ? 1 : 0), "themeAuto=" + ThemeAuto, "uiScale=" + UiScale, "lastUpdateCheck=" + LastUpdateCheck,

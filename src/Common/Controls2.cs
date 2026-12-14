@@ -646,7 +646,7 @@ namespace AC
             get { return sel; }
             set
             {
-                value = Math.Max(0, Math.Min(Theme.Themes.Length - 1, value));
+                value = Theme.ValidIndex(value);   // Theme.CustomIndex: your own theme (no tile ticked)
                 if (sel == value) return;
                 sel = value;
                 Invalidate();
@@ -689,11 +689,21 @@ namespace AC
             for (int i = 0; i < Theme.Themes.Length; i++)
             {
                 var t = Theme.Themes[i];
-                var a = Theme.Accents[Math.Max(0, Math.Min(Theme.Accents.Length - 1, t.Accent))];
                 var tile = Tile(i);
                 float nameH = Theme.SF(20);
                 var pv = new RectangleF(tile.X + 1, tile.Y + 1, tile.Width - 2, tile.Height - nameH - 2);
                 bool on = i == sel, hot = i == hov && !Locked;
+                DrawMini(g, t, pv, on, hot);
+                Theme.DrawText(g, t.Name, Theme.F(11f, on), on ? Theme.Text : hot ? Theme.Text : Theme.Muted,
+                    new RectangleF(tile.X, tile.Bottom - nameH, tile.Width, nameH));
+            }
+        }
+
+        /// <summary>A tiny picture of the app in a theme: its glows, a start button and a glass card.</summary>
+        internal static void DrawMini(Graphics g, Theme.ThemeSet t, RectangleF pv, bool on, bool hot)
+        {
+            {
+                var a = Theme.Accents[Math.Max(0, Math.Min(Theme.Accents.Length - 1, t.Accent))];
 
                 if (on)
                 {
@@ -739,8 +749,6 @@ namespace AC
                     using (var pen = new Pen(Color.White, Theme.SF(1.6f)))
                         g.DrawLines(pen, new[] { new PointF(chk.X + cd * 0.27f, chk.Y + cd * 0.52f), new PointF(chk.X + cd * 0.44f, chk.Y + cd * 0.69f), new PointF(chk.X + cd * 0.74f, chk.Y + cd * 0.33f) });
                 }
-                Theme.DrawText(g, t.Name, Theme.F(11f, on), on ? Theme.Text : hot ? Theme.Text : Theme.Muted,
-                    new RectangleF(tile.X, tile.Bottom - nameH, tile.Width, nameH));
             }
         }
     }
@@ -764,7 +772,7 @@ namespace AC
             var ring = d2; ring.Inflate(Theme.SF(1.5f), Theme.SF(1.5f));
             using (var b = new SolidBrush(Theme.Bg)) g.FillEllipse(b, ring);
             using (var b = new SolidBrush(Theme.Accent2)) g.FillEllipse(b, d2);
-            string name = Theme.Themes[Theme.ThemeIndex].Name;
+            string name = Theme.Get(Theme.ThemeIndex).Name;
             float tx = d2.Right + Theme.SF(6);
             Theme.DrawText(g, name, Theme.F(11.5f, true), Theme.Fade(hover ? Theme.Text : Theme.Mix(Theme.Muted, Theme.Text, 0.5f), Alpha),
                 new RectangleF(tx, r.Y, r.Right - tx - Theme.SF(18), r.Height), StringAlignment.Near);
