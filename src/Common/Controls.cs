@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
@@ -148,6 +149,78 @@ namespace AC
             SetStyle(ControlStyles.ResizeRedraw, true);
         }
 
+        // ---- fold up: click the title row to show only the title and a short summary ----
+        /// <summary>The title row folds the card up and opens it again.</summary>
+        public bool Foldable;
+        /// <summary>Shown on the title row, on the right (what's set inside, in a few words).</summary>
+        public string Summary = "";
+        /// <summary>Height when open (unscaled, like Add's numbers).</summary>
+        public float OpenHeight;
+        bool folded, headHot;
+        readonly List<Control> foldHidden = new List<Control>();
+        public event EventHandler FoldChanged;
+        public static float FoldedHeight { get { return 44; } }
+
+        public bool Folded
+        {
+            get { return folded; }
+            set
+            {
+                if (!Foldable || folded == value) return;
+                folded = value;
+                if (folded)
+                {
+                    // (Visible reads false for everything while the window isn't shown yet, so don't ask it)
+                    foreach (Control c in Controls)
+                        if (c.Top >= Theme.S(30)) { foldHidden.Add(c); c.Visible = false; }
+                }
+                else
+                {
+                    foreach (var c in foldHidden) if (!c.IsDisposed) c.Visible = true;
+                    foldHidden.Clear();
+                }
+                AccessibleDescription = folded ? "Folded. Click the title to open." : null;
+                Invalidate();
+                var h = FoldChanged; if (h != null) h(this, EventArgs.Empty);
+            }
+        }
+
+        /// <summary>The height it should have now (unscaled).</summary>
+        public float WantHeight { get { return Foldable && folded ? FoldedHeight : OpenHeight; } }
+
+        bool OnHead(Point p) { return Foldable && p.Y < Theme.S(40); }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            bool h = OnHead(e.Location);
+            if (h != headHot) { headHot = h; Cursor = h ? Cursors.Hand : Cursors.Default; Invalidate(new Rectangle(0, 0, Width, Theme.S(40))); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            if (headHot) { headHot = false; Cursor = Cursors.Default; Invalidate(new Rectangle(0, 0, Width, Theme.S(40))); }
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left && OnHead(e.Location)) Folded = !Folded;
+        }
+
+        void DrawFoldHead(Graphics g)
+        {
+            float cy = Theme.SF(20), ax = Width - Theme.SF(24);
+            Color c = headHot ? Theme.Text : Theme.Muted;
+            Glyphs.Draw(g, folded ? "right" : "down", ax, cy, Theme.SF(13), c);
+            if (string.IsNullOrEmpty(Summary)) return;
+            float tw = g.MeasureString(Title ?? "", Theme.F(11f, true)).Width;
+            float x0 = Theme.SF(25) + tw + Theme.SF(14);
+            Theme.DrawText(g, Summary, Theme.F(11.5f), headHot ? Theme.Text : Theme.Muted,
+                new RectangleF(x0, Theme.SF(9), Math.Max(1f, ax - Theme.SF(14) - x0), Theme.SF(22)), StringAlignment.Far);
+        }
+
         public T Add<T>(T c, float x, float y, float w, float h) where T : Control
         {
             c.Bounds = new Rectangle(Theme.S(x), Theme.S(y), Theme.S(w), Theme.S(h));
@@ -225,6 +298,7 @@ namespace AC
                 Theme.DrawText(g, Title, Theme.F(11f, true), Theme.Mix(Theme.Muted, Theme.Text, 0.25f),
                     new RectangleF(Theme.SF(25), Theme.SF(9), Width - Theme.SF(41), Theme.SF(22)), StringAlignment.Near);
             }
+            if (Foldable) DrawFoldHead(g);
         }
     }
 
@@ -288,6 +362,8 @@ namespace AC
         public bool Border;
         public float[] Weights;          // relative widths (default: equal)
         public string[] Tooltips;        // shown when hovering a segment
+        /// <summary>Big tiles with the icon above the label (the Click tab's modes), instead of a sliding pill.</summary>
+        public bool Stacked;
         readonly ToolTip tip = new ToolTip();
 
         public event EventHandler Changed;
@@ -392,8 +468,48 @@ namespace AC
 
         protected override void OnPress(Point p) { SelectedIndex = IndexAt(p); }
 
+        void DrawTiles(Graphics g)
+        {
+            var ed = Edges();
+            float gap = Theme.SF(4), rad = Theme.SF(12);
+            bool glass = Backdrop.Active(this);
+            for (int i = 0; i < items.Length; i++)
+            {
+                var cell = new RectangleF(ed[i] + gap - Theme.SF(3), 0.5f, ed[i + 1] - ed[i] - 2 * gap + Theme.SF(3), Height - 1f);
+                using (var p = Theme.Round(cell, rad))
+                {
+                    bool hot = i == hov && !Locked && i != sel;
+                    if (glass) Theme.FillGlassHover(g, p, hot, Alpha);
+                    else using (var b = new SolidBrush(hot ? Theme.TrackHover : Theme.Track)) g.FillPath(b, p);
+                    using (var pen = new Pen(glass ? Theme.Line : Theme.CardBorder, 1f)) g.DrawPath(pen, p);
+                }
+            }
+            // the picked tile glows; it slides to a new pick like the pill does
+            int i0 = Math.Max(0, Math.Min(items.Length - 1, (int)Math.Floor(pos)));
+            int i1 = Math.Min(items.Length - 1, i0 + 1);
+            float t = pos - i0;
+            float px = ed[i0] + (ed[i1] - ed[i0]) * t;
+            float pw = (ed[i0 + 1] - ed[i0]) + ((ed[i1 + 1] - ed[i1]) - (ed[i0 + 1] - ed[i0])) * t;
+            var hl = new RectangleF(px + gap - Theme.SF(3), 0.5f, pw - 2 * gap + Theme.SF(3), Height - 1f);
+            using (var p = Theme.Round(hl, rad))
+            {
+                using (var b = Theme.Grad(hl, false, 0.28f * Alpha)) g.FillPath(b, p);
+                using (var pen = new Pen(Theme.Fade(Theme.Accent1, 0.95f * Alpha), Theme.SF(1.5f))) g.DrawPath(pen, p);
+            }
+            var font = Theme.F(FontPx, true);
+            for (int i = 0; i < items.Length; i++)
+            {
+                var cell = new RectangleF(ed[i], 0, ed[i + 1] - ed[i], Height);
+                Color c = Theme.Fade(i == sel ? Theme.OnSoftAccent : (i == hov && !Locked ? Theme.Text : Theme.Muted), Alpha);
+                if (Icons != null && i < Icons.Length && Icons[i] != null)
+                    Glyphs.Draw(g, Icons[i], cell.X + cell.Width / 2f, cell.Y + cell.Height * 0.38f, Theme.SF(20), c);
+                Theme.DrawText(g, items[i], font, c, new RectangleF(cell.X, cell.Y + cell.Height * 0.6f, cell.Width, cell.Height * 0.32f));
+            }
+        }
+
         protected override void Draw(Graphics g)
         {
+            if (Stacked) { DrawTiles(g); return; }
             float pad = Theme.SF(3);
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
             bool glass = Backdrop.Active(this) && (TrackColor == Theme.Card || TrackColor == Theme.Track);

@@ -214,6 +214,8 @@ namespace AC
         public bool LimitOn = false;
         public double Limit = 100;
         public List<ClickPoint> Points = new List<ClickPoint>();
+        /// <summary>Which Click tab cards are folded up: 1 click style, 2 start and stop, 4 humanize, 8 game window.</summary>
+        public int ClickFolds = 15;
         public int ImgLevel = 1;                 // 0 exact, 1 close, 2 loose
         public bool ImgOnce = true;              // click once per appearance (else keep clicking)
         public bool ImgReturn = true;            // put the mouse back after clicking
@@ -493,6 +495,7 @@ namespace AC
                     case "statRuns": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatRuns = l; break; }
                     case "statSince": StatSince = v; break;
                     case "onTop": OnTop = v == "1"; break;
+                    case "clickFolds": if (isInt) ClickFolds = n & 15; break;
                     case "background": Background = v == "1"; break;
                     case "hideWhileClicking": HideWhileClicking = v == "1"; break;
                     case "trayTip": TrayTipShown = v == "1"; break;
@@ -716,7 +719,7 @@ namespace AC
                 var lines = SessionLines();
                 lines.AddRange(new[]
                 {
-                    "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0),
+                    "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "failsafe=" + (Failsafe ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),

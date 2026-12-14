@@ -257,12 +257,15 @@ namespace AC
         readonly System.Windows.Forms.Timer watchTimer = new System.Windows.Forms.Timer { Interval = 500 };
 
         // Click tab
-        Card cardPos, cardSpeed, cardOpt, cardTimer, cardHuman;
+        Card cardPos, cardSpeed, cardOpt, cardTimer, cardHuman, cardWin;
         ScrollPanel clickScroll, setScroll;
         int searchHit = -1;
-        bool speedTall = true;
+        StartSummary startSummary;
+        MacroPicker clickSlotPicker;
+        ChipRow speedChips;
+        static readonly double[] SpeedChips = { 1, 5, 10, 20, 50, 100 };
         Segmented segMode, segUnit, segButton;
-        TextLabel coordLbl, speedHint, lblLimit;
+        TextLabel coordLbl, speedHint, lblLimit, lblSpeedTo;
         PillButton actionBtn;
         Stepper stepSpeed, stepLimit, stepSpeedTo;
         ToggleSwitch tglSpeedRange;
@@ -578,7 +581,7 @@ namespace AC
             }
 
             clickScroll = At(pages[TabClick], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
-            clickScroll.ContentHeight = 1058;
+            clickScroll.ContentHeight = 1212;
             BuildClickPage(clickScroll.Content);
             BuildSequencePage(pages[TabSequence]);
             BuildImagePage(pages[TabImage]);
@@ -600,20 +603,29 @@ namespace AC
 
         void BuildClickPage(Control pg)
         {
-            cardPos = At(pg, new Card { Title = "CLICK POSITION" }, 0, 0, 472, 122, Theme.Bg);
+            // ----- what Start will do, in one sentence
+            startSummary = At(pg, new StartSummary(), 0, 0, 472, 58, Theme.Bg);
+
+            // ----- what to click: big mode tiles, then that mode's own line
+            cardPos = At(pg, new Card { Title = "WHAT TO CLICK" }, 0, 70, 472, 166, Theme.Bg);
             segMode = cardPos.Add(new Segmented("Follow mouse", "Fixed spot", "Sequence", "Find image", "Macro")
             {
-                FontPx = 11.5f,
-                Weights = new[] { 1.14f, 1f, 1f, 1.06f, 0.8f },
-                Tooltips = new[] { null, null, null, null, "Play your macro (Macro tab)" }
-            }, 16, 36, 440, 34);
+                Stacked = true,
+                FontPx = 11f,
+                Icons = new[] { "cursor", "crosshair", "route", "image", "keyboard" },
+                Tooltips = new[] { "Clicks wherever your mouse is", "Clicks one spot you pick", "Clicks your points in order (Sequence tab)", "Clicks a picture when it shows up (Image tab)", "Plays your macro (Macro tab)" }
+            }, 16, 38, 440, 68);
             segMode.Changed += (s, e) =>
             {
                 if (segMode.SelectedIndex != 4) lastNonMacro = segMode.SelectedIndex;
                 if (tglUseMacro != null && tglUseMacro.Checked != (segMode.SelectedIndex == 4)) tglUseMacro.Checked = segMode.SelectedIndex == 4;
             };
-            coordLbl = cardPos.Add(new TextLabel { TextFont = Theme.F(13f, true) }, 16, 80, 290, 30);
-            actionBtn = cardPos.Add(new PillButton { Text = "Pick spot", Icon = "crosshair" }, 316, 80, 140, 30);
+            coordLbl = cardPos.Add(new TextLabel { TextFont = Theme.F(13f, true) }, 16, 118, 290, 34);
+            clickSlotPicker = cardPos.Add(new MacroPicker(), 16, 114, 290, 42);
+            clickSlotPicker.Visible = false;
+            clickSlotPicker.Pressed += (s, e) => ShowSlotPicker(clickSlotPicker);
+            tips.SetToolTip(clickSlotPicker, "Which macro Start plays");
+            actionBtn = cardPos.Add(new PillButton { Text = "Pick spot", Icon = "crosshair" }, 316, 118, 140, 34);
             btnDryRun = cardPos.Add(new PillButton { Text = "Dry run", Icon = "eye" }, 280, 6, 90, 24);
             btnDryRun.FontPx = 11f;
             btnDryRun.Pressed += (s, e) => ToggleDryRun();
@@ -633,17 +645,25 @@ namespace AC
             coordLbl.Pressed += (s, e) => { if (segMode.SelectedIndex == 1) Marker.Ping(new Point(cfg.X, cfg.Y)); };
             tips.SetToolTip(coordLbl, "Click to show this spot on screen");
 
-            cardSpeed = At(pg, new Card { Title = "SPEED" }, 0, 134, 472, 168, Theme.Bg);
+            // ----- speed: the number, one-tap chips, and an optional random range
+            cardSpeed = At(pg, new Card { Title = "SPEED" }, 0, 248, 472, 150, Theme.Bg);
             stepSpeed = cardSpeed.Add(new Stepper(), 16, 36, 196, 36);
             segUnit = cardSpeed.Add(new Segmented("per second", "ms delay"), 224, 37, 232, 34);
-            cardSpeed.Add(new TextLabel { Text = "Random, up to" }, 16, 80, 210, 32);
-            stepSpeedTo = cardSpeed.Add(new Stepper(), 236, 80, 164, 32);
-            tglSpeedRange = cardSpeed.Add(new ToggleSwitch(), 412, 84, 44, 24);
+            speedChips = cardSpeed.Add(new ChipRow
+            {
+                Labels = SpeedChips.Select(v => Num(v, "0") + "/s").ToArray(),
+                Tips = SpeedChips.Select(v => Num(v, "0") + " clicks per second" + (v > 20 ? " (can get you flagged in online games)" : "")).ToArray()
+            }, 16, 80, 282, 30);
+            speedChips.Chosen += k => SetSpeedChip(k);
+            cardSpeed.Add(new TextLabel { Text = "Random", Align = StringAlignment.Far, TextFont = Theme.F(12.5f), Color = Theme.Muted }, 304, 80, 100, 30);
+            tglSpeedRange = cardSpeed.Add(new ToggleSwitch(), 412, 83, 44, 24);
+            lblSpeedTo = cardSpeed.Add(new TextLabel { Text = "Random, up to" }, 16, 118, 210, 32);
+            stepSpeedTo = cardSpeed.Add(new Stepper(), 236, 118, 164, 32);
             tips.SetToolTip(stepSpeedTo, "Each click picks a random speed between the one above and this one");
-            tips.SetToolTip(tglSpeedRange, "Random speed: every click waits a different time, inside the range you set");
+            tips.SetToolTip(tglSpeedRange, "Random speed: every click waits a different time, inside a range you set");
             stepSpeedTo.ValueChanged += (s, e) => UpdateSpeedHint();
             tglSpeedRange.Changed += (s, e) => { UpdateLocks(); UpdateSpeedHint(); };
-            speedHint = cardSpeed.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Wrap = true, VAlign = StringAlignment.Near }, 16, 120, 440, 40);
+            speedHint = cardSpeed.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Wrap = true, VAlign = StringAlignment.Near }, 16, 118, 440, 20);
             btnPresets = cardSpeed.Add(new PillButton { Text = "Recommended", Icon = "chart" }, 330, 6, 126, 24);
             btnPresets.FontPx = 11f;
             btnPresets.Pressed += (s, e) => ShowSpeedPresets();
@@ -651,7 +671,8 @@ namespace AC
             stepSpeed.ValueChanged += (s, e) => UpdateSpeedHint();
             segUnit.Changed += (s, e) => OnUnitChanged();
 
-            cardOpt = At(pg, new Card { Title = "OPTIONS" }, 0, 314, 472, 234, Theme.Bg);
+            // ----- click style (folds up)
+            cardOpt = At(pg, new Card { Title = "CLICK STYLE", Foldable = true, OpenHeight = 152 }, 0, 410, 472, 152, Theme.Bg);
             cardOpt.Add(new TextLabel { Text = "Mouse button" }, 16, 36, 180, 32);
             segButton = cardOpt.Add(new Segmented("Left", "Right", "Middle"), 236, 36, 220, 32);
             cardOpt.Add(new TextLabel { Text = "Double click" }, 16, 76, 180, 28);
@@ -659,40 +680,26 @@ namespace AC
             cardOpt.Add(new TextLabel { Text = "Hold each click (seconds)" }, 16, 110, 210, 32);
             stepHold = cardOpt.Add(new Stepper(), 236, 110, 164, 32);
             tglHold = cardOpt.Add(new ToggleSwitch(), 412, 114, 44, 24);
-            lblLimit = cardOpt.Add(new TextLabel { Text = "Stop after (clicks)" }, 16, 150, 200, 32);
-            stepLimit = cardOpt.Add(new Stepper(), 236, 150, 164, 32);
-            tglLimit = cardOpt.Add(new ToggleSwitch(), 412, 154, 44, 24);
-            winInfo = cardOpt.Add(new InfoLabel { Title = "Spots follow the game window" }, 16, 186, 300, 40);
-            btnLinkWin = cardOpt.Add(new PillButton { Text = "Link", Icon = "link" }, 318, 192, 86, 28);
-            btnLinkWin.FontPx = 11.5f;
-            tglFollowWin = cardOpt.Add(new ToggleSwitch(), 412, 194, 44, 24);
-            tips.SetToolTip(btnLinkWin, "Click your game window. Do it while the game is where your spots are.");
-            tips.SetToolTip(tglFollowWin, "If the game window moves or changes size, every spot moves with it");
-            btnLinkWin.Pressed += (s, e) => LinkGameWindow();
-            tglFollowWin.Changed += (s, e) =>
-            {
-                if (applying) return;
-                if (tglFollowWin.Checked && string.IsNullOrEmpty(cfg.WinApp)) { BeginInvoke(new Action(LinkGameWindow)); return; }
-                cfg.FollowWin = tglFollowWin.Checked;
-                cfg.Save();
-                UpdateWinInfo();
-            };
             tips.SetToolTip(stepHold, "Keeps the mouse button pressed this long on every click (for charging, mining, dragging...)");
             stepHold.Decimals = 1;
             stepHold.SetRange(0.1, 600);
             stepHold.StepFn = v => v < 1 ? 0.1 : v < 10 ? 0.5 : 5;
             tglHold.Changed += (s, e) => { UpdateLocks(); UpdateSpeedHint(); };
 
-            var timer = cardTimer = At(pg, new Card { Title = "TIMER & STOP" }, 0, 560, 472, 200, Theme.Bg);
-            timer.Add(new TextLabel { Text = "Start delay (seconds)" }, 16, 36, 210, 32);
+            // ----- start & stop: every rule in one place (folds up)
+            var timer = cardTimer = At(pg, new Card { Title = "START & STOP", Foldable = true, OpenHeight = 238 }, 0, 574, 472, 238, Theme.Bg);
+            timer.Add(new TextLabel { Text = "Wait before starting (s)" }, 16, 36, 210, 32);
             stepDelay = timer.Add(new Stepper(), 236, 36, 164, 32);
-            timer.Add(new TextLabel { Text = "Run for (minutes)" }, 16, 76, 210, 32);
-            stepRunFor = timer.Add(new Stepper(), 236, 76, 164, 32);
-            tglRunFor = timer.Add(new ToggleSwitch(), 412, 80, 44, 24);
-            timer.Add(new TextLabel { Text = "Stop at (time)" }, 16, 116, 210, 32);
-            stopAtBox = timer.Add(new InputBox { Placeholder = "18:00" }, 236, 116, 164, 32);
+            lblLimit = timer.Add(new TextLabel { Text = "Stop after (clicks)" }, 16, 76, 200, 32);
+            stepLimit = timer.Add(new Stepper(), 236, 76, 164, 32);
+            tglLimit = timer.Add(new ToggleSwitch(), 412, 80, 44, 24);
+            timer.Add(new TextLabel { Text = "Run for (minutes)" }, 16, 116, 210, 32);
+            stepRunFor = timer.Add(new Stepper(), 236, 116, 164, 32);
+            tglRunFor = timer.Add(new ToggleSwitch(), 412, 120, 44, 24);
+            timer.Add(new TextLabel { Text = "Stop at (time)" }, 16, 156, 210, 32);
+            stopAtBox = timer.Add(new InputBox { Placeholder = "18:00" }, 236, 156, 164, 32);
             stopAtBox.Box.TextAlign = HorizontalAlignment.Center;
-            tglStopAt = timer.Add(new ToggleSwitch(), 412, 120, 44, 24);
+            tglStopAt = timer.Add(new ToggleSwitch(), 412, 160, 44, 24);
             stepDelay.Decimals = 0;
             stepDelay.SetRange(0, 3600);
             stepDelay.StepFn = v => v < 10 ? 1 : v < 60 ? 5 : 30;
@@ -703,10 +710,10 @@ namespace AC
             tips.SetToolTip(stopAtBox, "A clock time like 18:00. If it has already passed today, it means tomorrow.");
             tglRunFor.Changed += (s, e) => UpdateLocks();
             tglStopAt.Changed += (s, e) => UpdateLocks();
-            timer.Add(new TextLabel { Text = "Stop when it sees" }, 16, 156, 210, 32);
-            btnStopImg = timer.Add(new PillButton { Text = "Pick a picture", Icon = "image" }, 236, 156, 164, 32);
+            timer.Add(new TextLabel { Text = "Stop when it sees" }, 16, 196, 210, 32);
+            btnStopImg = timer.Add(new PillButton { Text = "Pick a picture", Icon = "image" }, 236, 196, 164, 32);
             btnStopImg.FontPx = 11.5f;
-            tglStopImg = timer.Add(new ToggleSwitch(), 412, 160, 44, 24);
+            tglStopImg = timer.Add(new ToggleSwitch(), 412, 200, 44, 24);
             tips.SetToolTip(btnStopImg, "Stops the run when this picture shows up on screen (like a \"Full inventory\" popup). Works in every mode.");
             btnStopImg.Pressed += (s, e) => ShowStopImageMenu();
             tglStopImg.Changed += (s, e) =>
@@ -715,9 +722,11 @@ namespace AC
                 cfg.StopImgOn = tglStopImg.Checked;
                 cfg.Save();
                 if (cfg.StopImgOn && string.IsNullOrEmpty(cfg.StopImg)) BeginInvoke(new Action(ShowStopImageMenu));
+                RefreshClickSummary();
             };
 
-            var human = cardHuman = At(pg, new Card { Title = "HUMANIZE" }, 0, 772, 472, 286, Theme.Bg);
+            // ----- humanize (folds up)
+            var human = cardHuman = At(pg, new Card { Title = "HUMANIZE", Foldable = true, OpenHeight = 286 }, 0, 824, 472, 286, Theme.Bg);
             human.Add(new InfoLabel { Title = "Take short breaks", Sub = "Rests now and then, like a person. Times vary a bit." }, 16, 158, 380, 40);
             tglBreak = human.Add(new ToggleSwitch(), 412, 166, 44, 24);
             human.Add(new TextLabel { Text = "About every (minutes)" }, 16, 204, 210, 32);
@@ -730,9 +739,9 @@ namespace AC
             tglBreak.Changed += (s, e) => UpdateLocks();
             human.Add(new InfoLabel { Title = "Act more like a person", Sub = "Small random changes to timing and position." }, 16, 32, 380, 40);
             tglHuman = human.Add(new ToggleSwitch(), 412, 40, 44, 24);
-            human.Add(new TextLabel { Text = "Timing varies by (\u00b1 %)" }, 16, 82, 210, 32);
+            human.Add(new TextLabel { Text = "Timing varies by (± %)" }, 16, 82, 210, 32);
             stepHumanPct = human.Add(new Stepper(), 236, 82, 164, 32);
-            human.Add(new TextLabel { Text = "Position varies by (\u00b1 px)" }, 16, 120, 210, 32);
+            human.Add(new TextLabel { Text = "Position varies by (± px)" }, 16, 120, 210, 32);
             stepHumanPx = human.Add(new Stepper(), 236, 120, 164, 32);
             stepHumanPct.Decimals = 0;
             stepHumanPct.SetRange(0, 50);
@@ -746,9 +755,48 @@ namespace AC
             tglLimit.Changed += (s, e) => UpdateLocks();
             tips.SetToolTip(segButton, "In Sequence mode each point has its own button (Sequence tab)");
 
+            // ----- game window (folds up)
+            cardWin = At(pg, new Card { Title = "GAME WINDOW", Foldable = true, OpenHeight = 90 }, 0, 1122, 472, 90, Theme.Bg);
+            winInfo = cardWin.Add(new InfoLabel { Title = "Spots follow the game window" }, 16, 38, 300, 40);
+            btnLinkWin = cardWin.Add(new PillButton { Text = "Link", Icon = "link" }, 318, 44, 86, 28);
+            btnLinkWin.FontPx = 11.5f;
+            tglFollowWin = cardWin.Add(new ToggleSwitch(), 412, 46, 44, 24);
+            tips.SetToolTip(btnLinkWin, "Click your game window. Do it while the game is where your spots are.");
+            tips.SetToolTip(tglFollowWin, "If the game window moves or changes size, every spot moves with it");
+            btnLinkWin.Pressed += (s, e) => LinkGameWindow();
+            tglFollowWin.Changed += (s, e) =>
+            {
+                if (applying) return;
+                if (tglFollowWin.Checked && string.IsNullOrEmpty(cfg.WinApp)) { BeginInvoke(new Action(LinkGameWindow)); return; }
+                cfg.FollowWin = tglFollowWin.Checked;
+                cfg.Save();
+                UpdateWinInfo();
+                RefreshClickSummary();
+            };
+
             stepLimit.SetRange(1, 10000000);
             stepLimit.Decimals = 0;
             stepLimit.StepFn = v => v < 10 ? 1 : v < 100 ? 10 : v < 1000 ? 100 : 1000;
+
+            // fold state is remembered; summaries follow every change
+            var folds = new[] { cardOpt, cardTimer, cardHuman, cardWin };
+            for (int i = 0; i < folds.Length; i++)
+            {
+                int bit = 1 << i;
+                folds[i].Folded = (cfg.ClickFolds & bit) != 0;
+                folds[i].FoldChanged += (s, e) =>
+                {
+                    cfg.ClickFolds = ((Card)s).Folded ? cfg.ClickFolds | bit : cfg.ClickFolds & ~bit;
+                    cfg.Save();
+                    LayoutClickPage();
+                };
+            }
+            foreach (var st in new[] { stepHold, stepDelay, stepLimit, stepRunFor, stepHumanPct, stepHumanPx, stepBreakEvery, stepBreakFor })
+                st.ValueChanged += (s, e) => RefreshClickSummary();
+            foreach (var t in new[] { tglDouble, tglHold, tglLimit, tglRunFor, tglStopAt, tglHuman, tglBreak })
+                t.Changed += (s, e) => RefreshClickSummary();
+            segButton.Changed += (s, e) => RefreshClickSummary();
+            stopAtBox.Box.TextChanged += (s, e) => RefreshClickSummary();
         }
 
         void BuildSequencePage(Page pg)
@@ -2153,23 +2201,150 @@ namespace AC
             speedHint.Color = hc;
             speedHint.Text = txt;
             speedHint.Invalidate();
-            LayoutClickCards(txt.Contains("\n"));
+            speedHint.Tag = txt.Contains("\n");
+            UpdateSpeedChips();
+            LayoutClickPage();
             UpdateModeLbl();
         }
 
-        /// <summary>The Speed card only grows when it shows a warning line; the cards below move with it.</summary>
-        void LayoutClickCards(bool tall)
+        /// <summary>
+        /// Stacks the Click tab's cards from the top. The Speed card grows for the random range and for a
+        /// warning line, and folded cards are short, so everything below moves (Backdrop.Track repaints moved cards).
+        /// </summary>
+        void LayoutClickPage()
         {
-            if (tall == speedTall || cardHuman == null) return;
-            speedTall = tall;
-            int extra = tall ? 20 : 0;
-            Action<Control, int, int> place = (c, y, h) => c.SetBounds(c.Left, Theme.S(y), c.Width, Theme.S(h));
-            place(cardSpeed, 134, 148 + extra);
-            speedHint.Height = Theme.S(20 + extra);
-            place(cardOpt, 294 + extra, 234);
-            place(cardTimer, 540 + extra, 200);
-            place(cardHuman, 752 + extra, 286);
-            clickScroll.ContentHeight = 1038 + extra;
+            if (cardWin == null || clickScroll == null) return;
+            bool rnd = tglSpeedRange.Checked;
+            bool warn = speedHint.Tag is bool && (bool)speedHint.Tag;
+            lblSpeedTo.Visible = rnd;
+            stepSpeedTo.Visible = rnd;
+            float hy = rnd ? 156 : 118, hh = warn ? 40 : 20;
+            Action<Control, float, float> put = (c, y, h) =>
+            {
+                var b = new Rectangle(c.Left, Theme.S(y), c.Width, Theme.S(h));
+                if (c.Bounds != b) c.Bounds = b;
+            };
+            put(speedHint, hy, hh);
+            float top = 0;
+            put(startSummary, top, 58); top += 58 + 12;
+            put(cardPos, top, 166); top += 166 + 12;
+            float sh = hy + hh + 16;
+            put(cardSpeed, top, sh); top += sh + 12;
+            foreach (var c in new[] { cardOpt, cardTimer, cardHuman, cardWin })
+            {
+                put(c, top, c.WantHeight);
+                top += c.WantHeight + 12;
+            }
+            clickScroll.ContentHeight = top - 12;
+        }
+
+        void SetSpeedChip(int k)
+        {
+            if (ClickEngine.IsRunning || k < 0 || k >= SpeedChips.Length) return;
+            double cps = SpeedChips[k];
+            if (tglSpeedRange.Checked) tglSpeedRange.Checked = false;
+            stepSpeed.Value = segUnit.SelectedIndex == 0 ? cps : 1000.0 / cps;
+            UpdateSpeedHint();
+            CollectSettings();
+            cfg.Save();
+        }
+
+        void UpdateSpeedChips()
+        {
+            if (speedChips == null) return;
+            int pick = -1;
+            if (!tglSpeedRange.Checked)
+            {
+                double cps = 1000.0 / Math.Max(0.01, ToMs(stepSpeed.Value));
+                for (int k = 0; k < SpeedChips.Length; k++) if (Math.Abs(cps - SpeedChips[k]) < 0.01) pick = k;
+            }
+            speedChips.Picked = pick;
+        }
+
+        // ----- the Click tab's sentence and the folded cards' summaries
+
+        static void SetSummary(Card c, string text)
+        {
+            if (c == null || c.Summary == text) return;
+            c.Summary = text;
+            c.Invalidate(new Rectangle(0, 0, c.Width, Theme.S(40)));
+        }
+
+        /// <summary>The ways a run stops, short: "100 clicks", "30 min", "at 18:00".</summary>
+        List<string> StopRules(bool sentence)
+        {
+            int m = segMode.SelectedIndex;
+            var list = new List<string>();
+            if (tglLimit.Checked)
+                list.Add((sentence ? "after " : "") + Num(stepLimit.Value, "#,##0") + (m == 2 || m == 4 ? (stepLimit.Value == 1 ? " round" : " rounds") : (stepLimit.Value == 1 ? " click" : " clicks")));
+            if (tglRunFor.Checked) list.Add((sentence ? "after " : "") + Num(stepRunFor.Value, "0") + " min");
+            string at = stopAtBox.Box.Text.Trim();
+            if (tglStopAt.Checked && at.Length > 0) list.Add("at " + at);
+            if (tglStopImg.Checked && !string.IsNullOrEmpty(cfg.StopImg)) list.Add(sentence ? "when it sees " + cfg.StopImg : "on a picture");
+            return list;
+        }
+
+        string StartSentence()
+        {
+            int m = segMode.SelectedIndex;
+            string what, after = "", rate = null;
+            if (m == 4)
+            {
+                int sc = cfg.Steps.Count;
+                if (sc == 0) return "Pick a macro that has steps, or make one in the **Macro** tab.";
+                what = "play " + cfg.SlotNames[cfg.CurSlot];
+                after = " (" + sc + (sc == 1 ? " step" : " steps") + ") over and over";
+            }
+            else
+            {
+                string btn = new[] { "left", "right", "middle" }[Math.Max(0, Math.Min(2, segButton.SelectedIndex))];
+                string verb = m == 2 ? "click"
+                            : tglHold.Checked ? btn + "-click and hold " + Num(stepHold.Value, "0.#") + " s"
+                            : tglDouble.Checked ? btn + " double-click" : btn + "-click";
+                int n = cfg.Points.Count, tn = targets.Count == 0 ? 0 : ActiveTargetCount();
+                if (m == 2 && n == 0) return "Add points in the **Sequence** tab, then press Start.";
+                if (m == 3 && tn == 0) return "Capture a picture in the **Image** tab, then press Start.";
+                what = m == 0 ? verb + " wherever your mouse is"
+                     : m == 1 ? verb + " at " + cfg.X + ", " + cfg.Y
+                     : m == 2 ? verb + " " + n + (n == 1 ? " point" : " points") + " in order"
+                     : verb + " " + tn + (tn == 1 ? " picture" : " pictures");
+                if (m == 3) after = " when " + (tn == 1 ? "it shows" : "they show") + " up";
+                double ms = IntervalMs(), maxMs = IntervalMaxMs();
+                rate = maxMs > ms ? Num(1000.0 / maxMs, "0.#") + " to " + Num(1000.0 / ms, "0.#") + " per second"
+                     : segUnit.SelectedIndex == 0 ? Num(1000.0 / ms, "0.##") + " per second"
+                     : "every " + Num(ms, "#,##0") + " ms";
+            }
+            var stops = StopRules(true);
+            string s = "Start will **" + what + "**" + after + (rate != null ? ", **" + rate + "**" : "");
+            s += stops.Count == 0 ? ", until you press **" + Settings.KeyName(cfg.HkStart) + "**." : ", and stop **" + string.Join(" or ", stops) + "**.";
+            if (stepDelay.Value > 0) s += " It waits **" + Num(stepDelay.Value, "0") + " s** first.";
+            return s;
+        }
+
+        void RefreshClickSummary()
+        {
+            if (startSummary == null || cardWin == null || segMode == null || stopAtBox == null) return;
+            startSummary.Sentence = StartSentence();
+            int m = segMode.SelectedIndex;
+
+            string btn = new[] { "Left", "Right", "Middle" }[Math.Max(0, Math.Min(2, segButton.SelectedIndex))];
+            SetSummary(cardOpt, m == 2 ? "Set on each point" : m == 4 ? "Set in each step"
+                : btn + "  ·  " + (tglHold.Checked ? "hold " + Num(stepHold.Value, "0.#") + " s" : tglDouble.Checked ? "double click" : "single click"));
+
+            var parts = new List<string>();
+            if (stepDelay.Value > 0) parts.Add("waits " + Num(stepDelay.Value, "0") + " s");
+            var stops = StopRules(false);
+            if (stops.Count > 0) parts.Add("stops " + (stops[0].StartsWith("at ") || stops[0] == "on a picture" ? "" : "after ") + string.Join(" or ", stops));
+            string ss = parts.Count == 0 ? "Runs until you stop it" : string.Join("  ·  ", parts);
+            SetSummary(cardTimer, char.ToUpper(ss[0]) + ss.Substring(1));
+
+            parts.Clear();
+            if (tglHuman.Checked) parts.Add("±" + Num(stepHumanPct.Value, "0") + "% timing, ±" + Num(stepHumanPx.Value, "0") + " px");
+            if (tglBreak.Checked) parts.Add("breaks every " + Num(stepBreakEvery.Value, "0") + " min");
+            SetSummary(cardHuman, parts.Count == 0 ? "Off" : string.Join("  ·  ", parts));
+
+            SetSummary(cardWin, string.IsNullOrEmpty(cfg.WinApp) ? "Not linked"
+                : (cfg.FollowWin ? "Spots follow " : "Linked to ") + cfg.WinApp + (cfg.FollowWin ? "" : " (off)"));
         }
 
         void OnUnitChanged()
@@ -2218,6 +2393,7 @@ namespace AC
                 coordLbl.TextFont = Theme.F(12.5f);
                 coordLbl.IsLink = false;
             }
+            if (clickSlotPicker != null) { clickSlotPicker.Visible = m == 4; coordLbl.Visible = m != 4; }
             actionBtn.Text = m == 2 ? "Edit points" : m == 3 ? "Edit images" : m == 4 ? "Edit macro" : "Pick spot";
             actionBtn.Icon = m == 2 ? "list" : m == 3 ? "image" : m == 4 ? "keyboard" : "crosshair";
             actionBtn.Invalidate();
@@ -2234,6 +2410,7 @@ namespace AC
             string speed = segUnit.SelectedIndex == 0 ? Num(stepSpeed.Value, "0.#") + " per second" : "every " + Num(stepSpeed.Value, "#,##0") + " ms";
             int sc = cfg.Steps.Count;
             modeLbl.Text = m == 4 ? "Keyboard macro, " + sc + (sc == 1 ? " step" : " steps") : mode + "  ·  " + speed;
+            RefreshClickSummary();
         }
 
         void SetSpot(Point p)
@@ -3368,6 +3545,7 @@ namespace AC
             winInfo.Invalidate();
             btnLinkWin.Text = string.IsNullOrEmpty(cfg.WinApp) ? "Link" : "Relink";
             btnLinkWin.Invalidate();
+            RefreshClickSummary();
         }
 
         /// <summary>
@@ -3521,6 +3699,8 @@ namespace AC
             if (slotPicker == null) return;
             int cur = cfg.CurSlot;
             slotPicker.Set(cur + 1, cfg.SlotNames[cur], SlotSummary(cur));
+            if (clickSlotPicker != null) clickSlotPicker.Set(cur + 1, cfg.SlotNames[cur], SlotSummary(cur));
+            RefreshClickSummary();
             if (stepList != null) foreach (Control r in stepList.Rows) r.Invalidate();   // "Run macro" steps show macro names
         }
 
@@ -3533,18 +3713,20 @@ namespace AC
             return s;
         }
 
-        void ShowSlotPicker()
+        void ShowSlotPicker() { ShowSlotPicker(slotPicker); }
+
+        void ShowSlotPicker(MacroPicker anchor)
         {
             if (recording) return;
             var items = new SlotList.Item[Settings.SlotCount];
             for (int k = 0; k < items.Length; k++)
                 items[k] = new SlotList.Item { Name = cfg.SlotNames[k], Steps = cfg.Slots[k].Count, Key = cfg.SlotKeys[k] != 0 ? Settings.KeyName(cfg.SlotKeys[k]) : null };
-            var list = new SlotList(items, cfg.CurSlot, slotPicker.Width);
+            var list = new SlotList(items, cfg.CurSlot, Math.Max(anchor.Width, Theme.S(298)));
             list.Picked += k => BeginInvoke(new Action(() => SelectSlot(k)));
             list.Rename += k => BeginInvoke(new Action(() => RenameSlot(k)));
-            slotPicker.Open = true;
-            var dd = SlotList.ShowUnder(slotPicker, list);
-            dd.Closed += (s, e) => slotPicker.Open = false;
+            anchor.Open = true;
+            var dd = SlotList.ShowUnder(anchor, list);
+            dd.Closed += (s, e) => anchor.Open = false;
         }
 
         /// <summary>New: the next empty macro, with a name you type.</summary>
@@ -3662,6 +3844,7 @@ namespace AC
             if (btnStopImg == null) return;
             btnStopImg.Text = string.IsNullOrEmpty(cfg.StopImg) ? "Pick a picture" : cfg.StopImg;
             btnStopImg.Invalidate();
+            RefreshClickSummary();
         }
 
         void ShowStopImageMenu()
@@ -5212,7 +5395,7 @@ namespace AC
                 stopImg = targets.FirstOrDefault(t => t.Name == cfg.StopImg);
                 if (stopImg == null)
                 {
-                    Flash(string.IsNullOrEmpty(cfg.StopImg) ? "Pick your stop picture first (Click tab > Timer & stop), or turn it off"
+                    Flash(string.IsNullOrEmpty(cfg.StopImg) ? "Pick your stop picture first (Click tab > Start & stop), or turn it off"
                                                             : "Your stop picture \"" + cfg.StopImg + "\" isn't in your Images folder");
                     if (Visible) SelectTab(TabClick);
                     return;
@@ -5322,6 +5505,8 @@ namespace AC
             tglSpeedRange.Locked = run || mac;
             stepSpeedTo.Locked = run || mac || !tglSpeedRange.Checked;
             segButton.Locked = run || seq || mac;
+            if (speedChips != null) speedChips.Locked = run || mac;
+            if (clickSlotPicker != null) clickSlotPicker.Locked = run;
             if (stepList != null)
             {
                 int sn = cfg.Steps.Count;
