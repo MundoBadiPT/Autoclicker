@@ -51,6 +51,7 @@ namespace AC
         public bool PauseOnTouch;     // pause while you move the mouse yourself
         public bool StopGameClosed;   // stop when the window it works in closes
         public Point FailsafeCorner;
+        public bool TimeSteps;        // keep a per-step timing report (off for tests)
     }
 
     enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4, Picture = 5, GameClosed = 6, Counter = 7 }
@@ -626,6 +627,21 @@ namespace AC
             else Log.Info("Read number: no number in \"" + (text ?? "(OCR not available)") + "\" for " + st.Text);
         }
 
+        /// <summary>How long each step of the main macro took in the last run (pauses not counted).</summary>
+        public class StepTiming
+        {
+            public int Index;          // step number - 1
+            public MacroStep Step;
+            public int Runs;
+            public double TotalMs, MaxMs;
+            public double AvgMs { get { return Runs > 0 ? TotalMs / Runs : 0; } }
+        }
+
+        static volatile StepTiming[] lastTiming;
+
+        /// <summary>The last macro run's per-step times (null before the first macro run). A "Run macro" step includes the macro it plays.</summary>
+        public static StepTiming[] LastTiming { get { return lastTiming; } }
+
         /// <summary>Where to carry on after a "Run macro" step finishes the macro it plays.</summary>
         class Frame { public MacroStep[] Steps; public int Return; public int[] Repeats, Counters; }
         const int MaxCallDepth = 8;   // a macro that runs itself (or a loop of them) stops going deeper here
@@ -653,6 +669,10 @@ namespace AC
             bool needFinder = steps.Any(x => x.UsesPictures) || (job.SlotSteps != null && job.SlotSteps.Any(sl => sl != null && sl.Any(x => x.UsesPictures)));
             stepFinder = needFinder ? new ImageFinder() : null;
             int instant = 0;   // jumps in a row without a real step (stops a loop of If/Repeat from spinning)
+            var mainSteps = steps;
+            var tRuns = new int[n];
+            var tTotal = new long[n];
+            var tMax = new long[n];
             try
             {
                 if (job.FocusHwnd != IntPtr.Zero)
@@ -668,6 +688,9 @@ namespace AC
                     if (!running) break;
                     var st = steps[idx];
                     current = frames.Count == 0 ? idx : callAt;   // inside another macro: show the step that plays it
+                    int timeAt = current;
+                    bool timeTop = frames.Count == 0;
+                    long t0 = runSw.ElapsedTicks;                 // the run's clock stops while paused
 
                     int jump = -1;
                     if (st.Off) { }   // turned off: skip it
@@ -679,6 +702,7 @@ namespace AC
                         {
                             if (frames.Count == 0) callAt = idx;
                             frames.Push(new Frame { Steps = steps, Return = idx + 1, Repeats = repeats, Counters = counters });
+                            if (timeTop && timeAt >= 0 && timeAt < tRuns.Length) tRuns[timeAt]++;   // its time is added up while the other macro plays
                             steps = sub; n = sub.Length; repeats = new int[n]; counters = new int[n];
                             idx = 0;
                             if (++instant >= 50) { instant = 0; Thread.Sleep(5); }
@@ -725,6 +749,13 @@ namespace AC
                         Interlocked.Increment(ref clicks);   // counts steps done
                         instant = 0;
                     }
+                    if (timeAt >= 0 && timeAt < tRuns.Length)
+                    {
+                        long dt = runSw.ElapsedTicks - t0;
+                        if (timeTop) tRuns[timeAt]++;
+                        tTotal[timeAt] += dt;
+                        if (timeTop && dt > tMax[timeAt]) tMax[timeAt] = dt;
+                    }
                     if (jump >= 0)
                     {
                         idx = jump;
@@ -754,6 +785,12 @@ namespace AC
             }
             finally
             {
+                if (Mine && job.TimeSteps)
+                {
+                    double f = 1000.0 / Stopwatch.Frequency;
+                    lastTiming = Enumerable.Range(0, mainSteps.Length).Where(i => tRuns[i] > 0)
+                        .Select(i => new StepTiming { Index = i, Step = mainSteps[i], Runs = tRuns[i], TotalMs = tTotal[i] * f, MaxMs = tMax[i] * f }).ToArray();
+                }
                 macroRelease = null;
                 macroPress = null;
                 foreach (int vk in held) Key(vk, true);
@@ -789,6 +826,7 @@ namespace AC
                 case StepKind.Type: TypeText(Vars.Fill(st.Text ?? "", GetVar)); break;
                 case StepKind.SetVar: RunSet(st); break;
                 case StepKind.ReadNumber: ReadNumber(st); break;
+                case StepKind.WaitWindow: WaitWindow(st, releaseHeld, pressHeld); break;
                 case StepKind.Wait:
                 {
                     int ms = st.Ms2 > st.Ms ? wrng.Next(st.Ms, st.Ms2 + 1) : st.Ms;
@@ -965,6 +1003,32 @@ namespace AC
                 Thread.Sleep(40);
             }
             finally { SendMouse(up, 0, 0); }
+        }
+
+        /// <summary>Window step: waits until a window is open (with an optional time limit) and/or brings it to the front.</summary>
+        static void WaitWindow(MacroStep st, Action releaseHeld, Action pressHeld)
+        {
+            string name = (st.Text ?? "").Trim();
+            if (name.Length == 0) return;
+            var sw = Stopwatch.StartNew();
+            while (running && !TimeUp())
+            {
+                if (PauseGate(releaseHeld, pressHeld)) sw.Restart();
+                if (!running) return;
+                IntPtr h = WinFind.Find(name);
+                if (h != IntPtr.Zero)
+                {
+                    if (st.Button >= 1)
+                    {
+                        WinFind.Restore(h);
+                        failedRoot = IntPtr.Zero;   // asked for on purpose: try even if Windows said no before
+                        ActivateRoot(h, GetForegroundWindow());
+                    }
+                    return;
+                }
+                if (st.Button == 2 || (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms)) return;
+                SleepI(150);
+            }
         }
 
         /// <summary>Waits until a screen pixel becomes a color, or changes away from it (with an optional time limit).</summary>
