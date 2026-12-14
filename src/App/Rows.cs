@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -488,7 +489,9 @@ namespace AC
         /// <summary>Thumbnail of a picture in the Images folder, by name (set by the main window).</summary>
         public static Func<string, Bitmap> ImageThumb;
         readonly ToolTip tip = new ToolTip();
-        public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color", "Image", "If", "Counter" };
+        public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color", "Image", "If", "Counter", "Find any", "Run macro" };
+        /// <summary>A macro's name by its number (set by the main window), for "Run macro" steps.</summary>
+        public static Func<int, string> SlotName = k => "Macro " + (k + 1);
         static readonly string[] BtnNames = { "Left", "Right", "Middle" };
         static readonly string[] IconKinds = { "box", "up", "down", "more" };
         /// <summary>True when the list leaves room above each step for its note (some step has one).</summary>
@@ -671,8 +674,10 @@ namespace AC
                         return new RectangleF(Theme.SF(116), PillY, Theme.SF(62), Theme.SF(28));
                     case StepKind.WaitColor:
                         return new RectangleF(Theme.SF(242), PillY, DetailsEnd - Theme.SF(242), Theme.SF(28));
-                    case StepKind.WaitImage:
+                    case StepKind.WaitImage: case StepKind.FindAny:
                         return new RectangleF(Theme.SF(230), PillY, DetailsEnd - Theme.SF(230), Theme.SF(28));
+                    case StepKind.RunMacro:
+                        return new RectangleF(Theme.SF(116), PillY, DetailsEnd - Theme.SF(116), Theme.SF(28));
                     case StepKind.If:
                         return new RectangleF(Theme.SF(116), PillY, Theme.SF(58), Theme.SF(28));
                     case StepKind.Counter:
@@ -687,7 +692,7 @@ namespace AC
         {
             get
             {
-                if (S.Kind == StepKind.WaitImage) return new RectangleF(Theme.SF(116), PillY, Theme.SF(110), Theme.SF(28));
+                if (S.Kind == StepKind.WaitImage || S.Kind == StepKind.FindAny) return new RectangleF(Theme.SF(116), PillY, Theme.SF(110), Theme.SF(28));
                 if (S.Kind == StepKind.If && S.Button < 2) return new RectangleF(Theme.SF(178), PillY, Theme.SF(70), Theme.SF(28));
                 return RectangleF.Empty;
             }
@@ -836,6 +841,9 @@ namespace AC
                 else if (z == 1 && S.Kind == StepKind.WaitImage) t = "Wait until it appears, appears and click it, or disappears";
                 else if (z == 1 && S.Kind == StepKind.If) t = "What to check: a picture on screen, or a pixel's color";
                 else if (z == 1 && S.Kind == StepKind.Counter) t = "When the count is reached: stop the run, or go to a step";
+                else if (z == 1 && S.Kind == StepKind.FindAny) t = "Just go on, or click the picture it found first";
+                else if (z == 1 && S.Kind == StepKind.RunMacro) t = "The macro to play (once, from its first step). Then this macro carries on.";
+                else if (z == 7 && S.Kind == StepKind.FindAny) t = "Its pictures, and the step each one goes to";
                 tip.SetToolTip(this, t);
             }
             base.OnMouseMove(e);
@@ -850,7 +858,9 @@ namespace AC
             {
                 case 0: Raise("kind"); break;
                 case 1:
-                    if (S.Kind == StepKind.Scroll || S.Kind == StepKind.WaitColor) S.Button = S.Button == 0 ? 1 : 0;
+                    if (S.Kind == StepKind.RunMacro) { Raise("slot"); return; }
+                    if (S.Kind == StepKind.FindAny) S.Count = S.Count == 1 ? 0 : 1;
+                    else if (S.Kind == StepKind.Scroll || S.Kind == StepKind.WaitColor) S.Button = S.Button == 0 ? 1 : 0;
                     else if (S.Kind == StepKind.WaitImage)
                     {
                         // appears -> appears + click -> disappears
@@ -884,6 +894,7 @@ namespace AC
 
         void DrawImagePill(Graphics g, RectangleF r)
         {
+            if (S.Kind == StepKind.FindAny) { DrawPicturesPill(g, r); return; }
             bool hot = zone == 7 && !Locked;
             using (var path = Theme.Round(r, Theme.SF(8)))
             {
@@ -912,6 +923,44 @@ namespace AC
             using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center })
             using (var b = new SolidBrush(Theme.Fade(thumb != null ? Theme.Text : Theme.Danger1, Alpha)))
                 g.DrawString(S.Text, Theme.F(S.Kind == StepKind.If ? 10f : 11f, true), b, new RectangleF(tx, r.Y, r.Right - tx - Theme.SF(4), r.Height), sf);
+        }
+
+        /// <summary>Find any: up to three thumbnails and how many pictures it looks for.</summary>
+        void DrawPicturesPill(Graphics g, RectangleF r)
+        {
+            bool hot = zone == 7 && !Locked;
+            var names = S.Branches().Select(b => b.Name).ToList();
+            using (var path = Theme.Round(r, Theme.SF(8)))
+            {
+                using (var b = new SolidBrush(hot ? Theme.TrackHover : Theme.Track)) g.FillPath(b, path);
+                if (names.Count == 0) using (var pen = new Pen(Theme.Fade(Theme.Accent2, 0.6f), 1f)) g.DrawPath(pen, path);
+            }
+            if (names.Count == 0)
+            {
+                Theme.DrawText(g, "Pick pictures", Theme.F(11f), Theme.Fade(Theme.Accent2, Alpha), r);
+                return;
+            }
+            float tx = r.X + Theme.SF(6), d = r.Height - Theme.SF(8);
+            foreach (var n in names.Take(3))
+            {
+                var thumb = ImageThumb != null ? ImageThumb(n) : null;
+                if (thumb != null) g.DrawImage(thumb, new RectangleF(tx, r.Y + Theme.SF(4), d, d));
+                else Glyphs.Draw(g, "image", tx + d / 2f, r.Y + r.Height / 2f, Theme.SF(12), Theme.Danger1);
+                tx += d - Theme.SF(6);
+            }
+            tx += Theme.SF(10);
+            string t = names.Count == 1 ? names[0] : names.Count + " pics";
+            using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center })
+            using (var b = new SolidBrush(Theme.Fade(Theme.Text, Alpha)))
+                g.DrawString(t, Theme.F(10.5f, true), b, new RectangleF(tx, r.Y, Math.Max(1, r.Right - tx - Theme.SF(4)), r.Height), sf);
+        }
+
+        /// <summary>Find any: "Sell → Sell loop · Boss → 9" for the note line.</summary>
+        string BranchText()
+        {
+            var parts = S.Branches().Where(b => b.Target > 0)
+                .Select(b => b.Name + " \u2192 " + (string.IsNullOrEmpty(b.Goto) ? b.Target.ToString() : b.Goto)).ToList();
+            return parts.Count == 0 ? "" : string.Join("  \u00b7  ", parts);
         }
 
         string SpotText()
@@ -957,10 +1006,10 @@ namespace AC
                 using (var path = Theme.Round(kp, Theme.SF(8)))
                 using (var b = new SolidBrush(zone == 0 && !Locked ? Theme.TrackHover : Theme.Track))
                     g.FillPath(b, path);
-                Theme.DrawText(g, KindNames[(int)S.Kind], Theme.F(11.5f, true), Theme.Fade(Theme.Faint, Alpha), kp);
+                Theme.DrawText(g, KindNames[(int)S.Kind], Theme.F(11.5f, true), Theme.Fade(Theme.Muted, Alpha * 0.8f), kp);
                 float tw = Math.Min(kp.Width - Theme.SF(8), g.MeasureString(KindNames[(int)S.Kind], Theme.F(11.5f, true)).Width + Theme.SF(4));
                 float cx = kp.X + kp.Width / 2f, cy = kp.Y + kp.Height / 2f;
-                using (var pen = new Pen(Theme.Faint, Theme.SF(1.2f)))
+                using (var pen = new Pen(Theme.Fade(Theme.Muted, 0.7f), Theme.SF(1.2f)))
                     g.DrawLine(pen, cx - tw / 2f, cy, cx + tw / 2f, cy);
             }
             else
@@ -977,6 +1026,12 @@ namespace AC
                 // where it jumps, by name (right side of the note line)
                 Theme.DrawText(g, "\u2192 " + S.Goto, Theme.F(10f, true), Theme.Fade(Theme.Muted, Alpha), nr, StringAlignment.Far);
             }
+            if (!nr.IsEmpty && S.Kind == StepKind.FindAny)
+            {
+                string bt = BranchText();
+                var br = string.IsNullOrEmpty(S.Note) && !S.Off ? nr : new RectangleF(nr.X + nr.Width * 0.4f, nr.Y, nr.Width * 0.6f, nr.Height);
+                if (bt.Length > 0) Theme.DrawText(g, bt, Theme.F(10f, true), Theme.Fade(Theme.Muted, Alpha), br, StringAlignment.Far);
+            }
             if (!nr.IsEmpty && (!string.IsNullOrEmpty(S.Note) || S.Off))
             {
                 string nt = (S.Note ?? "") + (S.Off ? (string.IsNullOrEmpty(S.Note) ? "" : "  \u00b7  ") + "off (skipped)" : "");
@@ -992,8 +1047,10 @@ namespace AC
                          : S.Kind == StepKind.WaitImage ? (S.Button == 1 ? "Disappears" : S.Count == 1 ? "Appears + click" : "Appears")
                          : S.Kind == StepKind.If ? (S.Button == 0 ? "Image is" : S.Button == 1 ? "Image not" : S.Button == 2 ? "Color is" : "Color not")
                          : S.Kind == StepKind.Counter ? (S.Button == 0 ? "stop" : "go to")
+                         : S.Kind == StepKind.FindAny ? (S.Count == 1 ? "Found + click" : "Found")
+                         : S.Kind == StepKind.RunMacro ? "\u25b6  " + SlotName(Math.Max(0, S.Count)) + ", then go on"
                          : BtnNames[Math.Max(0, Math.Min(2, S.Button))];
-                DrawPill(g, op, t, zone == 1, S.Kind == StepKind.If, S.Kind == StepKind.If ? 10.5f : 11.5f);
+                DrawPill(g, op, t, zone == 1, S.Kind == StepKind.If || S.Kind == StepKind.RunMacro, S.Kind == StepKind.If ? 10.5f : 11.5f);
             }
 
             var ip = ImagePill;

@@ -36,6 +36,7 @@ namespace AC
         public int StopAtTick;        // Environment.TickCount value of that time
         // keyboard macro
         public MacroStep[] Steps = new MacroStep[0];
+        public MacroStep[][] SlotSteps;  // every macro of the session, for "Run macro" steps (null = none)
         public int MacroGapMs;        // pause after every step
         public IntPtr FocusHwnd;      // window to switch back to before playing (if Autoclicker is in front)
         public bool FocusAlways;      // started from Autoclicker's own button: always switch to FocusHwnd first
@@ -563,6 +564,10 @@ namespace AC
 
         [ThreadStatic] static Action macroRelease, macroPress;   // let go of / press again the keys held by "Key down" steps
 
+        /// <summary>Where to carry on after a "Run macro" step finishes the macro it plays.</summary>
+        class Frame { public MacroStep[] Steps; public int Return; public int[] Repeats, Counters; }
+        const int MaxCallDepth = 8;   // a macro that runs itself (or a loop of them) stops going deeper here
+
         static void MacroLoop(ClickJob job)
         {
             var steps = job.Steps;
@@ -571,12 +576,14 @@ namespace AC
             var held = new HashSet<int>();   // keys left down by "Key down" steps (released at the end, always)
             var repeats = new int[n];        // how many times each Repeat step has jumped back so far
             var counters = new int[n];       // how many times each Counter step has been reached
+            var frames = new Stack<Frame>(); // "Run macro" steps being played (innermost on top)
+            int callAt = 0;                  // the step of the main macro that is playing another macro
             Action releaseHeld = () => { foreach (int vk in held) Key(vk, true); };
             Action pressHeld = () => { foreach (int vk in held) Key(vk, false); };
             macroRelease = releaseHeld;
             macroPress = pressHeld;
             wrng = new Random();
-            bool needFinder = steps.Any(x => x.NeedsImage);
+            bool needFinder = steps.Any(x => x.UsesPictures) || (job.SlotSteps != null && job.SlotSteps.Any(sl => sl != null && sl.Any(x => x.UsesPictures)));
             stepFinder = needFinder ? new ImageFinder() : null;
             int instant = 0;   // jumps in a row without a real step (stops a loop of If/Repeat from spinning)
             try
@@ -593,10 +600,31 @@ namespace AC
                     PauseGate(releaseHeld, pressHeld);
                     if (!running) break;
                     var st = steps[idx];
-                    current = idx;
+                    current = frames.Count == 0 ? idx : callAt;   // inside another macro: show the step that plays it
 
                     int jump = -1;
                     if (st.Off) { }   // turned off: skip it
+                    else if (st.Kind == StepKind.RunMacro)
+                    {
+                        Interlocked.Increment(ref clicks);
+                        var sub = job.SlotSteps != null && st.Count >= 0 && st.Count < job.SlotSteps.Length ? job.SlotSteps[st.Count] : null;
+                        if (sub != null && sub.Length > 0 && frames.Count < MaxCallDepth)
+                        {
+                            if (frames.Count == 0) callAt = idx;
+                            frames.Push(new Frame { Steps = steps, Return = idx + 1, Repeats = repeats, Counters = counters });
+                            steps = sub; n = sub.Length; repeats = new int[n]; counters = new int[n];
+                            idx = 0;
+                            if (++instant >= 50) { instant = 0; Thread.Sleep(5); }
+                            continue;
+                        }
+                    }
+                    else if (st.Kind == StepKind.FindAny)
+                    {
+                        Interlocked.Increment(ref clicks);
+                        int to = FindAnyPicture(st, job, releaseHeld, pressHeld);
+                        instant = 0;
+                        if (to > 0) jump = Math.Max(1, Math.Min(to, n)) - 1;
+                    }
                     else if (st.Kind == StepKind.Repeat)
                     {
                         Interlocked.Increment(ref clicks);
@@ -639,6 +667,13 @@ namespace AC
                     }
 
                     idx++;
+                    while (idx >= n && frames.Count > 0)
+                    {
+                        // the macro a "Run macro" step played is done: back to the step after it
+                        var fr = frames.Pop();
+                        steps = fr.Steps; n = steps.Length; repeats = fr.Repeats; counters = fr.Counters;
+                        idx = fr.Return;
+                    }
                     if (idx >= n)
                     {
                         idx = 0;
@@ -785,6 +820,48 @@ namespace AC
                 if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) return;
                 SleepI(40);
             }
+        }
+
+        /// <summary>
+        /// Find any: waits until one of the step's pictures is on screen (clicks it, if set) and gives the step
+        /// that picture goes to (0 = carry on). Gives 0 when the time limit passes or the run stops.
+        /// </summary>
+        static int FindAnyPicture(MacroStep st, ClickJob job, Action releaseHeld, Action pressHeld)
+        {
+            var branches = st.Branches();
+            var list = new List<Template>();
+            Template t;
+            foreach (var b in branches)
+                if (job.StepImages != null && job.StepImages.TryGetValue(b.Name, out t) && !list.Contains(t)) list.Add(t);
+            if (list.Count == 0 || stepFinder == null) return 0;
+            var sw = Stopwatch.StartNew();
+            while (running && !TimeUp())
+            {
+                if (PauseGate(releaseHeld, pressHeld)) sw.Restart();
+                if (!running) return 0;
+                Point c; Template which = null;
+                bool found;
+                try { found = stepFinder.Find(list, job.StepArea, job.MatchLevel, Exclude, out c, out which); }
+                catch { found = false; c = Point.Empty; }
+                if (found && which != null)
+                {
+                    Interlocked.Increment(ref finds);
+                    if (st.Count == 1)
+                    {
+                        var p = Jitter(c);
+                        EnsureActive(p);
+                        MoveReal(p.X, p.Y);
+                        Thread.Sleep(70);
+                        PressN(0, job.Double, Math.Max(50, Vary(50)));
+                        Thread.Sleep(40);
+                    }
+                    var hit = branches.FirstOrDefault(b => b.Name == which.Name);
+                    return hit != null ? hit.Target : 0;
+                }
+                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) return 0;
+                SleepI(40);
+            }
+            return 0;
         }
 
         static void Drag(MacroStep st, ClickJob job)

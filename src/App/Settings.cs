@@ -16,7 +16,16 @@ namespace AC
         public ClickPoint Clone() { return new ClickPoint { X = X, Y = Y, Button = Button, ExtraMs = ExtraMs }; }
     }
 
-    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14 }
+    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14, FindAny = 15, RunMacro = 16 }
+
+    /// <summary>Find any: one of its pictures, and the step to go to when that one shows up (0 = carry on).</summary>
+    class Branch
+    {
+        public string Name = "";
+        public int Target;        // step number (1 = first), 0 = the next step
+        public string Goto = "";  // the note of that step (follows it when steps move)
+        public Branch Clone() { return new Branch { Name = Name, Target = Target, Goto = Goto }; }
+    }
 
     /// <summary>One step of a keyboard macro.</summary>
     class MacroStep
@@ -38,6 +47,8 @@ namespace AC
         public string Goto = "";  // Repeat / If / Counter: the note of the step to go to (follows it when steps move)
         // Wait for image: Text = image name, Button 0 appears / 1 disappears, Count 1 = click it when found, Ms = time limit
         // If: Button 0 image is on screen / 1 image isn't / 2 pixel is color / 3 pixel isn't, Target = go to step, image in Text or pixel in X,Y,Color
+        // Find any: Text = its pictures (see Branches), Count 1 = click the one found, Ms = give up after (0 = never)
+        // Run macro: Count = which macro (0 = Macro 1), played once from the top, then the next step
 
         public MacroStep Clone()
         {
@@ -48,6 +59,38 @@ namespace AC
         public bool NeedsKey { get { return Kind == StepKind.Press || Kind == StepKind.Hold || Kind == StepKind.Down || Kind == StepKind.Up; } }
         public bool NeedsSpot { get { return Kind == StepKind.Move || Kind == StepKind.Drag || Kind == StepKind.WaitColor || (Kind == StepKind.If && Button >= 2); } }
         public bool NeedsImage { get { return Kind == StepKind.WaitImage || (Kind == StepKind.If && Button < 2); } }
+        /// <summary>Find any: its pictures with where each one goes. Stored in Text, one per line: name, tab, step, tab, note.</summary>
+        public List<Branch> Branches()
+        {
+            var list = new List<Branch>();
+            if (Kind != StepKind.FindAny || string.IsNullOrEmpty(Text)) return list;
+            foreach (var line in Text.Split('\n'))
+            {
+                var f = line.Split('\t');
+                if (f[0].Trim().Length == 0) continue;
+                int t = 0;
+                if (f.Length > 1) int.TryParse(f[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out t);
+                list.Add(new Branch { Name = f[0].Trim(), Target = Math.Max(0, t), Goto = f.Length > 2 ? f[2] : "" });
+            }
+            return list;
+        }
+
+        public void SetBranches(IEnumerable<Branch> list)
+        {
+            Text = string.Join("\n", list.Where(b => !string.IsNullOrEmpty(b.Name))
+                .Select(b => b.Name + "\t" + b.Target.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\t" + (b.Goto ?? "").Replace("\t", " ").Replace("\n", " ")));
+        }
+
+        /// <summary>The pictures this step looks for (none for steps that don't use pictures).</summary>
+        public IEnumerable<string> Pictures()
+        {
+            if (NeedsImage) return string.IsNullOrEmpty(Text) ? new string[0] : new[] { Text };
+            if (Kind == StepKind.FindAny) return Branches().Select(b => b.Name);
+            return new string[0];
+        }
+
+        public bool UsesPictures { get { return NeedsImage || Kind == StepKind.FindAny; } }
+
         /// <summary>Steps that go to another step: Repeat, If, Counter.</summary>
         public bool IsJump { get { return Kind == StepKind.Repeat || Kind == StepKind.If || Kind == StepKind.Counter; } }
 
@@ -68,6 +111,19 @@ namespace AC
         {
             foreach (var st in steps)
             {
+                if (st.Kind == StepKind.FindAny)
+                {
+                    var bs = st.Branches();
+                    bool ch = false;
+                    foreach (var b in bs)
+                    {
+                        if (string.IsNullOrEmpty(b.Goto)) continue;
+                        int k = FindNote(steps, b.Goto);
+                        if (k >= 0 && b.Target != k + 1) { b.Target = k + 1; ch = true; }
+                    }
+                    if (ch) st.SetBranches(bs);
+                    continue;
+                }
                 if (!st.IsJump || string.IsNullOrEmpty(st.Goto)) continue;
                 int i = FindNote(steps, st.Goto);
                 if (i >= 0) st.Target = i + 1;
@@ -79,6 +135,13 @@ namespace AC
         {
             foreach (var st in steps)
             {
+                if (st.Kind == StepKind.FindAny)
+                {
+                    var bs = st.Branches();
+                    foreach (var b in bs) b.Goto = b.Target >= 1 && b.Target <= steps.Count ? steps[b.Target - 1].Note ?? "" : "";
+                    st.SetBranches(bs);
+                    continue;
+                }
                 if (!st.IsJump) continue;
                 st.Goto = st.Target >= 1 && st.Target <= steps.Count ? steps[st.Target - 1].Note ?? "" : "";
             }
@@ -89,7 +152,15 @@ namespace AC
         {
             if (string.IsNullOrEmpty(from)) return;
             foreach (var st in steps)
+            {
                 if (st.IsJump && string.Equals(st.Goto, from, StringComparison.OrdinalIgnoreCase)) st.Goto = to ?? "";
+                if (st.Kind == StepKind.FindAny)
+                {
+                    var bs = st.Branches();
+                    foreach (var b in bs) if (string.Equals(b.Goto, from, StringComparison.OrdinalIgnoreCase)) b.Goto = to ?? "";
+                    st.SetBranches(bs);
+                }
+            }
         }
 
         public static string ModsText(int mods)
@@ -175,9 +246,9 @@ namespace AC
         public double HumanPct = 15;
         public double HumanPx = 3;
         // macro slots: each session has 4 macros, each with a name and an optional hotkey
-        public const int SlotCount = 4;
-        public List<MacroStep>[] Slots = { new List<MacroStep>(), new List<MacroStep>(), new List<MacroStep>(), new List<MacroStep>() };
-        public string[] SlotNames = { "Macro 1", "Macro 2", "Macro 3", "Macro 4" };
+        public const int SlotCount = 8;
+        public List<MacroStep>[] Slots = Enumerable.Range(0, SlotCount).Select(i => new List<MacroStep>()).ToArray();
+        public string[] SlotNames = Enumerable.Range(1, SlotCount).Select(i => "Macro " + i).ToArray();
         public int[] SlotKeys = new int[SlotCount];
         public int CurSlot;
         /// <summary>The macro being edited and played with Start (the current slot).</summary>
@@ -307,17 +378,16 @@ namespace AC
                 int n; double d;
                 bool isInt = int.TryParse(v, NumberStyles.Integer, Inv, out n);
                 bool isDbl = double.TryParse(v, NumberStyles.Float, Inv, out d);
+                // macro, macro2..macro8, slotName1..8, slotKey1..8
+                int slot = SlotOf(k, "macro", true);
+                if (slot >= 0) { Slots[slot] = ParseSteps(v); continue; }
+                slot = SlotOf(k, "slotName", false);
+                if (slot >= 0) { if (v.Length > 0) SlotNames[slot] = v.Length > 24 ? v.Substring(0, 24) : v; continue; }
+                slot = SlotOf(k, "slotKey", false);
+                if (slot >= 0) { if (isInt) SlotKeys[slot] = n; continue; }
                 switch (k)
                 {
                     case "mode": if (isInt) Mode = Math.Max(0, Math.Min(4, n)); break;
-                    case "macro": Slots[0] = ParseSteps(v); break;
-                    case "macro2": Slots[1] = ParseSteps(v); break;
-                    case "macro3": Slots[2] = ParseSteps(v); break;
-                    case "macro4": Slots[3] = ParseSteps(v); break;
-                    case "slotName1": case "slotName2": case "slotName3": case "slotName4":
-                        if (v.Length > 0) SlotNames[k[8] - '1'] = v.Length > 24 ? v.Substring(0, 24) : v; break;
-                    case "slotKey1": case "slotKey2": case "slotKey3": case "slotKey4":
-                        if (isInt) SlotKeys[k[7] - '1'] = n; break;
                     case "macroSlot": if (isInt) CurSlot = Math.Max(0, Math.Min(SlotCount - 1, n)); break;
                     case "notes": Notes = v.Length > 200 ? v.Substring(0, 200) : v; break;
                     case "stopImgOn": StopImgOn = v == "1"; break;
@@ -423,6 +493,18 @@ namespace AC
             }
         }
 
+        /// <summary>"macro3" -> 2. With <paramref name="bareIsFirst"/>, "macro" alone is the first slot. -1 if it isn't one.</summary>
+        static int SlotOf(string key, string prefix, bool bareIsFirst)
+        {
+            if (!key.StartsWith(prefix, StringComparison.Ordinal)) return -1;
+            string rest = key.Substring(prefix.Length);
+            if (rest.Length == 0) return bareIsFirst ? 0 : -1;
+            int n;
+            if (rest.Length > 2 || !int.TryParse(rest, NumberStyles.None, Inv, out n) || n < 1 || n > SlotCount) return -1;
+            if (bareIsFirst && n == 1) return -1;   // the first macro is saved as "macro"
+            return n - 1;
+        }
+
         static List<ClickPoint> ParsePoints(string v)
         {
             var list = new List<ClickPoint>();
@@ -446,7 +528,7 @@ namespace AC
                 var f = part.Split(',');
                 if (f.Length < 6) continue;
                 int k, vk, mods, ms, btn;
-                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 14) continue;
+                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 16) continue;
                 int.TryParse(f[1], NumberStyles.Integer, Inv, out vk);
                 int.TryParse(f[2], NumberStyles.Integer, Inv, out mods);
                 int.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
@@ -466,6 +548,7 @@ namespace AC
                 if (st.Kind == StepKind.Hold && f.Length < 16) st.Ms2 = 0;   // older files: a Hold never had a random length
                 if (st.Kind == StepKind.If) st.Button = Math.Max(0, Math.Min(3, btn));
                 if (st.Kind == StepKind.Counter) st.Button = btn == 1 ? 1 : 0;
+                if (st.Kind == StepKind.RunMacro) st.Count = Math.Min(SlotCount - 1, st.Count);
                 list.Add(st);
             }
             MacroStep.ResolveJumps(list);
@@ -570,7 +653,7 @@ namespace AC
 
         List<string> SessionLines()
         {
-            return new List<string>
+            var lines = new List<string>
             {
                 "mode=" + Mode, "x=" + X, "y=" + Y, "unit=" + Unit,
                 "speed=" + Speed.ToString(Inv), "speedRangeOn=" + (SpeedRangeOn ? 1 : 0), "speedTo=" + SpeedTo.ToString(Inv), "button=" + Button,
@@ -590,12 +673,17 @@ namespace AC
                 "breakOn=" + (BreakOn ? 1 : 0), "breakEvery=" + BreakEveryMin.ToString(Inv), "breakFor=" + BreakForMin.ToString(Inv),
                 "followWin=" + (FollowWin ? 1 : 0), "winApp=" + OneLine(WinApp),
                 "winRect=" + WinRect.X.ToString(Inv) + "," + WinRect.Y.ToString(Inv) + "," + WinRect.Width.ToString(Inv) + "," + WinRect.Height.ToString(Inv),
-                "macro=" + StepsText(Slots[0]), "macro2=" + StepsText(Slots[1]), "macro3=" + StepsText(Slots[2]), "macro4=" + StepsText(Slots[3]),
-                "slotName1=" + OneLine(SlotNames[0]), "slotName2=" + OneLine(SlotNames[1]), "slotName3=" + OneLine(SlotNames[2]), "slotName4=" + OneLine(SlotNames[3]),
-                "slotKey1=" + SlotKeys[0], "slotKey2=" + SlotKeys[1], "slotKey3=" + SlotKeys[2], "slotKey4=" + SlotKeys[3], "macroSlot=" + CurSlot,
+                "macroSlot=" + CurSlot,
                 "stopImgOn=" + (StopImgOn ? 1 : 0), "stopImg=" + OneLine(StopImg),
                 "macroGap=" + MacroGapMs.ToString(Inv), "macroSpeed=" + MacroSpeed.ToString(Inv)
             };
+            for (int i = 0; i < SlotCount; i++)
+            {
+                lines.Add((i == 0 ? "macro" : "macro" + (i + 1)) + "=" + StepsText(Slots[i]));
+                lines.Add("slotName" + (i + 1) + "=" + OneLine(SlotNames[i]));
+                lines.Add("slotKey" + (i + 1) + "=" + SlotKeys[i]);
+            }
+            return lines;
         }
 
         /// <summary>Set after restoring a backup: nothing may overwrite the restored settings before the restart.</summary>
@@ -707,7 +795,7 @@ namespace AC
             var s = LoadFrom(sessionPath);
             foreach (var t in images)
             {
-                bool usedByMacro = s.Slots.Any(sl => sl.Any(st => st.NeedsImage && st.Text == t.Name)) || (s.StopImgOn && s.StopImg == t.Name);
+                bool usedByMacro = s.Slots.Any(sl => sl.Any(st => st.Pictures().Contains(t.Name))) || (s.StopImgOn && s.StopImg == t.Name);
                 if ((!s.IsImgOn(t.Name) && !usedByMacro) || !File.Exists(t.Path)) continue;
                 string ext = System.IO.Path.GetExtension(t.Path).ToLowerInvariant();
                 lines.Add("image:" + t.Name + ext + "=" + Convert.ToBase64String(File.ReadAllBytes(t.Path)));
