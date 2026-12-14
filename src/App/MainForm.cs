@@ -13,6 +13,7 @@ namespace AC
     class Page : Panel
     {
         public Page() { DoubleBuffered = true; BackColor = Theme.Bg; }
+        protected override void OnPaintBackground(PaintEventArgs e) { if (!Backdrop.Paint(e.Graphics, this)) base.OnPaintBackground(e); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             var f = FindForm();
@@ -112,16 +113,16 @@ namespace AC
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(BackColor);
+            if (!Backdrop.Paint(g, this)) g.Clear(BackColor);
             if (MaxScroll == 0) return;
             Theme.Hi(g);
             var track = new RectangleF(Width - BarW, 0, BarW, Height);
-            using (var p = Theme.Round(track, BarW / 2f)) using (var b = new SolidBrush(Theme.Track)) g.FillPath(b, p);
+            using (var p = Theme.Round(track, BarW / 2f)) using (var b = new SolidBrush(Backdrop.Active(this) ? Theme.Chip : Theme.Track)) g.FillPath(b, p);
             using (var p = Theme.Round(Thumb(), BarW / 2f)) using (var b = new SolidBrush(dragging ? Theme.Muted : Theme.Faint)) g.FillPath(b, p);
         }
     }
 
-    partial class MainForm : Form
+    partial class MainForm : Form, IGlassHost
     {
         readonly Settings cfg;
         readonly Bitmap titleIcon;
@@ -179,6 +180,7 @@ namespace AC
 
         // updates
         PillButton btnUpdateBadge, btnCheckNow;
+        ThemeChip themeChip;
         Segmented segUpdateEvery, segThemeAuto, segScale;
         ToggleSwitch tglGameClosed, tglTouch, tglFollowWin, tglBreak;
         Stepper stepBreakEvery, stepBreakFor;
@@ -403,6 +405,11 @@ namespace AC
             base.OnMouseDown(e);
         }
 
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if (!Backdrop.Paint(e.Graphics, this)) base.OnPaintBackground(e);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -418,10 +425,10 @@ namespace AC
             var chip = new RectangleF(Theme.SF(44) + tw + Theme.SF(4), Theme.SF(13), vw, Theme.SF(18));
             using (var p = Theme.Round(chip, chip.Height / 2f))
             {
-                using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.18f))) g.FillPath(b, p);
-                using (var pen = new Pen(Theme.Fade(Theme.Accent1, 0.45f), 1f)) g.DrawPath(pen, p);
+                using (var b = new SolidBrush(Theme.Chip)) g.FillPath(b, p);
+                using (var pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
             }
-            Theme.DrawText(g, ver, vf, Theme.Light ? Theme.Accent1 : Theme.Mix(Theme.Accent2, Color.White, 0.35f), chip);
+            Theme.DrawText(g, ver, vf, Theme.Muted, chip);
             Theme.DrawText(g, "by " + AppInfo.Author, Theme.F(11.5f), Theme.Muted,
                 new RectangleF(chip.Right + Theme.SF(8), 0, Theme.SF(140), Theme.SF(44)), StringAlignment.Near);
             // glowing hairline under the title bar
@@ -430,7 +437,7 @@ namespace AC
             using (var lg = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0, ly, Width, 2), Color.Transparent, Color.Transparent, 0f))
             {
                 var cb = new System.Drawing.Drawing2D.ColorBlend(4);
-                cb.Colors = new[] { Theme.Fade(Theme.Accent1, 0f), Theme.Fade(Theme.Accent1, 0.55f), Theme.Fade(Theme.Accent2, 0.55f), Theme.Fade(Theme.Accent2, 0f) };
+                cb.Colors = new[] { Theme.Fade(Theme.Accent1, 0f), Theme.Fade(Theme.Accent1, 0.3f), Theme.Fade(Theme.Accent2, 0.3f), Theme.Fade(Theme.Accent2, 0f) };
                 cb.Positions = new[] { 0f, 0.3f, 0.7f, 1f };
                 lg.InterpolationColors = cb;
                 g.FillRectangle(lg, line);
@@ -528,7 +535,11 @@ namespace AC
             btnHelp = Put(new IconButton { Glyph = IconButton.Kind.Help }, W - 230, 0, 46, 40);
             btnHelp.Pressed += (s, e) => ShowTutorial();
             tips.SetToolTip(btnHelp, "Tutorial: what each part does");
-            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 330, 8, 94, 26);
+            themeChip = Put(new ThemeChip(), W - 344, 8, 108, 28);
+            themeChip.AccessibleName = "Theme";
+            themeChip.Pressed += (s, e) => ShowThemeMenu();
+            tips.SetToolTip(themeChip, "Theme: pick a look (more in Settings)");
+            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 446, 9, 94, 26);
             btnUpdateBadge.Visible = false;
             btnUpdateBadge.Pressed += (s, e) => ShowUpdate();
             tips.SetToolTip(btnPin, "Keep this window on top");
@@ -3871,6 +3882,22 @@ namespace AC
             else if (cfg.ThemeAuto != 0 && i != eff) Flash(cfg.ThemeAuto == 1 ? "Saved. It shows when Windows is in dark mode." : "Saved. It shows at night (Light by day is on).");
             cfg.Save();
             Log.Info("Theme: " + Theme.Themes[i].Name);
+        }
+
+        /// <summary>The title bar's theme menu: every theme, the current one ticked.</summary>
+        void ShowThemeMenu()
+        {
+            var m = DarkMenu();
+            for (int i = 0; i < Theme.Themes.Length; i++)
+            {
+                int k = i;
+                var t = Theme.Themes[i];
+                string label = (i == Theme.ThemeIndex ? "\u2713  " : "      ") + t.Name + (t.Light ? "  (light)" : "");
+                AddItem(m, label, () => { if (themePick.SelectedIndex != k) themePick.SelectedIndex = k; else ApplyTheme(k); }, true, i == cfg.ThemeIdx);
+            }
+            m.Items.Add(new ToolStripSeparator());
+            AddItem(m, "Accent, light mode and text size...", () => { SelectTab(TabSettings); });
+            m.Show(themeChip, new Point(0, themeChip.Height + Theme.S(4)));
         }
 
         /// <summary>Shows a theme without changing your pick (used by "Like Windows" and "Light by day").</summary>

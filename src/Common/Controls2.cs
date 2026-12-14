@@ -276,10 +276,11 @@ namespace AC
         protected override void Draw(Graphics g)
         {
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
-            using (var p = Theme.Round(r, Theme.SF(10)))
+            bool glass = Backdrop.Active(this);
+            using (var p = Theme.Round(r, glass ? Theme.SF(14) : Theme.SF(10)))
             {
                 using (var b = new SolidBrush(Theme.Track)) g.FillPath(b, p);
-                Color bc = Box.Focused ? Theme.Accent1 : Theme.CardBorder;
+                Color bc = Box.Focused ? Theme.Accent1 : glass ? Theme.Line : Theme.CardBorder;
                 using (var pen = new Pen(bc, Box.Focused ? Theme.SF(1.5f) : 1f)) g.DrawPath(pen, p);
             }
         }
@@ -540,7 +541,7 @@ namespace AC
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(BackColor);
+            if (!Backdrop.Paint(g, this)) g.Clear(BackColor);
             Theme.Hi(g);
             if (rows.Count == 0 && EmptyText.Length > 0)
                 Theme.DrawText(g, EmptyText, Theme.F(12.5f), Theme.Muted, new RectangleF(Theme.SF(20), 0, Width - Theme.SF(40), Height),
@@ -703,7 +704,7 @@ namespace AC
                 // the mini window
                 using (var p = Theme.Round(pv, Theme.SF(9)))
                 {
-                    using (var b = new SolidBrush(t.Bg)) g.FillPath(b, p);
+                    Backdrop.Preview(g, p, pv, t);
                     using (var pen = new Pen(on ? Color.Transparent : hot ? Theme.Muted : t.CardBorder, 1f)) g.DrawPath(pen, p);
                 }
                 float pad = Theme.SF(6);
@@ -715,8 +716,8 @@ namespace AC
                 var card = new RectangleF(btn.Right + pad * 0.8f, pv.Y + pad, pv.Right - btn.Right - pad * 1.8f, pv.Height - pad * 2);
                 using (var p = Theme.Round(card, Theme.SF(4)))
                 {
-                    using (var b = new SolidBrush(t.Card)) g.FillPath(b, p);
-                    using (var pen = new Pen(t.CardBorder, 1f)) g.DrawPath(pen, p);
+                    using (var b = new SolidBrush(t.Glass.A > 0 ? t.Glass : t.Card)) g.FillPath(b, p);
+                    using (var pen = new Pen(t.Line.A > 0 ? t.Line : t.CardBorder, 1f)) g.DrawPath(pen, p);
                 }
                 var pill = new RectangleF(card.X + Theme.SF(3), card.Y + Theme.SF(3), card.Width * 0.55f, Theme.SF(6));
                 using (var p = Theme.Round(pill, Theme.SF(3)))
@@ -738,6 +739,35 @@ namespace AC
                 Theme.DrawText(g, t.Name, Theme.F(11f, on), on ? Theme.Text : hot ? Theme.Text : Theme.Muted,
                     new RectangleF(tile.X, tile.Bottom - nameH, tile.Width, nameH));
             }
+        }
+    }
+
+    /// <summary>Title bar chip that shows the current theme (its two accent dots and name). Click to switch.</summary>
+    public class ThemeChip : SkControl
+    {
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, Theme.SF(1), Width - 1f, Height - Theme.SF(2));
+            bool glass = Backdrop.Active(this);
+            using (var p = Theme.Round(r, r.Height / 2f))
+            {
+                using (var b = new SolidBrush(hover ? (glass ? Theme.ChipHover : Theme.TrackHover) : (glass ? Theme.Chip : Theme.Track))) g.FillPath(b, p);
+                using (var pen = new Pen(glass ? Theme.Line : Theme.CardBorder, 1f)) g.DrawPath(pen, p);
+            }
+            float d = Theme.SF(10), cy = r.Y + r.Height / 2f, x = r.X + Theme.SF(9);
+            using (var b = new SolidBrush(Theme.Accent1)) g.FillEllipse(b, x, cy - d / 2f, d, d);
+            var d2 = new RectangleF(x + d * 0.6f, cy - d / 2f, d, d);
+            var ring = d2; ring.Inflate(Theme.SF(1.5f), Theme.SF(1.5f));
+            using (var b = new SolidBrush(Theme.Bg)) g.FillEllipse(b, ring);
+            using (var b = new SolidBrush(Theme.Accent2)) g.FillEllipse(b, d2);
+            string name = Theme.Themes[Theme.ThemeIndex].Name;
+            float tx = d2.Right + Theme.SF(6);
+            Theme.DrawText(g, name, Theme.F(11.5f, true), Theme.Fade(hover ? Theme.Text : Theme.Mix(Theme.Muted, Theme.Text, 0.5f), Alpha),
+                new RectangleF(tx, r.Y, r.Right - tx - Theme.SF(18), r.Height), StringAlignment.Near);
+            // small down arrow
+            float ax = r.Right - Theme.SF(12), a = Theme.SF(3);
+            using (var pen = new Pen(Theme.Muted, Theme.SF(1.4f)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
+                g.DrawLines(pen, new[] { new PointF(ax - a, cy - a / 2f), new PointF(ax, cy + a / 2f), new PointF(ax + a, cy - a / 2f) });
         }
     }
 }
