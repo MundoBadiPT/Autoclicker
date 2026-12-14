@@ -97,6 +97,7 @@ namespace AC
                 Gap = Theme.S(4),
                 EmptyText = "No saved sessions yet.\nSet things up, then press Save as new above."
             }, 16, 106, 440, 194);
+            BuildSessionExtras(pg);
             BuildSessionDetails(pg);
         }
 
@@ -106,6 +107,13 @@ namespace AC
             foreach (var b in new SkControl[] { btnSesSaveNew, btnSesUndo, btnImport, btnStarters, tglSesAuto }) b.Locked = run;
             btnSesSave.Locked = run || !sesDirty;
             if (sdScroll != null && sdScroll.Visible && run != btnSdLoad.Locked) RefreshSessionDetails();
+            if (btnBin != null)
+            {
+                btnBin.Locked = run;
+                foreach (var r in binList.Rows) ((SkControl)r).Locked = run;
+                if (binCard.Visible) btnBinEmpty.Locked = run || binList.Rows.Count == 0;
+                UpdatePlaylistUi();
+            }
         }
 
         // ---------------- the list ----------------
@@ -197,7 +205,8 @@ namespace AC
                 };
                 rows.Add(row);
             }
-            sesListCard.Title = all.Count > 0 ? "SAVED SESSIONS  ·  " + all.Count : "SAVED SESSIONS";
+            sesListCard.Title = all.Count > 0 ? "SESSIONS  ·  " + all.Count : "SESSIONS";
+            UpdateBinButton();
             sesListCard.Invalidate();
             sessionList.EmptyText = all.Count == 0 ? "No saved sessions yet.\nSet things up, then press Save as new above." : "No session matches. Esc clears the search.";
             sessionList.SetRows(rows);
@@ -284,6 +293,7 @@ namespace AC
         /// <summary>At startup: the session you used last is still "now using", compared with its saved file.</summary>
         void InitCurrentSession()
         {
+            PurgeBin();
             string n = cfg.CurSession ?? "";
             if (n.Length == 0 || !File.Exists(Settings.SessionPath(n))) return;
             currentSession = n;
@@ -325,11 +335,12 @@ namespace AC
 
         void UpdateSessionLive(bool running)
         {
+            PlaylistTick(running);
             int now = Environment.TickCount;
             if (sesUndoLines != null && now - sesUndoUntil > 0) { sesUndoLines = null; UpdateNowUsing(); }
             if (now - sesCheckAt < 1000) return;
             sesCheckAt = now;
-            CheckSessionDirty();
+            if (!playOn) CheckSessionDirty();
         }
 
         void UpdateNowUsing()
