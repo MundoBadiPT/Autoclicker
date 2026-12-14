@@ -564,6 +564,68 @@ namespace AC
 
         [ThreadStatic] static Action macroRelease, macroPress;   // let go of / press again the keys held by "Key down" steps
 
+        // ---- variables (Set, If "hp < 30", Read number, {name} in Type)
+        [ThreadStatic] static Dictionary<string, double> vars;
+        [ThreadStatic] static Dictionary<string, Func<Func<string, double>, double>> setCache;
+        [ThreadStatic] static Dictionary<string, Func<Func<string, double>, bool>> ifCache;
+        [ThreadStatic] static Dictionary<string, string> setName;
+        static volatile string varsText = "";
+
+        /// <summary>The run's variables, like "hp 45  gold 1200" (empty when there are none).</summary>
+        public static string VarsText { get { return varsText; } }
+
+        static double GetVar(string name)
+        {
+            if (string.Equals(name, "round", StringComparison.OrdinalIgnoreCase)) return Rounds + 1;
+            double v;
+            return vars != null && vars.TryGetValue(name, out v) ? v : 0;
+        }
+
+        static void SetVarValue(string name, double v)
+        {
+            if (vars == null || double.IsNaN(v) || double.IsInfinity(v)) return;
+            vars[name] = v;
+            if (Mine) varsText = string.Join("  ", vars.Take(4).Select(kv => kv.Key + " " + Vars.Show(kv.Value)));
+        }
+
+        static void RunSet(MacroStep st)
+        {
+            string text = st.Text ?? "";
+            Func<Func<string, double>, double> f;
+            if (!setCache.TryGetValue(text, out f))
+            {
+                string name, err;
+                if (!Vars.TryParseSet(text, out name, out f, out err)) f = null;
+                setCache[text] = f;
+                setName[text] = name;
+            }
+            if (f != null) SetVarValue(setName[text], f(GetVar));
+        }
+
+        static bool MathTrue(MacroStep st)
+        {
+            string text = st.Text ?? "";
+            Func<Func<string, double>, bool> f;
+            if (!ifCache.TryGetValue(text, out f))
+            {
+                string err;
+                if (!Vars.TryParseCondition(text, out f, out err)) f = null;
+                ifCache[text] = f;
+            }
+            return f != null && f(GetVar);
+        }
+
+        /// <summary>Read number: the first number on screen in the step's area into its variable (unchanged if none is seen).</summary>
+        static void ReadNumber(MacroStep st)
+        {
+            if (!Vars.IsName(st.Text ?? "")) return;
+            var r = Rectangle.FromLTRB(Math.Min(st.X, st.X2), Math.Min(st.Y, st.Y2), Math.Max(st.X, st.X2), Math.Max(st.Y, st.Y2));
+            string text = Ocr.ReadScreen(r);
+            double v;
+            if (Ocr.ParseNumber(text, st.Button == 1, out v)) SetVarValue(st.Text, v);
+            else Log.Info("Read number: no number in \"" + (text ?? "(OCR not available)") + "\" for " + st.Text);
+        }
+
         /// <summary>Where to carry on after a "Run macro" step finishes the macro it plays.</summary>
         class Frame { public MacroStep[] Steps; public int Return; public int[] Repeats, Counters; }
         const int MaxCallDepth = 8;   // a macro that runs itself (or a loop of them) stops going deeper here
@@ -583,6 +645,11 @@ namespace AC
             macroRelease = releaseHeld;
             macroPress = pressHeld;
             wrng = new Random();
+            vars = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            setCache = new Dictionary<string, Func<Func<string, double>, double>>();
+            ifCache = new Dictionary<string, Func<Func<string, double>, bool>>();
+            setName = new Dictionary<string, string>();
+            varsText = "";
             bool needFinder = steps.Any(x => x.UsesPictures) || (job.SlotSteps != null && job.SlotSteps.Any(sl => sl != null && sl.Any(x => x.UsesPictures)));
             stepFinder = needFinder ? new ImageFinder() : null;
             int instant = 0;   // jumps in a row without a real step (stops a loop of If/Repeat from spinning)
@@ -719,7 +786,9 @@ namespace AC
                     held.Remove(st.Vk);
                     if (st.Mods != 0) { ModKeys(st.Mods, true); foreach (int m in ModVks(st.Mods)) held.Remove(m); }
                     break;
-                case StepKind.Type: TypeText(st.Text ?? ""); break;
+                case StepKind.Type: TypeText(Vars.Fill(st.Text ?? "", GetVar)); break;
+                case StepKind.SetVar: RunSet(st); break;
+                case StepKind.ReadNumber: ReadNumber(st); break;
                 case StepKind.Wait:
                 {
                     int ms = st.Ms2 > st.Ms ? wrng.Next(st.Ms, st.Ms2 + 1) : st.Ms;
@@ -781,6 +850,7 @@ namespace AC
 
         static bool IfTrue(MacroStep st, ClickJob job)
         {
+            if (st.IsMathIf) return MathTrue(st);
             if (st.NeedsImage)
             {
                 if (string.IsNullOrEmpty(st.Text)) return false;

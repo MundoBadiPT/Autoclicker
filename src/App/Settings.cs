@@ -16,7 +16,7 @@ namespace AC
         public ClickPoint Clone() { return new ClickPoint { X = X, Y = Y, Button = Button, ExtraMs = ExtraMs }; }
     }
 
-    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14, FindAny = 15, RunMacro = 16 }
+    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14, FindAny = 15, RunMacro = 16, SetVar = 17, ReadNumber = 18 }
 
     /// <summary>Find any: one of its pictures, and the step to go to when that one shows up (0 = carry on).</summary>
     class Branch
@@ -49,6 +49,8 @@ namespace AC
         // If: Button 0 image is on screen / 1 image isn't / 2 pixel is color / 3 pixel isn't, Target = go to step, image in Text or pixel in X,Y,Color
         // Find any: Text = its pictures (see Branches), Count 1 = click the one found, Ms = give up after (0 = never)
         // Run macro: Count = which macro (0 = Macro 1), played once from the top, then the next step
+        // Set: Text = "gold = gold + 10" (see Vars).  If with Button 4: Text = a condition like "hp < 30"
+        // Read number: X,Y,X2,Y2 = screen area (At = set), Text = variable name, Button 0 first number / 1 "45/150" as a percent
 
         public MacroStep Clone()
         {
@@ -57,7 +59,9 @@ namespace AC
         }
 
         public bool NeedsKey { get { return Kind == StepKind.Press || Kind == StepKind.Hold || Kind == StepKind.Down || Kind == StepKind.Up; } }
-        public bool NeedsSpot { get { return Kind == StepKind.Move || Kind == StepKind.Drag || Kind == StepKind.WaitColor || (Kind == StepKind.If && Button >= 2); } }
+        public bool NeedsSpot { get { return Kind == StepKind.Move || Kind == StepKind.Drag || Kind == StepKind.WaitColor || Kind == StepKind.ReadNumber || (Kind == StepKind.If && (Button == 2 || Button == 3)); } }
+        /// <summary>If step that checks variables ("hp &lt; 30") instead of the screen.</summary>
+        public bool IsMathIf { get { return Kind == StepKind.If && Button == 4; } }
         public bool NeedsImage { get { return Kind == StepKind.WaitImage || (Kind == StepKind.If && Button < 2); } }
         /// <summary>Find any: its pictures with where each one goes. Stored in Text, one per line: name, tab, step, tab, note.</summary>
         public List<Branch> Branches()
@@ -528,7 +532,7 @@ namespace AC
                 var f = part.Split(',');
                 if (f.Length < 6) continue;
                 int k, vk, mods, ms, btn;
-                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 16) continue;
+                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 18) continue;
                 int.TryParse(f[1], NumberStyles.Integer, Inv, out vk);
                 int.TryParse(f[2], NumberStyles.Integer, Inv, out mods);
                 int.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
@@ -546,7 +550,8 @@ namespace AC
                 st.Note = B64(f, 16);
                 st.Goto = B64(f, 17);
                 if (st.Kind == StepKind.Hold && f.Length < 16) st.Ms2 = 0;   // older files: a Hold never had a random length
-                if (st.Kind == StepKind.If) st.Button = Math.Max(0, Math.Min(3, btn));
+                if (st.Kind == StepKind.If) st.Button = Math.Max(0, Math.Min(4, btn));
+                if (st.Kind == StepKind.ReadNumber) st.Button = btn == 1 ? 1 : 0;
                 if (st.Kind == StepKind.Counter) st.Button = btn == 1 ? 1 : 0;
                 if (st.Kind == StepKind.RunMacro) st.Count = Math.Min(SlotCount - 1, st.Count);
                 list.Add(st);
