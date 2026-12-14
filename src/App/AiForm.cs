@@ -555,8 +555,9 @@ namespace AC
             // while the AI asks before each action, Stop shares the row with Allow and Skip
             pilotGo.Pressed += (s, e) => StartPilot();
             stopBig.Pressed += (s, e) => Stop();
-            allow.Pressed += (s, e) => { var r = pilotRun; if (r != null) r.Answer(1); };
-            skip.Pressed += (s, e) => { var r = pilotRun; if (r != null) r.Answer(2); };
+            // answering hands the game back the focus, or "only while the game is in front" would pause the AI
+            allow.Pressed += (s, e) => { var r = pilotRun; if (r != null) { r.Answer(1); BackToGame(r); } };
+            skip.Pressed += (s, e) => { var r = pilotRun; if (r != null) { r.Answer(2); BackToGame(r); } };
             discard.Pressed += (s, e) => ResetPilot();
             saveAdd.Pressed += (s, e) => SavePilot(1);
             saveNew.Pressed += (s, e) => SavePilot(2);
@@ -598,6 +599,11 @@ namespace AC
             if (h != null) h(run);   // the main window finds the game and starts the engine (or says why not)
             if (run.Hwnd == IntPtr.Zero && !run.Finished) { pilotRun = null; say.Text = run.EndText.Length > 0 ? run.EndText : "The game window isn't open."; say.Color = Theme.Danger1; say.Invalidate(); }
             Refresh2();
+        }
+
+        static void BackToGame(AiRun r)
+        {
+            try { if (r.Hwnd != IntPtr.Zero) Native.SetForegroundWindow(r.Hwnd); } catch { }
         }
 
         void ResetPilot()

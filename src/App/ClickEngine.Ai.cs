@@ -48,7 +48,8 @@ namespace AC
             try { run = job.RescueFor(st.Text); } catch { run = null; }
             if (run == null) return false;
             rescuesThisRun++;
-            RunAi(run, job, new HashSet<int>(), releaseHeld, pressHeld);
+            try { RunAi(run, job, new HashSet<int>(), releaseHeld, pressHeld); }
+            finally { if (run.RescueImage != null) run.RescueImage.Dispose(); }
             stepNote = "AI rescue: " + (run.Success ? "done" : "didn't work") + (string.IsNullOrEmpty(run.EndText) ? "" : " (" + run.EndText + ")");
             return run.Success && running;
         }
