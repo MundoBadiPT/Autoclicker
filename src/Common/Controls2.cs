@@ -654,12 +654,15 @@ namespace AC
             }
         }
 
+        /// <summary>Themes per row (more wrap onto the next row).</summary>
+        public int Columns = 6;
+
         RectangleF Tile(int i)
         {
-            int n = Theme.Themes.Length;
+            int n = Theme.Themes.Length, cols = Math.Max(1, Math.Min(Columns, n)), rows = (n + cols - 1) / cols;
             float gap = Theme.SF(Gap);
-            float w = (Width - gap * (n - 1)) / n;
-            return new RectangleF(i * (w + gap), 0, w, Height);
+            float w = (Width - gap * (cols - 1)) / cols, h = (Height - gap * (rows - 1)) / rows;
+            return new RectangleF((i % cols) * (w + gap), (i / cols) * (h + gap), w, h);
         }
 
         int At(Point p)
@@ -768,6 +771,72 @@ namespace AC
             float ax = r.Right - Theme.SF(12), a = Theme.SF(3);
             using (var pen = new Pen(Theme.Muted, Theme.SF(1.4f)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
                 g.DrawLines(pen, new[] { new PointF(ax - a, cy - a / 2f), new PointF(ax, cy + a / 2f), new PointF(ax + a, cy - a / 2f) });
+        }
+    }
+
+    /// <summary>Accent colors as a row of gradient dots (the picked one has a ring). Hover shows the name.</summary>
+    public class AccentPicker : SkControl
+    {
+        int sel, hov = -1;
+        readonly ToolTip tip = new ToolTip();
+        public event EventHandler Changed;
+        protected override void Dispose(bool disposing) { if (disposing) tip.Dispose(); base.Dispose(disposing); }
+
+        public int SelectedIndex
+        {
+            get { return sel; }
+            set
+            {
+                value = Math.Max(0, Math.Min(Theme.Accents.Length - 1, value));
+                if (sel == value) return;
+                sel = value;
+                Invalidate();
+                AccessibilityNotifyClients(AccessibleEvents.ValueChange, -1);
+                var h = Changed; if (h != null) h(this, EventArgs.Empty);
+            }
+        }
+
+        float Cell { get { return Width / (float)Theme.Accents.Length; } }
+        int At(Point p) { int i = (int)(p.X / Cell); return i >= 0 && i < Theme.Accents.Length ? i : -1; }
+
+        protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (!Locked && (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right)) { SelectedIndex = sel + (e.KeyCode == Keys.Right ? 1 : -1); e.Handled = true; return; }
+            base.OnKeyDown(e);
+        }
+        protected override void OnKeyActivate() { }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int i = At(e.Location);
+            if (i != hov) { hov = i; Invalidate(); tip.SetToolTip(this, i >= 0 ? Theme.Accents[i].Name : null); }
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseLeave(EventArgs e) { hov = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnPress(Point p) { int i = At(p); if (i >= 0) SelectedIndex = i; }
+
+        protected override void Draw(Graphics g)
+        {
+            float cell = Cell, d = Math.Min(cell - Theme.SF(8), Height - Theme.SF(10));
+            for (int i = 0; i < Theme.Accents.Length; i++)
+            {
+                var a = Theme.Accents[i];
+                var r = new RectangleF(i * cell + (cell - d) / 2f, (Height - d) / 2f, d, d);
+                if (i == sel)
+                {
+                    var ring = r; ring.Inflate(Theme.SF(4), Theme.SF(4));
+                    using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(ring, a.A, a.B, 35f))
+                    using (var pen = new Pen(b, Theme.SF(2f))) g.DrawEllipse(pen, ring);
+                }
+                else if (i == hov && !Locked)
+                {
+                    var ring = r; ring.Inflate(Theme.SF(3), Theme.SF(3));
+                    using (var pen = new Pen(Theme.Muted, 1f)) g.DrawEllipse(pen, ring);
+                }
+                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(r, Theme.Fade(a.A, Alpha), Theme.Fade(a.B, Alpha), 35f)) g.FillEllipse(b, r);
+                using (var b = Segmented.Gloss(r, 50 * Alpha)) g.FillEllipse(b, r);
+            }
         }
     }
 }

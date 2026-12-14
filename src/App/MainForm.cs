@@ -216,7 +216,8 @@ namespace AC
         bool wasPaused, whatsNewPending;
         Stepper stepSpeedM;
         ToggleSwitch tglAwayK, tglAway, tglOverlay;
-        Segmented segOverlayPos, segAccent;
+        Segmented segOverlayPos;
+        AccentPicker segAccent;
         ThemePicker themePick;
         OverlayForm overlay;
         // undo / redo for the macro editor
@@ -582,7 +583,7 @@ namespace AC
             BuildKeysPage(keysScroll.Content);
             BuildSessionsPage(pages[TabSessions]);
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
-            setScroll.ContentHeight = 1812 + 36 * (Settings.SlotCount - 4);
+            setScroll.ContentHeight = 1812 + 84 + 36 * (Settings.SlotCount - 4);
             BuildSettingsPage(setScroll.Content);
             statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             BuildStatsPage(statScroll.Content);
@@ -1190,25 +1191,26 @@ namespace AC
             setSearch.TextChanged += (s, e) => SearchSettings(false);
             setSearch.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; SearchSettings(true); } };
             tips.SetToolTip(sb, "Type to jump to a setting. Enter goes to the next match.");
-            var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 258, Theme.Bg);
-            themePick = look.Add(new ThemePicker(), 16, 36, 440, 78);
+            const float lookExtra = 84;   // the theme picker has two rows
+            var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 258 + lookExtra, Theme.Bg);
+            themePick = look.Add(new ThemePicker(), 16, 36, 440, 78 + lookExtra);
             themePick.SelectedIndex = cfg.ThemeIdx;
             themePick.Changed += (s, e) => ApplyTheme(themePick.SelectedIndex);
-            look.Add(new TextLabel { Text = "Accent" }, 16, 126, 80, 32);
-            segAccent = look.Add(new Segmented(Theme.Accents.Select(a => a.Name).ToArray()) { FontPx = 11.5f }, 96, 126, 360, 32);
+            look.Add(new TextLabel { Text = "Accent" }, 16, 126 + lookExtra, 80, 32);
+            segAccent = look.Add(new AccentPicker { AccessibleName = "Accent" }, 96, 126 + lookExtra, 360, 32);
             segAccent.SelectedIndex = Math.Max(0, Math.Min(Theme.Accents.Length - 1, cfg.Accent));
             segAccent.Changed += (s, e) => ApplyAccent(segAccent.SelectedIndex);
-            look.Add(new TextLabel { Text = "Light mode" }, 16, 170, 80, 32);
+            look.Add(new TextLabel { Text = "Light mode" }, 16, 170 + lookExtra, 80, 32);
             segThemeAuto = look.Add(new Segmented("My pick", "Like Windows", "Light by day")
             {
                 FontPx = 11.5f,
                 Tooltips = new[] { "Always the theme you picked above",
                                    "Light when Windows is in light mode, your theme when it's dark",
                                    "Light from 7:00 to 19:00, your theme at night" }
-            }, 96, 170, 360, 32);
+            }, 96, 170 + lookExtra, 360, 32);
             segThemeAuto.Changed += (s, e) => { if (applying) return; cfg.ThemeAuto = segThemeAuto.SelectedIndex; cfg.Save(); RefreshTheme(); };
-            look.Add(new TextLabel { Text = "Text size" }, 16, 212, 80, 32);
-            segScale = look.Add(new Segmented("Normal", "Large", "Larger") { FontPx = 11.5f, Tooltips = new[] { "100%", "115%", "130%" } }, 96, 212, 360, 32);
+            look.Add(new TextLabel { Text = "Text size" }, 16, 212 + lookExtra, 80, 32);
+            segScale = look.Add(new Segmented("Normal", "Large", "Larger") { FontPx = 11.5f, Tooltips = new[] { "100%", "115%", "130%" } }, 96, 212 + lookExtra, 360, 32);
             segScale.Changed += (s, e) => { if (!applying) SetUiScale(segScale.SelectedIndex); };
 
             var bg = At(pg, new Card { Title = "BACKGROUND" }, 0, 270, 472, 174, Theme.Bg);
@@ -1343,6 +1345,9 @@ namespace AC
             tglSoundFound.Changed += (s, e) => { cfg.SoundFound = tglSoundFound.Checked; cfg.Save(); if (tglSoundFound.Checked && !applying) PlaySound(sndFound); };
             tglSoundDone.Changed += (s, e) => { cfg.SoundDone = tglSoundDone.Checked; cfg.Save(); if (tglSoundDone.Checked && !applying) PlaySound(sndDone); };
             tglAutoLoad.Changed += (s, e) => { cfg.AutoLoad = tglAutoLoad.Checked; cfg.Save(); };
+
+            // everything below the Look card moves down to make room for its second row of themes
+            foreach (Control c in pg.Controls) if (c != look) c.Top += Theme.S(lookExtra);
         }
 
         static readonly Dictionary<string, string> SearchWords = new Dictionary<string, string>

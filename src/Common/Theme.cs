@@ -55,7 +55,7 @@ namespace AC
         static Color A(int a, int r, int g, int b) { return Color.FromArgb(a, r, g, b); }
         static readonly Color[] DarkKinds = { C(167, 139, 250), C(103, 232, 249), C(252, 211, 77), C(110, 231, 183), C(249, 168, 212) };
 
-        // Indexes are saved in settings: keep their order (5 is the light theme).
+        // Indexes are saved in settings: keep their order and add new themes at the end (5 is the default light theme).
         public static readonly ThemeSet[] Themes =
         {
             new ThemeSet { Name = "Aurora", Bg = C(11, 13, 26), Card = C(24, 26, 40), CardBorder = C(44, 47, 66), Track = C(16, 18, 32),
@@ -92,6 +92,42 @@ namespace AC
                 Glow1 = A(255, 165, 180, 252), Glow2 = A(247, 125, 211, 252), Glow3 = A(234, 249, 168, 212),
                 Glass = A(140, 255, 255, 255), Chip = A(170, 255, 255, 255), ChipHover = A(235, 255, 255, 255), Line = A(60, 80, 90, 140),
                 Kinds = new[] { C(79, 70, 229), C(3, 105, 161), C(161, 98, 7), C(4, 120, 87), C(190, 24, 93) } },
+            new ThemeSet { Name = "Cyber", Bg = C(6, 8, 16), Card = C(16, 20, 32), CardBorder = C(30, 40, 60), Track = C(8, 10, 20),
+                TrackHover = C(28, 36, 56), SwitchOff = C(44, 52, 76), Text = C(230, 251, 255), Muted = C(143, 182, 196), Faint = C(104, 140, 156),
+                Raised = C(20, 26, 40), RaisedHover = C(28, 34, 52), Accent = 7,
+                Glow1 = A(150, 0, 240, 255), Glow2 = A(130, 255, 43, 214), Glow3 = A(110, 90, 60, 255),
+                Glass = A(14, 255, 255, 255), Chip = A(18, 255, 255, 255), ChipHover = A(34, 255, 255, 255), Line = A(46, 0, 240, 255),
+                Kinds = new[] { C(0, 240, 255), C(255, 90, 220), C(255, 225, 77), C(57, 255, 159), C(157, 123, 255) } },
+            new ThemeSet { Name = "Crimson", Bg = C(16, 6, 8), Card = C(32, 14, 17), CardBorder = C(60, 28, 33), Track = C(14, 5, 7),
+                TrackHover = C(60, 26, 32), SwitchOff = C(82, 40, 48), Text = C(255, 240, 241), Muted = C(214, 160, 167), Faint = C(164, 114, 122),
+                Raised = C(40, 17, 21), RaisedHover = C(52, 22, 27), Accent = 8,
+                Glow1 = A(150, 255, 46, 77), Glow2 = A(110, 255, 176, 32), Glow3 = A(120, 150, 20, 60),
+                Glass = A(16, 255, 255, 255), Chip = A(20, 255, 255, 255), ChipHover = A(36, 255, 255, 255), Line = A(38, 255, 180, 180),
+                Kinds = new[] { C(255, 110, 130), C(255, 196, 90), C(255, 224, 138), C(134, 239, 172), C(255, 138, 196) } },
+            new ThemeSet { Name = "Nord", Bg = C(46, 52, 64), Card = C(55, 62, 76), CardBorder = C(67, 76, 94), Track = C(40, 45, 56),
+                TrackHover = C(67, 76, 94), SwitchOff = C(76, 86, 106), Text = C(236, 239, 244), Muted = C(196, 204, 218), Faint = C(154, 164, 184),
+                Raised = C(59, 66, 82), RaisedHover = C(67, 76, 94), Accent = 9,
+                Glow1 = A(95, 136, 192, 208), Glow2 = A(85, 129, 161, 193), Glow3 = A(75, 180, 142, 173),
+                Glass = A(14, 255, 255, 255), Chip = A(18, 255, 255, 255), ChipHover = A(32, 255, 255, 255), Line = A(34, 255, 255, 255),
+                Kinds = new[] { C(150, 185, 222), C(136, 192, 208), C(235, 203, 139), C(163, 190, 140), C(180, 142, 173) } },
+            new ThemeSet { Name = "Toxic", Bg = C(6, 12, 6), Card = C(16, 26, 14), CardBorder = C(34, 52, 28), Track = C(5, 10, 5),
+                TrackHover = C(34, 52, 28), SwitchOff = C(48, 70, 40), Text = C(242, 255, 226), Muted = C(163, 191, 147), Faint = C(122, 150, 108),
+                Raised = C(20, 32, 17), RaisedHover = C(28, 42, 24), Accent = 10,
+                Glow1 = A(130, 182, 255, 46), Glow2 = A(105, 25, 255, 163), Glow3 = A(90, 0, 160, 120),
+                Glass = A(14, 255, 255, 255), Chip = A(18, 255, 255, 255), ChipHover = A(32, 255, 255, 255), Line = A(40, 200, 255, 120),
+                Kinds = new[] { C(182, 255, 46), C(25, 255, 163), C(255, 210, 58), C(79, 216, 255), C(255, 122, 217) } },
+            new ThemeSet { Name = "Candy", Bg = C(255, 243, 248), Card = C(255, 249, 252), CardBorder = C(245, 214, 228), Track = C(253, 236, 244),
+                TrackHover = C(250, 225, 237), SwitchOff = C(236, 204, 220), Text = C(58, 24, 48), Muted = C(128, 80, 108), Faint = C(140, 96, 122),
+                Raised = C(255, 255, 255), RaisedHover = C(255, 246, 250), Accent = 11, Light = true,
+                Glow1 = A(200, 255, 170, 210), Glow2 = A(170, 190, 170, 255), Glow3 = A(170, 255, 214, 140),
+                Glass = A(140, 255, 255, 255), Chip = A(170, 255, 255, 255), ChipHover = A(235, 255, 255, 255), Line = A(60, 160, 60, 110),
+                Kinds = new[] { C(190, 24, 93), C(126, 34, 206), C(180, 83, 9), C(4, 120, 87), C(3, 105, 161) } },
+            new ThemeSet { Name = "Mint", Bg = C(236, 248, 243), Card = C(245, 252, 249), CardBorder = C(205, 230, 218), Track = C(232, 244, 239),
+                TrackHover = C(220, 238, 230), SwitchOff = C(196, 220, 208), Text = C(16, 42, 32), Muted = C(66, 104, 88), Faint = C(88, 122, 106),
+                Raised = C(255, 255, 255), RaisedHover = C(244, 251, 248), Accent = 2, Light = true,
+                Glow1 = A(190, 134, 239, 172), Glow2 = A(170, 125, 211, 252), Glow3 = A(150, 253, 224, 71),
+                Glass = A(140, 255, 255, 255), Chip = A(170, 255, 255, 255), ChipHover = A(235, 255, 255, 255), Line = A(60, 40, 110, 90),
+                Kinds = new[] { C(4, 120, 87), C(3, 105, 161), C(161, 98, 7), C(109, 40, 217), C(190, 24, 93) } },
         };
 
         public static void UseTheme(int i)
@@ -126,6 +162,11 @@ namespace AC
             new AccentSet { Name = "Orange", A = Color.FromArgb(234, 88, 12),  B = Color.FromArgb(250, 204, 21) },
             new AccentSet { Name = "Pink",   A = Color.FromArgb(255, 77, 141), B = Color.FromArgb(255, 176, 59) },
             new AccentSet { Name = "Indigo", A = Color.FromArgb(91, 91, 240),  B = Color.FromArgb(14, 165, 233) },
+            new AccentSet { Name = "Neon",   A = Color.FromArgb(0, 200, 255),  B = Color.FromArgb(255, 64, 214) },
+            new AccentSet { Name = "Ember",  A = Color.FromArgb(240, 40, 72),  B = Color.FromArgb(255, 170, 30) },
+            new AccentSet { Name = "Arctic", A = Color.FromArgb(94, 129, 172), B = Color.FromArgb(136, 192, 208) },
+            new AccentSet { Name = "Lime",   A = Color.FromArgb(101, 180, 10), B = Color.FromArgb(20, 210, 150) },
+            new AccentSet { Name = "Rose",   A = Color.FromArgb(236, 72, 153), B = Color.FromArgb(168, 85, 247) },
         };
 
         public static void UseAccent(int i)

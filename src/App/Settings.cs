@@ -622,9 +622,11 @@ namespace AC
         /// <summary>The theme to show right now: your pick, or Light when Windows is light / it's daytime.</summary>
         public int EffectiveTheme()
         {
-            int dark = ThemeIdx == LightTheme ? 0 : ThemeIdx;
-            if (ThemeAuto == 1) return WindowsIsLight() ? LightTheme : dark;
-            if (ThemeAuto == 2) { int h = DateTime.Now.Hour; return h >= 7 && h < 19 ? LightTheme : dark; }
+            // a light pick is used for light times (and Aurora for dark); a dark pick pairs with Frost
+            bool pickLight = Theme.Themes[Math.Max(0, Math.Min(Theme.Themes.Length - 1, ThemeIdx))].Light;
+            int dark = pickLight ? 0 : ThemeIdx, light = pickLight ? ThemeIdx : LightTheme;
+            if (ThemeAuto == 1) return WindowsIsLight() ? light : dark;
+            if (ThemeAuto == 2) { int h = DateTime.Now.Hour; return h >= 7 && h < 19 ? light : dark; }
             return ThemeIdx;
         }
 
