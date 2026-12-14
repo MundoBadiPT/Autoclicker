@@ -18,7 +18,7 @@ namespace AC
         /// <summary>The "Version history" part of the macro menu: one item per kept version, newest first.</summary>
         ToolStripMenuItem VersionMenu(int k)
         {
-            var pad = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2));
+            var pad = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5));
             var menu = new ToolStripMenuItem("Version history") { Padding = pad };
             ((ToolStripDropDownMenu)menu.DropDown).ShowImageMargin = false;
             menu.DropDown.Renderer = new Tray.DarkRenderer();

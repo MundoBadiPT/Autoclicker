@@ -123,7 +123,7 @@ namespace AC
                 int k = i;
                 var th = Theme.Themes[i];
                 var it = new ToolStripMenuItem((i == t.Base ? "✓  " : "      ") + th.Name + (th.Light ? "  (light)" : ""))
-                { Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+                { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
                 it.Click += (s, e) => { t.Base = k; Changed(); };
                 m.Items.Add(it);
             }

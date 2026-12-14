@@ -72,18 +72,23 @@ namespace AC
         {
             if (!Backdrop.Paint(e.Graphics, this)) e.Graphics.Clear(BackColor);
             Theme.Hi(e.Graphics);
-            Draw(e.Graphics);
+            Theme.Square = SquareShapes;
+            try { Draw(e.Graphics); }
+            finally { Theme.Square = false; }
             // keyboard focus ring (only shown once you use the keyboard, like Windows does)
             if (Focused && ShowFocusCues && KeyFocusable)
             {
                 var r = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
-                using (var p = Theme.Round(r, Math.Min(Theme.SF(9), Height / 2f - 1)))
+                using (var p = Theme.Round(r, SquareShapes ? 0 : Math.Min(Theme.SF(9), Height / 2f - 1)))
                 using (var pen = new Pen(Theme.Accent2, Theme.SF(2f)))
                     e.Graphics.DrawPath(pen, p);
             }
         }
 
         protected virtual void Draw(Graphics g) { }
+
+        /// <summary>Clickable controls draw square shapes (no rounded corners). The big Start button keeps its circle.</summary>
+        protected virtual bool SquareShapes { get { return Clickable; } }
 
         // ---- keyboard: Tab reaches every clickable control, Enter or Space presses it ----
 
@@ -516,9 +521,9 @@ namespace AC
             float d = r.Height - 2 * m;
             float x = r.X + m + k * (r.Width - 2 * m - d);
             using (var b = new SolidBrush(Color.FromArgb((int)(50 * Alpha), 0, 0, 0)))
-                g.FillEllipse(b, x, r.Y + m + Theme.SF(1), d, d);
+                Theme.FillDot(g, b, x, r.Y + m + Theme.SF(1), d, d);
             using (var b = new SolidBrush(Theme.Fade(Color.White, Alpha)))
-                g.FillEllipse(b, x, r.Y + m, d, d);
+                Theme.FillDot(g, b, x, r.Y + m, d, d);
         }
     }
 
@@ -824,6 +829,7 @@ namespace AC
     /// <summary>The big round Start / Stop button.</summary>
     public class StartButton : SkControl
     {
+        protected override bool SquareShapes { get { return false; } }
         public enum Mode { Idle, Countdown, Running }
         Mode mode = Mode.Idle;
         int count;

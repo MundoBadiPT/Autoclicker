@@ -158,8 +158,8 @@ namespace AC
 
             // number badge
             var bd = Badge;
-            if (active) using (var b = Theme.Grad(bd, false)) g.FillEllipse(b, bd);
-            else using (var b = new SolidBrush(Theme.Track)) g.FillEllipse(b, bd);
+            if (active) using (var b = Theme.Grad(bd, false)) Theme.FillDot(g, b, bd);
+            else using (var b = new SolidBrush(Theme.Track)) Theme.FillDot(g, b, bd);
             Theme.DrawText(g, (Index + 1).ToString(), Theme.F(11.5f, true), active ? Color.White : Theme.Text, bd);
 
             // position (click to show it on screen)
@@ -183,7 +183,7 @@ namespace AC
                 bool hz = zone == z && en;
                 if (hz)
                     using (var b = new SolidBrush(k == 3 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover))
-                        g.FillEllipse(b, ir);
+                        Theme.FillDot(g, b, ir);
                 Color c = !en ? Theme.Fade(Theme.Faint, 0.5f) : hz ? (k == 3 ? Theme.Danger1 : Theme.Text) : Theme.Muted;
                 Glyphs.Draw(g, IconKinds[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(14), c);
             }
@@ -304,7 +304,7 @@ namespace AC
             {
                 var ir = IconR(k);
                 bool hz = zone == k + 1 && !Locked;
-                if (hz) using (var b = new SolidBrush(k == 2 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover)) g.FillEllipse(b, ir);
+                if (hz) using (var b = new SolidBrush(k == 2 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover)) Theme.FillDot(g, b, ir);
                 Color c = k == 2 ? ((hz || confirm) ? Theme.Danger1 : Theme.Muted)
                         : (k == 1 && linked) || (k == 0 && (hasNotes || sched)) ? Theme.Accent2
                         : hz ? Theme.Text : Theme.Muted;
@@ -433,7 +433,7 @@ namespace AC
             {
                 var ir = IconR(k);
                 bool hz = zone == k && !Locked;
-                if (hz) using (var b = new SolidBrush(Theme.TrackHover)) g.FillEllipse(b, ir);
+                if (hz) using (var b = new SolidBrush(Theme.TrackHover)) Theme.FillDot(g, b, ir);
                 Color col = hz ? Theme.Text : Theme.Muted;
                 Glyphs.Draw(g, icons[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(15), Theme.Fade(col, Alpha));
             }
@@ -1044,8 +1044,8 @@ namespace AC
             DrawSelected(g);
 
             var bd = Badge;
-            if (active) using (var b = Theme.Grad(bd, false)) g.FillEllipse(b, bd);
-            else using (var b = new SolidBrush(Theme.Track)) g.FillEllipse(b, bd);
+            if (active) using (var b = Theme.Grad(bd, false)) Theme.FillDot(g, b, bd);
+            else using (var b = new SolidBrush(Theme.Track)) Theme.FillDot(g, b, bd);
             Theme.DrawText(g, (Index + 1).ToString(), Theme.F(Index >= 99 ? 9.5f : 11.5f, true), active ? Color.White : S.Off ? Theme.Faint : Theme.Text, bd);
 
             var kp = KindPill;
@@ -1072,7 +1072,7 @@ namespace AC
                 string kn = KindNames[(int)S.Kind];
                 float ktw = Math.Min(kp.Width - Theme.SF(18), g.MeasureString(kn, kf).Width);
                 float dot = Theme.SF(5.5f), kx = kp.X + (kp.Width - (dot + Theme.SF(5) + ktw)) / 2f;
-                using (var b = new SolidBrush(Theme.Fade(kc, Alpha))) g.FillEllipse(b, kx, kp.Y + (kp.Height - dot) / 2f, dot, dot);
+                using (var b = new SolidBrush(Theme.Fade(kc, Alpha))) Theme.FillDot(g, b, kx, kp.Y + (kp.Height - dot) / 2f, dot, dot);
                 Theme.DrawText(g, kn, kf, Theme.Fade(kc, Alpha), new RectangleF(kx + dot + Theme.SF(4), kp.Y, ktw + Theme.SF(6), kp.Height), StringAlignment.Near);
             }
 
@@ -1140,8 +1140,8 @@ namespace AC
                         g.FillPath(b, path);
                     float d = Theme.SF(S.Kind == StepKind.If ? 12 : 14);
                     var sw = new RectangleF(sp.X + Theme.SF(S.Kind == StepKind.If ? 6 : 9), sp.Y + (sp.Height - d) / 2f, d, d);
-                    using (var b = new SolidBrush(Color.FromArgb(255, Color.FromArgb(S.Color)))) g.FillEllipse(b, sw);
-                    using (var pen = new Pen(Theme.CardBorder, 1f)) g.DrawEllipse(pen, sw);
+                    using (var b = new SolidBrush(Color.FromArgb(255, Color.FromArgb(S.Color)))) Theme.FillDot(g, b, sw);
+                    using (var pen = new Pen(Theme.CardBorder, 1f)) Theme.DrawDot(g, pen, sw);
                     Theme.DrawText(g, SpotText(), Theme.F(S.Kind == StepKind.If ? 9.5f : 11.5f, true), Theme.Fade(Theme.Text, Alpha),
                         new RectangleF(sw.Right + Theme.SF(4), sp.Y, sp.Right - sw.Right - Theme.SF(6), sp.Height));
                 }
@@ -1197,7 +1197,7 @@ namespace AC
                 int z = IconZone(k);
                 bool en = ZoneOn(z) && !Locked;
                 bool hz = zone == z && en;
-                if (hz) using (var b = new SolidBrush(Theme.TrackHover)) g.FillEllipse(b, ir);
+                if (hz) using (var b = new SolidBrush(Theme.TrackHover)) Theme.FillDot(g, b, ir);
                 Color c = !en ? Theme.Fade(Theme.Faint, 0.5f) : hz ? Theme.Text : Theme.Muted;
                 if (k == 0) DrawOnBox(g, ir, en, hz);
                 else Glyphs.Draw(g, IconKinds[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(13), c);

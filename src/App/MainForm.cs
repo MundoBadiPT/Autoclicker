@@ -117,8 +117,8 @@ namespace AC
             if (MaxScroll == 0) return;
             Theme.Hi(g);
             var track = new RectangleF(Width - BarW, 0, BarW, Height);
-            using (var p = Theme.Round(track, BarW / 2f)) using (var b = new SolidBrush(Backdrop.Active(this) ? Theme.Chip : Theme.Track)) g.FillPath(b, p);
-            using (var p = Theme.Round(Thumb(), BarW / 2f)) using (var b = new SolidBrush(dragging ? Theme.Muted : Theme.Faint)) g.FillPath(b, p);
+            using (var p = Theme.Round(track, 0)) using (var b = new SolidBrush(Backdrop.Active(this) ? Theme.Chip : Theme.Track)) g.FillPath(b, p);
+            using (var p = Theme.Round(Thumb(), 0)) using (var b = new SolidBrush(dragging ? Theme.Muted : Theme.Faint)) g.FillPath(b, p);
         }
     }
 
@@ -1034,7 +1034,7 @@ namespace AC
 
         void AddItem(ContextMenuStrip m, string text, Action act, bool on = true, bool bold = false)
         {
-            var it = new ToolStripMenuItem(text) { Enabled = on, Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+            var it = new ToolStripMenuItem(text) { Enabled = on, Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
             if (bold) it.Font = Theme.F(12.5f, true);
             if (act != null) it.Click += (s, e) => BeginInvoke(act);
             m.Items.Add(it);
@@ -1075,14 +1075,14 @@ namespace AC
             bool hidden = t.Group == Template.HiddenGroup;
             var m = DarkMenu();
             AddItem(m, hidden ? "Unhide (back to All)" : "Hide (keep the file)", () => { MoveTarget(t, hidden ? "" : Template.HiddenGroup); Flash(hidden ? "\"" + t.Name + "\" is back" : "\"" + t.Name + "\" hidden. Find it under the Hidden folder."); });
-            var move = new ToolStripMenuItem("Move to folder") { Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+            var move = new ToolStripMenuItem("Move to folder") { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
             var dd = move.DropDown as ToolStripDropDownMenu;
             move.DropDown.Renderer = new Tray.DarkRenderer();
             move.DropDown.Font = Theme.F(12.5f);
             if (dd != null) dd.ShowImageMargin = false;
             Action<string, string, bool> addMove = (label, group, enabled) =>
             {
-                var it = new ToolStripMenuItem(label) { Enabled = enabled, Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+                var it = new ToolStripMenuItem(label) { Enabled = enabled, Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
                 it.Click += (s, e) => BeginInvoke(new Action(() => MoveTarget(t, group)));
                 move.DropDown.Items.Add(it);
             };
@@ -1093,7 +1093,7 @@ namespace AC
                 addMove(g, g, t.Group != g);
             }
             move.DropDown.Items.Add(new ToolStripSeparator());
-            var nf = new ToolStripMenuItem("New folder...") { Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+            var nf = new ToolStripMenuItem("New folder...") { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
             nf.Click += (s, e) => BeginInvoke(new Action(() => NewFolder(t)));
             move.DropDown.Items.Add(nf);
             m.Items.Add(move);
@@ -2672,7 +2672,7 @@ namespace AC
                     int kk = k;
                     var it = new ToolStripMenuItem(KindMenuText[k]);
                     if (k == (int)row.S.Kind) it.Font = Theme.F(12.5f, true);
-                    it.Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2));
+                    it.Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5));
                     it.Click += (s, e) => SetStepKind(row.Index, (StepKind)kk);
                     m.Items.Add(it);
                 }
@@ -2919,7 +2919,7 @@ namespace AC
             var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
             Action<string, Action, bool> add = (text, act, on) =>
             {
-                var it = new ToolStripMenuItem(text) { Enabled = on, Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+                var it = new ToolStripMenuItem(text) { Enabled = on, Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
                 it.Click += (s, e) => BeginInvoke(act);
                 m.Items.Add(it);
             };
@@ -2952,7 +2952,7 @@ namespace AC
             }
             if (row.S.IsJump && (row.S.Kind != StepKind.Counter || row.S.Button == 1))
             {
-                var go = new ToolStripMenuItem("Go to a step by its note") { Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+                var go = new ToolStripMenuItem("Go to a step by its note") { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
                 for (int k = 0; k < cfg.Steps.Count; k++)
                 {
                     var note = cfg.Steps[k].Note;
@@ -3263,7 +3263,7 @@ namespace AC
             var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
             Action<string, Action, bool> add = (text, act, on) =>
             {
-                var it = new ToolStripMenuItem(text) { Enabled = on, Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+                var it = new ToolStripMenuItem(text) { Enabled = on, Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
                 it.Click += (s, e) => BeginInvoke(act);
                 m.Items.Add(it);
             };
@@ -3596,14 +3596,14 @@ namespace AC
             var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
             Action<ToolStripItemCollection, string, Action, bool> add = (items, text, act, on) =>
             {
-                var it = new ToolStripMenuItem(text) { Enabled = on, Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+                var it = new ToolStripMenuItem(text) { Enabled = on, Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
                 it.Click += (s, e) => BeginInvoke(act);
                 items.Add(it);
             };
             add(m.Items, "Edit as text...   (Ctrl+T)", ShowTextView, true);
             add(m.Items, "Rename \"" + cfg.SlotNames[k] + "\"...", () => RenameSlot(k), true);
             add(m.Items, cfg.SlotKeys[k] != 0 ? "Hotkey: " + Settings.KeyName(cfg.SlotKeys[k]) + " (change)" : "Give it a hotkey...", () => CaptureSlotKey(k), true);
-            var copy = new ToolStripMenuItem("Copy steps to") { Enabled = cfg.Steps.Count > 0, Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+            var copy = new ToolStripMenuItem("Copy steps to") { Enabled = cfg.Steps.Count > 0, Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
             ((ToolStripDropDownMenu)copy.DropDown).ShowImageMargin = false;
             copy.DropDown.Renderer = new Tray.DarkRenderer();
             for (int j = 0; j < Settings.SlotCount; j++)
@@ -3847,7 +3847,7 @@ namespace AC
             {
                 int kk = k, n = cfg.Slots[k].Count;
                 string t = cfg.SlotNames[k] + "  (" + (n == 0 ? "empty" : n + (n == 1 ? " step" : " steps")) + ")" + (k == cfg.CurSlot ? "  this one" : "");
-                var it = new ToolStripMenuItem(t) { Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)), Enabled = k != cfg.CurSlot };
+                var it = new ToolStripMenuItem(t) { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)), Enabled = k != cfg.CurSlot };
                 if (k == row.S.Count) it.Font = Theme.F(12.5f, true);
                 it.Click += (s, e) => BeginInvoke(new Action(() =>
                 {
