@@ -44,10 +44,12 @@ namespace AC
         public Rectangle StepArea;    // where macro steps look for pictures (whole desktop)
         public bool PauseAway;        // pause while another app is in front
         public bool Failsafe;         // stop when the mouse is pushed into the failsafe corner
+        public Template StopImage;    // stop when this picture appears (null = off)
+        public bool StopGameClosed;   // stop when the window it works in closes
         public Point FailsafeCorner;
     }
 
-    enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4 }
+    enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4, Picture = 5, GameClosed = 6, Counter = 7 }
 
 #pragma warning disable 649, 169
     /// <summary>Sends mouse clicks on a background thread with precise timing.</summary>
@@ -77,6 +79,8 @@ namespace AC
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -194,12 +198,72 @@ namespace AC
             awayNow = false;
             awayTarget = IntPtr.Zero;
             awayCheckTick = 0;
+            gameCheckTick = 0;
+            stopGameClosed = job.StopGameClosed;
             startAt = Environment.TickCount + job.StartDelayMs;
             running = true;
             worker = new Thread(delegate () { Loop(job); });
             worker.IsBackground = true;
             worker.Priority = ThreadPriority.AboveNormal;
             worker.Start();
+            if (job.StopImage != null)
+            {
+                var watch = new Thread(delegate () { WatchPicture(job, worker); });
+                watch.IsBackground = true;
+                watch.Start();
+            }
+        }
+
+        /// <summary>Checks for the "stop" picture a few times a second; stops the run when it shows up.</summary>
+        static void WatchPicture(ClickJob job, Thread mine)
+        {
+            try
+            {
+                using (var f = new ImageFinder())
+                {
+                    while (running && worker == mine)
+                    {
+                        Thread.Sleep(400);
+                        if (!running || worker != mine || paused || Environment.TickCount - startAt < 0) continue;
+                        Point c; Template which;
+                        bool hit = false;
+                        try { hit = f.Find(new[] { job.StopImage }, job.StepArea, job.MatchLevel, Exclude, out c, out which); } catch { }
+                        if (hit && running && worker == mine) { endReason = (int)EndReason.Picture; running = false; }
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Error(ex, "stop-picture watcher"); }
+        }
+
+        static volatile bool stopGameClosed;
+        static int gameCheckTick;
+
+        /// <summary>The window the run works in was closed (game quit or crashed): stop. Checked about 3 times a second.</summary>
+        static bool GameClosedHit()
+        {
+            if (!stopGameClosed) return false;
+            int now = Environment.TickCount;
+            if (now - gameCheckTick < 300) return false;
+            gameCheckTick = now;
+            try
+            {
+                if (awayTarget == IntPtr.Zero)
+                {
+                    IntPtr fg = GetForegroundWindow();
+                    if (fg == IntPtr.Zero) return false;
+                    IntPtr root = GetAncestor(fg, 2);
+                    if (root == IntPtr.Zero) root = fg;
+                    uint pid;
+                    GetWindowThreadProcessId(root, out pid);
+                    if (pid != myPid && IsWindowVisible(root)) awayTarget = root;
+                    return false;
+                }
+                if (IsWindow(awayTarget)) return false;
+            }
+            catch { return false; }
+            endReason = (int)EndReason.GameClosed;
+            running = false;
+            return true;
         }
 
         public static void Stop()
@@ -424,6 +488,7 @@ namespace AC
             if (n == 0) return;
             var held = new HashSet<int>();   // keys left down by "Key down" steps (released at the end, always)
             var repeats = new int[n];        // how many times each Repeat step has jumped back so far
+            var counters = new int[n];       // how many times each Counter step has been reached
             Action releaseHeld = () => { foreach (int vk in held) Key(vk, true); };
             Action pressHeld = () => { foreach (int vk in held) Key(vk, false); };
             wrng = new Random();
@@ -461,6 +526,17 @@ namespace AC
                     {
                         Interlocked.Increment(ref clicks);
                         if (IfTrue(st, job)) jump = Math.Max(1, Math.Min(st.Target, n)) - 1;
+                    }
+                    else if (st.Kind == StepKind.Counter)
+                    {
+                        Interlocked.Increment(ref clicks);
+                        counters[idx]++;
+                        if (counters[idx] >= Math.Max(1, st.Count))
+                        {
+                            counters[idx] = 0;
+                            if (st.Button == 0) { endReason = (int)EndReason.Counter; break; }   // reached: stop the run
+                            jump = Math.Max(1, Math.Min(st.Target, n)) - 1;                       // reached: go to a step
+                        }
                     }
                     else
                     {
@@ -665,7 +741,11 @@ namespace AC
             if (before != null) before();
             runSw.Stop();
             int t0 = Environment.TickCount;
-            while (running && Held()) Thread.Sleep(20);
+            while (running && Held())
+            {
+                if (GameClosedHit()) break;   // the game was closed while paused
+                Thread.Sleep(20);
+            }
             awayNow = false;
             if (hasDeadline && runForDeadline) deadline += Environment.TickCount - t0;   // "Run for" counts active time only
             if (running) runSw.Start();
@@ -680,7 +760,7 @@ namespace AC
             var t = Stopwatch.StartNew();
             while (left > 0 && running)
             {
-                if (FailsafeHit() || (hasDeadline && Environment.TickCount - deadline >= 0)) return;
+                if (FailsafeHit() || GameClosedHit() || (hasDeadline && Environment.TickCount - deadline >= 0)) return;
                 if (Held()) { PauseGate(beforePause, afterPause); t.Restart(); continue; }
                 Thread.Sleep(Math.Min(left, 25));
                 left -= (int)t.ElapsedMilliseconds;
@@ -793,6 +873,7 @@ namespace AC
         static bool TimeUp()
         {
             if (FailsafeHit()) return true;
+            if (GameClosedHit()) return true;
             if (!hasDeadline || Environment.TickCount - deadline < 0) return false;
             endReason = (int)EndReason.Timer;
             return true;

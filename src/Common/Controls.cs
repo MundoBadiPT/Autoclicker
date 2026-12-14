@@ -173,6 +173,8 @@ namespace AC
         }
 
         readonly string[] items;
+        /// <summary>The labels (can be changed, then Invalidate).</summary>
+        public string[] Items { get { return items; } }
         int sel;
         float pos;
         int hov = -1;

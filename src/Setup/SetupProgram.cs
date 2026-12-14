@@ -17,9 +17,10 @@ namespace AC
 
             bool uninstall = args.Any(a => a.Trim('/', '-').Equals("uninstall", StringComparison.OrdinalIgnoreCase));
             bool update = !uninstall && args.Any(a => a.Trim('/', '-').Equals("update", StringComparison.OrdinalIgnoreCase));
+            bool noLaunch = update && args.Any(a => a.Trim('/', '-').Equals("nolaunch", StringComparison.OrdinalIgnoreCase));
             try
             {
-                Application.Run(new SetupForm(uninstall, update));
+                Application.Run(new SetupForm(uninstall, update, noLaunch));
             }
             catch (Exception ex)
             {

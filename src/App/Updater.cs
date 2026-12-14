@@ -152,9 +152,9 @@ namespace AC
         }
 
         /// <summary>Starts the installer in update mode. It closes this app, updates and reopens it.</summary>
-        public static void RunInstaller(string path)
+        public static void RunInstaller(string path, bool reopen = true)
         {
-            Process.Start(new ProcessStartInfo(path, "/update") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(path, reopen ? "/update" : "/update /nolaunch") { UseShellExecute = true });
         }
     }
 }

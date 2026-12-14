@@ -8,7 +8,7 @@ namespace AC
     {
         enum Stage { Ready, Done, Failed }
 
-        readonly bool uninstall, update;
+        readonly bool uninstall, update, noLaunch;
         Stage stage = Stage.Ready;
         bool removed;
         readonly Bitmap bigIcon, titleIcon;
@@ -20,10 +20,11 @@ namespace AC
 
         const int W = 460, H = 400;
 
-        public SetupForm(bool uninstall, bool update = false)
+        public SetupForm(bool uninstall, bool update = false, bool noLaunch = false)
         {
             this.uninstall = uninstall;
             this.update = update && Installer.IsInstalled;
+            this.noLaunch = noLaunch;
             Text = uninstall ? "Uninstall " + AppInfo.Name : AppInfo.Name + " Setup";
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
@@ -192,12 +193,12 @@ namespace AC
                 {
                     Installer.Install(tglDesktop.Checked);
                     title.Text = "Updated";
-                    subtitle.Text = AppInfo.Name + " " + Installer.Version + " is ready. Opening it...";
+                    subtitle.Text = AppInfo.Name + " " + Installer.Version + (noLaunch ? " is installed. It's ready next time you open it." : " is ready. Opening it...");
                     footnote.Text = "";
                     stage = Stage.Done;
                     Application.DoEvents();
-                    try { Installer.Launch(); } catch { }
-                    var t = new Timer { Interval = 1200 };
+                    if (!noLaunch) try { Installer.Launch(); } catch { }
+                    var t = new Timer { Interval = noLaunch ? 2500 : 1200 };
                     t.Tick += (s, e) => { t.Stop(); Close(); };
                     t.Start();
                     mainBtn.Visible = false;

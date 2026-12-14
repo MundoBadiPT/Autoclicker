@@ -7,10 +7,13 @@ mkdir -p out
 VER=$(grep -oP 'Version = "\K[0-9.]+' src/Common/AppInfo.cs)
 NOTES=""
 [ -f "release-notes/v$VER.md" ] && NOTES="-resource:release-notes/v$VER.md,notes.md"
+# every version's notes, for the in-app changelog
+for f in release-notes/v*.md; do NOTES="$NOTES -resource:$f,changelog-$(basename "$f")"; done
 mcs $REFS -target:winexe -platform:anycpu -optimize+ -unsafe -nowarn:414 \
   -win32res:res/app.res -resource:res/app.ico,app.ico -resource:res/app.png,app.png \
   -resource:res/found.wav,found.wav -resource:res/done.wav,done.wav $NOTES \
-  -r:$API/Microsoft.VisualBasic.dll -r:$API/System.Web.Extensions.dll -out:out/Autoclicker.exe src/Common/*.cs src/App/*.cs
+  -r:$API/Microsoft.VisualBasic.dll -r:$API/System.Web.Extensions.dll \
+  -r:$API/System.IO.Compression.dll -r:$API/System.IO.Compression.FileSystem.dll -out:out/Autoclicker.exe src/Common/*.cs src/App/*.cs
 mcs $REFS -target:winexe -platform:anycpu -optimize+ -unsafe \
   -win32res:res/setup.res -resource:res/app.ico,app.ico -resource:res/app.png,app.png \
   -resource:out/Autoclicker.exe,Autoclicker.exe "-resource:sample/Tap button.png,Tap button.png" \

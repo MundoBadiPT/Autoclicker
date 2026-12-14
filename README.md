@@ -2,6 +2,8 @@
 
 A small, good-looking autoclicker and keyboard macro tool for Windows, made with games like Roblox in mind.
 
+**Website:** https://mundobadipt.github.io/Autoclicker/
+
 ## Download
 
 Get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) and run it.
@@ -14,14 +16,17 @@ Get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) a
 ## Features
 
 - **Click modes:** follow the mouse, a fixed spot, a sequence of points, or find an image on screen and click its center.
-- **Keyboard & mouse macros:** record keys, clicks, drags and scrolls with their real timing, or build steps by hand (press, hold, type, wait, click, move, scroll, drag, repeat, wait for a color).
+- **Keyboard & mouse macros:** record keys, clicks, drags and scrolls with their real timing, or build steps by hand (press, hold, type, wait, click, move, scroll, drag, repeat, if, counter, wait for a color or picture).
+- **4 macros per session,** each with its own name and hotkey. Drag steps to reorder them, and pick several with Ctrl or Shift.
+- **Dry run and Spots:** see where clicks would land, without clicking.
 - **Pause / Resume** with F9, and a **mini mode** that stays on top of your game.
 - **Speed:** clicks per second or a delay in ms, with hold-to-click and double click.
-- **Timer:** start delay, run for X minutes, or stop at a time of day.
+- **Timer and stops:** start delay, run for X minutes, stop at a time of day, stop when a picture appears, or stop when the game closes.
 - **Humanize:** small random changes to timing and position.
 - **Sessions:** save setups, export/import them, and auto-load one when a game comes to the front.
 - **Runs in the background** from the tray, with global hotkeys (F6 start/stop by default).
-- **Updates itself** from this repo's releases, and keeps an error log for bug reports.
+- **Updates itself** from this repo's releases (every 30 min, hour, day or never), and never interrupts a running macro: choose "After this run".
+- **Backup and restore** of all sessions, pictures and settings in one .zip.
 - **Image folders:** organize pictures, hide ones you don't need right now, and each session remembers its own set.
 
 ## Stay safe
@@ -33,7 +38,7 @@ Get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) a
 
 ## Privacy
 
-Autoclicker only goes online to check this repository for updates (you can turn that off in Settings) and when you press Report a bug, which opens a GitHub issue you can read before posting. It never sends your keys, clicks or screen anywhere. See [SECURITY.md](SECURITY.md) for how to check that your download is genuine.
+Autoclicker only goes online to check this repository for updates (you can change how often, or turn it off, in Settings) and when you press Report a bug, which opens a GitHub issue you can read before posting. It never sends your keys, clicks or screen anywhere. See [SECURITY.md](SECURITY.md) for how to check that your download is genuine.
 
 ## Build from source
 

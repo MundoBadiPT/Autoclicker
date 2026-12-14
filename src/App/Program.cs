@@ -23,10 +23,16 @@ namespace AC
             AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowError(e.ExceptionObject as Exception, "background", e.IsTerminating);
 
             bool background = args.Any(a => a.Trim('-', '/').Equals("background", StringComparison.OrdinalIgnoreCase));
+            bool restart = args.Any(a => a.Trim('-', '/').Equals("restart", StringComparison.OrdinalIgnoreCase));
 
             bool first;
             using (var mtx = new Mutex(true, "Autoclicker.SingleInstance.5b8e", out first))
             {
+                if (!first && restart)
+                {
+                    // started by "restart": wait for the old window to finish closing
+                    try { first = mtx.WaitOne(15000); } catch (AbandonedMutexException) { first = true; }
+                }
                 if (!first)
                 {
                     EventWaitHandle h;
@@ -36,7 +42,14 @@ namespace AC
 
                 using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = Math.Max(1f, g.DpiX / 96f);
                 Log.Startup(AppInfo.Name + " started:");
-                try { var st = Settings.Load(); Theme.UseTheme(st.ThemeIdx); Theme.UseAccent(st.Accent); } catch { }
+                try
+                {
+                    var st = Settings.Load();
+                    Theme.Scale *= Settings.UiScales[Math.Max(0, Math.Min(2, st.UiScale))];
+                    Theme.UseTheme(st.EffectiveTheme());
+                    Theme.UseAccent(st.Accent);
+                }
+                catch { }
                 Application.AddMessageFilter(new WheelRedirect());
 
                 using (var showEvt = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName))

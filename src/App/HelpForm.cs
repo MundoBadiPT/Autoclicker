@@ -22,27 +22,34 @@ namespace AC
                 "It counts down first so your first click doesn't land on this window." } },
             new Sec { Glyph = "keyboard", Title = "Hotkeys (left side)", Lines = new[] {
                 "F6 start / stop, F9 pause / resume, F7 set the fixed spot, F8 add a point.",
-                "They work even while your game is the active window." } },
+                "They work even while your game is the active window.",
+                "In the app: Ctrl+1 to Ctrl+7 switch tabs, Ctrl+S saves the session, F1 opens this." } },
             new Sec { Glyph = "crosshair", Title = "Click tab", Lines = new[] {
                 "Pick what to do: Follow mouse, Fixed spot, Sequence, Find image, or Macro.",
-                "Set speed, mouse button, double-click, hold, a timer, and Humanize for random timing." } },
+                "Set speed, mouse button, double-click, hold, a timer, and Humanize for random timing.",
+                "Spots pins your click spots on screen. Dry run shows them in order without clicking.",
+                "Stop when it sees: ends the run when a picture shows up, like a full inventory." } },
             new Sec { Glyph = "list", Title = "Sequence tab", Lines = new[] {
                 "A list of spots clicked in order. Add one with F8 over a spot.",
-                "Reorder or delete points, and give each its own extra wait." } },
+                "Drag a number to move a point. Ctrl or Shift click to pick several, then Delete.",
+                "Give each point its own extra wait." } },
             new Sec { Glyph = "image", Title = "Image tab", Lines = new[] {
                 "Finds a picture on your screen and clicks it. Capture drags a box around it.",
                 "Organize pictures into folders. The ... menu hides, moves or deletes one.",
                 "The On switch picks which to search; Match controls how exact it must be." } },
             new Sec { Glyph = "record", Title = "Keys tab", Lines = new[] {
                 "Keyboard and mouse macros. Record your inputs, or add steps by hand:",
-                "press, hold, type, wait, click, move, scroll, drag, repeat, if, wait for image.",
+                "press, hold, type, wait, click, move, scroll, drag, repeat, if, counter, wait for image.",
+                "4 macros per session (Farm, Sell...). The ... button renames them and gives each a hotkey.",
+                "Drag a step's number to move it. Ctrl or Shift click picks several: Delete, Ctrl+C, Ctrl+D.",
                 "Share copies the macro as a code you can paste to a friend." } },
             new Sec { Glyph = "bookmark", Title = "Sessions tab", Lines = new[] {
                 "Save a whole setup and load it later. Export or import to share it.",
-                "Auto-load makes a session open when its game comes to the front." } },
+                "Auto-load makes a session open when its game comes to the front.",
+                "The note icon adds notes, like which world or what it farms." } },
             new Sec { Glyph = "gear", Title = "Settings", Lines = new[] {
-                "Themes and accent color, sounds (off by default), and your hotkeys.",
-                "Auto-pause when you alt-tab, the on-game status badge, auto-update, Report a bug." } },
+                "Themes, light mode by Windows or by daytime, bigger text, sounds and your hotkeys.",
+                "Auto-pause, stop when the game closes, the status badge, backups, updates, Report a bug." } },
             new Sec { Glyph = "eye", Title = "Runs in the tray", Lines = new[] {
                 "Closing the window keeps it running with your hotkeys.",
                 "The tray icon, by the Windows clock, reopens it or quits." } },

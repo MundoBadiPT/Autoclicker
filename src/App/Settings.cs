@@ -16,7 +16,7 @@ namespace AC
         public ClickPoint Clone() { return new ClickPoint { X = X, Y = Y, Button = Button, ExtraMs = ExtraMs }; }
     }
 
-    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13 }
+    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14 }
 
     /// <summary>One step of a keyboard macro.</summary>
     class MacroStep
@@ -66,7 +66,7 @@ namespace AC
 
     class SessionInfo
     {
-        public string Name, Path, Summary;
+        public string Name, Path, Summary, Notes = "";
         public string AutoApp;          // process name this session auto-loads with (null = none)
         public DateTime Modified;
     }
@@ -123,7 +123,21 @@ namespace AC
         public bool HumanOn = false;             // humanize
         public double HumanPct = 15;
         public double HumanPx = 3;
-        public List<MacroStep> Steps = new List<MacroStep>();
+        // macro slots: each session has 4 macros, each with a name and an optional hotkey
+        public const int SlotCount = 4;
+        public List<MacroStep>[] Slots = { new List<MacroStep>(), new List<MacroStep>(), new List<MacroStep>(), new List<MacroStep>() };
+        public string[] SlotNames = { "Macro 1", "Macro 2", "Macro 3", "Macro 4" };
+        public int[] SlotKeys = new int[SlotCount];
+        public int CurSlot;
+        /// <summary>The macro being edited and played with Start (the current slot).</summary>
+        public List<MacroStep> Steps
+        {
+            get { return Slots[CurSlot]; }
+            set { Slots[CurSlot] = value ?? new List<MacroStep>(); }
+        }
+        public string Notes = "";                 // session notes
+        public bool StopImgOn;                    // stop the run when a picture appears
+        public string StopImg = "";
         public double MacroGapMs = 0;
         public double MacroSpeed = 1;
         public bool PauseAway = true, Overlay = true;
@@ -141,6 +155,11 @@ namespace AC
         public bool SoundFound = false, SoundDone = false;
         public bool AutoLoad = true;
         public bool AutoUpdate = true;
+        public int UpdateEvery;                   // 0 every 30 min, 1 hourly, 2 daily, 3 never
+        public bool StopGameClosed = true;
+        public int ThemeAuto;                     // 0 my pick, 1 follow Windows light/dark, 2 light by day (7:00-19:00)
+        public string LastUpdateCheck = "";       // UTC time of the last update check
+        public int UiScale;                       // 0 normal, 1 large, 2 larger
         public string SkipVersion = "";
         public long StatClicks, StatMs, StatFinds, StatRuns;
         public string StatSince = "";
@@ -175,7 +194,15 @@ namespace AC
             return s;
         }
 
+        bool sawUpdateEvery;
+
         void Parse(IEnumerable<string> lines)
+        {
+            ParseLines(lines);
+            if (!sawUpdateEvery && !AutoUpdate) UpdateEvery = 3;   // older setting "auto update off" = never
+        }
+
+        void ParseLines(IEnumerable<string> lines)
         {
             foreach (var line in lines)
             {
@@ -188,7 +215,23 @@ namespace AC
                 switch (k)
                 {
                     case "mode": if (isInt) Mode = Math.Max(0, Math.Min(4, n)); break;
-                    case "macro": Steps = ParseSteps(v); break;
+                    case "macro": Slots[0] = ParseSteps(v); break;
+                    case "macro2": Slots[1] = ParseSteps(v); break;
+                    case "macro3": Slots[2] = ParseSteps(v); break;
+                    case "macro4": Slots[3] = ParseSteps(v); break;
+                    case "slotName1": case "slotName2": case "slotName3": case "slotName4":
+                        if (v.Length > 0) SlotNames[k[8] - '1'] = v.Length > 24 ? v.Substring(0, 24) : v; break;
+                    case "slotKey1": case "slotKey2": case "slotKey3": case "slotKey4":
+                        if (isInt) SlotKeys[k[7] - '1'] = n; break;
+                    case "macroSlot": if (isInt) CurSlot = Math.Max(0, Math.Min(SlotCount - 1, n)); break;
+                    case "notes": Notes = v.Length > 200 ? v.Substring(0, 200) : v; break;
+                    case "stopImgOn": StopImgOn = v == "1"; break;
+                    case "stopImg": StopImg = v; break;
+                    case "updateEvery": if (isInt) { UpdateEvery = Math.Max(0, Math.Min(3, n)); sawUpdateEvery = true; } break;
+                    case "stopGameClosed": StopGameClosed = v == "1"; break;
+                    case "themeAuto": if (isInt) ThemeAuto = Math.Max(0, Math.Min(2, n)); break;
+                    case "lastUpdateCheck": LastUpdateCheck = v; break;
+                    case "uiScale": if (isInt) UiScale = Math.Max(0, Math.Min(2, n)); break;
                     case "macroGap": if (isDbl && d >= 0) MacroGapMs = d; break;
                     case "macroSpeed": if (isDbl && d >= 0.1 && d <= 10) MacroSpeed = d; break;
                     case "pauseAway": PauseAway = v == "1"; break;
@@ -287,7 +330,7 @@ namespace AC
                 var f = part.Split(',');
                 if (f.Length < 6) continue;
                 int k, vk, mods, ms, btn;
-                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 13) continue;
+                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 14) continue;
                 int.TryParse(f[1], NumberStyles.Integer, Inv, out vk);
                 int.TryParse(f[2], NumberStyles.Integer, Inv, out mods);
                 int.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
@@ -301,6 +344,7 @@ namespace AC
                 st.Count = Math.Max(0, F(11)); st.Target = Math.Max(0, F(12)); st.Color = F(13) & 0xFFFFFF;
                 st.Ms2 = Math.Max(0, F(14));
                 if (st.Kind == StepKind.If) st.Button = Math.Max(0, Math.Min(3, btn));
+                if (st.Kind == StepKind.Counter) st.Button = btn == 1 ? 1 : 0;
                 list.Add(st);
             }
             return list;
@@ -357,6 +401,34 @@ namespace AC
             catch { return false; }
         }
 
+        /// <summary>The theme to show right now: your pick, or Light when Windows is light / it's daytime.</summary>
+        public int EffectiveTheme()
+        {
+            int dark = ThemeIdx == LightTheme ? 0 : ThemeIdx;
+            if (ThemeAuto == 1) return WindowsIsLight() ? LightTheme : dark;
+            if (ThemeAuto == 2) { int h = DateTime.Now.Hour; return h >= 7 && h < 19 ? LightTheme : dark; }
+            return ThemeIdx;
+        }
+
+        public const int LightTheme = 5;
+
+        public static bool WindowsIsLight()
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    object v = k == null ? null : k.GetValue("AppsUseLightTheme");
+                    return v is int && (int)v != 0;
+                }
+            }
+            catch { return false; }
+        }
+
+        public static readonly float[] UiScales = { 1f, 1.15f, 1.3f };
+
+        static string OneLine(string t) { return (t ?? "").Replace("\r", " ").Replace("\n", " ").Trim(); }
+
         static string StepsText(List<MacroStep> steps)
         {
             return string.Join(";", steps.Select(st => (int)st.Kind + "," + st.Vk + "," + st.Mods + "," + st.Ms + "," + st.Button + ","
@@ -383,12 +455,20 @@ namespace AC
                 "runForOn=" + (RunForOn ? 1 : 0), "runForMin=" + RunForMin.ToString(Inv),
                 "stopAtOn=" + (StopAtOn ? 1 : 0), "stopAt=" + StopAt,
                 "humanOn=" + (HumanOn ? 1 : 0), "humanPct=" + HumanPct.ToString(Inv), "humanPx=" + HumanPx.ToString(Inv),
-                "macro=" + StepsText(Steps), "macroGap=" + MacroGapMs.ToString(Inv), "macroSpeed=" + MacroSpeed.ToString(Inv)
+                "macro=" + StepsText(Slots[0]), "macro2=" + StepsText(Slots[1]), "macro3=" + StepsText(Slots[2]), "macro4=" + StepsText(Slots[3]),
+                "slotName1=" + OneLine(SlotNames[0]), "slotName2=" + OneLine(SlotNames[1]), "slotName3=" + OneLine(SlotNames[2]), "slotName4=" + OneLine(SlotNames[3]),
+                "slotKey1=" + SlotKeys[0], "slotKey2=" + SlotKeys[1], "slotKey3=" + SlotKeys[2], "slotKey4=" + SlotKeys[3], "macroSlot=" + CurSlot,
+                "stopImgOn=" + (StopImgOn ? 1 : 0), "stopImg=" + OneLine(StopImg),
+                "macroGap=" + MacroGapMs.ToString(Inv), "macroSpeed=" + MacroSpeed.ToString(Inv)
             };
         }
 
+        /// <summary>Set after restoring a backup: nothing may overwrite the restored settings before the restart.</summary>
+        public static bool Frozen;
+
         public void Save()
         {
+            if (Frozen) return;
             try
             {
                 Directory.CreateDirectory(Folder);
@@ -401,7 +481,8 @@ namespace AC
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause,
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + ThemeIdx, "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
-                    "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (AutoUpdate ? 1 : 0), "skipVersion=" + SkipVersion,
+                    "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion,
+                    "stopGameClosed=" + (StopGameClosed ? 1 : 0), "themeAuto=" + ThemeAuto, "uiScale=" + UiScale, "lastUpdateCheck=" + LastUpdateCheck,
                     "statClicks=" + StatClicks, "statMs=" + StatMs, "statFinds=" + StatFinds, "statRuns=" + StatRuns,
                     "statSince=" + StatSince
                 });
@@ -426,8 +507,10 @@ namespace AC
         {
             Directory.CreateDirectory(SessionsDir);
             string path = SessionPath(name);
-            string app = ReadAutoApp(path);   // keep an existing auto-load link when overwriting
+            string app = ReadAutoApp(path);   // keep an existing auto-load link and notes when overwriting
+            string notes = File.Exists(path) ? LoadFrom(path).Notes : "";
             var lines = SessionLines();
+            if (!string.IsNullOrEmpty(notes)) lines.Add("notes=" + OneLine(notes));
             if (!string.IsNullOrEmpty(app)) lines.Add("autoApp=" + app);
             File.WriteAllLines(path, lines, Encoding.UTF8);
         }
@@ -445,6 +528,16 @@ namespace AC
         }
 
         /// <summary>Link a session to an app (process name), or unlink with null. A process links to one session only.</summary>
+        /// <summary>Writes a session's notes (empty = none).</summary>
+        public static void SetNotes(string path, string notes)
+        {
+            notes = OneLine(notes);
+            if (notes.Length > 200) notes = notes.Substring(0, 200);
+            var lines = File.ReadAllLines(path, Encoding.UTF8).Where(l => !l.StartsWith("notes=")).ToList();
+            if (notes.Length > 0) lines.Add("notes=" + notes);
+            File.WriteAllLines(path, lines, Encoding.UTF8);
+        }
+
         public static void SetAutoApp(string path, string app)
         {
             if (!string.IsNullOrEmpty(app))
@@ -468,7 +561,7 @@ namespace AC
             var s = LoadFrom(sessionPath);
             foreach (var t in images)
             {
-                bool usedByMacro = s.Steps.Any(st => st.NeedsImage && st.Text == t.Name);
+                bool usedByMacro = s.Slots.Any(sl => sl.Any(st => st.NeedsImage && st.Text == t.Name)) || (s.StopImgOn && s.StopImg == t.Name);
                 if ((!s.IsImgOn(t.Name) && !usedByMacro) || !File.Exists(t.Path)) continue;
                 string ext = System.IO.Path.GetExtension(t.Path).ToLowerInvariant();
                 lines.Add("image:" + t.Name + ext + "=" + Convert.ToBase64String(File.ReadAllBytes(t.Path)));
@@ -529,6 +622,7 @@ namespace AC
                         Name = Path.GetFileNameWithoutExtension(f),
                         Path = f,
                         Summary = s.Summary(),
+                        Notes = s.Notes,
                         AutoApp = ReadAutoApp(f),
                         Modified = File.GetLastWriteTime(f)
                     });
@@ -549,7 +643,9 @@ namespace AC
             HoldOn = s.HoldOn; HoldSec = s.HoldSec; StartDelaySec = s.StartDelaySec;
             RunForOn = s.RunForOn; RunForMin = s.RunForMin; StopAtOn = s.StopAtOn; StopAt = s.StopAt;
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx;
-            Steps = s.Steps.Select(x => x.Clone()).ToList(); MacroGapMs = s.MacroGapMs; MacroSpeed = s.MacroSpeed;
+            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; }
+            CurSlot = s.CurSlot; MacroGapMs = s.MacroGapMs; MacroSpeed = s.MacroSpeed;
+            StopImgOn = s.StopImgOn; StopImg = s.StopImg;
         }
 
         public string SpeedText()
@@ -560,7 +656,7 @@ namespace AC
 
         public string Summary()
         {
-            string m = Mode == 4 ? "Keyboard macro, " + Steps.Count + (Steps.Count == 1 ? " step" : " steps")
+            string m = Mode == 4 ? SlotNames[CurSlot] + ", " + Steps.Count + (Steps.Count == 1 ? " step" : " steps")
                      : Mode == 3 ? "Find image"
                      : Mode == 2 ? "Sequence, " + Points.Count + (Points.Count == 1 ? " point" : " points")
                      : Mode == 1 ? "Fixed spot" : "Follow mouse";

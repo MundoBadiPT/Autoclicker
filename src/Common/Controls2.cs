@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace AC
@@ -287,9 +288,89 @@ namespace AC
     public interface IWheelTarget { void Wheel(int delta); }
 
     /// <summary>Vertical list of row controls with smooth wheel scrolling and a slim dark scrollbar.</summary>
+    /// <summary>A list row that can be picked (Ctrl/Shift click) and dragged by its number.</summary>
+    public interface IListRow
+    {
+        bool Selected { get; set; }
+        /// <summary>The drag handle (the number badge), in row coordinates.</summary>
+        bool OnHandle(Point p);
+    }
+
     public class ScrollList : Control, IWheelTarget
     {
         readonly List<Control> rows = new List<Control>();
+        /// <summary>Rows can be dragged to a new place by their number.</summary>
+        public bool Reorderable;
+        /// <summary>A row was dropped: (from index, to index).</summary>
+        public event Action<int, int> Reordered;
+        public event EventHandler SelectionChanged;
+        readonly SortedSet<int> selected = new SortedSet<int>();
+        int anchor = -1;
+        int dragRow = -1, dragTo = -1, grabDy, dragStartY;
+        bool rowDragging;
+
+        public IEnumerable<int> Selected { get { return selected; } }
+        public int SelectedCount { get { return selected.Count; } }
+
+        public void ClearSelection() { if (selected.Count == 0) return; selected.Clear(); anchor = -1; ShowSelection(); }
+
+        public void SelectAll()
+        {
+            selected.Clear();
+            for (int i = 0; i < rows.Count; i++) selected.Add(i);
+            ShowSelection();
+        }
+
+        public void SetSelection(IEnumerable<int> idx)
+        {
+            selected.Clear();
+            foreach (int i in idx) if (i >= 0 && i < rows.Count) selected.Add(i);
+            ShowSelection();
+        }
+
+        void ShowSelection()
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var r = rows[i] as IListRow;
+                if (r != null && r.Selected != selected.Contains(i)) { r.Selected = selected.Contains(i); rows[i].Invalidate(); }
+            }
+            var h = SelectionChanged;
+            if (h != null) h(this, EventArgs.Empty);
+        }
+
+        /// <summary>Ctrl click toggles a row, Shift click picks a range.</summary>
+        public void ClickRow(Control row, Keys mods)
+        {
+            int i = rows.IndexOf(row);
+            if (i < 0) return;
+            if ((mods & Keys.Shift) != 0 && anchor >= 0)
+            {
+                if ((mods & Keys.Control) == 0) selected.Clear();
+                for (int k = Math.Min(anchor, i); k <= Math.Max(anchor, i); k++) selected.Add(k);
+            }
+            else if ((mods & Keys.Control) != 0)
+            {
+                if (!selected.Remove(i)) selected.Add(i);
+                anchor = i;
+            }
+            else { selected.Clear(); anchor = i; }
+            ShowSelection();
+        }
+
+        /// <summary>Called by a row when its number is pressed: drag it to move it.</summary>
+        public void BeginRowDrag(Control row, Point at)
+        {
+            if (!Reorderable || rows.Count < 2) return;
+            int i = rows.IndexOf(row);
+            if (i < 0) return;
+            dragRow = i;
+            dragTo = i;
+            grabDy = at.Y;
+            dragStartY = row.Top + at.Y;
+            rowDragging = false;
+            Capture = true;
+        }
         public int RowH = 44, Gap = 6;
         public string EmptyText = "";
         int scroll;
@@ -307,6 +388,10 @@ namespace AC
 
         public void SetRows(IEnumerable<Control> newRows)
         {
+            selected.Clear();
+            anchor = -1;
+            dragRow = -1;
+            rowDragging = false;
             SuspendLayout();
             foreach (var c in rows) { Controls.Remove(c); c.Dispose(); }
             rows.Clear();
@@ -333,7 +418,17 @@ namespace AC
         {
             int w = Width - (HasBar ? BarW + Theme.S(8) : 0);
             for (int i = 0; i < rows.Count; i++)
-                rows[i].SetBounds(0, i * (RowH + Gap) - scroll, w, RowH);
+            {
+                if (rowDragging && i == dragRow) continue;
+                int slot = i;
+                if (rowDragging)
+                {
+                    // make room where the dragged row would land
+                    if (dragRow < dragTo && i > dragRow && i <= dragTo) slot = i - 1;
+                    else if (dragRow > dragTo && i >= dragTo && i < dragRow) slot = i + 1;
+                }
+                rows[i].SetBounds(0, slot * (RowH + Gap) - scroll, w, RowH);
+            }
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Clamp(); LayoutRows(); }
@@ -372,6 +467,8 @@ namespace AC
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && e.X < Width - BarW - Theme.S(4) && selected.Count > 0 && !rows.Any(r => r.Bounds.Contains(e.Location)))
+                ClearSelection();   // click on the empty space below the rows
             if (!HasBar || e.X < Width - BarW - Theme.S(4)) return;
             var t = Thumb();
             if (e.Y < t.Top || e.Y > t.Bottom)
@@ -386,13 +483,48 @@ namespace AC
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (dragRow >= 0)
+            {
+                if (!rowDragging && Math.Abs(e.Y - dragStartY) < Theme.S(5)) return;
+                if (!rowDragging) { rowDragging = true; rows[dragRow].BringToFront(); Cursor = Cursors.SizeNS; }
+                int w = Width - (HasBar ? BarW + Theme.S(8) : 0);
+                int y = Math.Max(-RowH / 2, Math.Min(Height - RowH / 2, e.Y - grabDy));
+                rows[dragRow].SetBounds(0, y, w, RowH);
+                dragTo = Math.Max(0, Math.Min(rows.Count - 1, (int)Math.Round((y + scroll) / (float)(RowH + Gap))));
+                // scroll when dragging near the top or bottom
+                if (e.Y < Theme.S(16) && scroll > 0) { scroll = Math.Max(0, scroll - Theme.S(8)); }
+                else if (e.Y > Height - Theme.S(16) && scroll < MaxScroll) { scroll = Math.Min(MaxScroll, scroll + Theme.S(8)); }
+                LayoutRows();
+                return;
+            }
             if (!dragging) return;
             float th = Thumb().Height;
             scroll = dragScroll + (int)((e.Y - dragY) * MaxScroll / Math.Max(1f, Height - th));
             Clamp(); LayoutRows(); Invalidate();
         }
 
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragging = false; Capture = false; }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            dragging = false;
+            Capture = false;
+            if (dragRow >= 0)
+            {
+                int from = dragRow, to = dragTo;
+                bool moved = rowDragging;
+                dragRow = -1; dragTo = -1; rowDragging = false;
+                Cursor = Cursors.Default;
+                LayoutRows();
+                if (moved && from != to) { var h = Reordered; if (h != null) h(from, to); }
+                else if (!moved && from < rows.Count) ClickRow(rows[from], ModifierKeys);
+            }
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (dragRow >= 0 && !Capture) { dragRow = -1; rowDragging = false; Cursor = Cursors.Default; LayoutRows(); }
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {

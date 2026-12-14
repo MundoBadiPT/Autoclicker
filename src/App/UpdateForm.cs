@@ -9,13 +9,17 @@ namespace AC
     /// <summary>"Update available" prompt: shows what's new, downloads the installer and starts it.</summary>
     class UpdateForm : Form
     {
-        public enum Choice { Later, Skip, Installing }
+        public enum Choice { Later, Skip, Installing, AfterRun, OnClose }
         public Choice Result = Choice.Later;
+        /// <summary>The downloaded installer, for "after this run" and "when I close the app".</summary>
+        public string Downloaded;
+        readonly bool running;      // a run is going: never install now, only after it ends
+        int mode;                   // 0 now, 1 after this run, 2 when the app closes
 
         readonly Updater.Release rel;
         readonly bool whatsNew;
         readonly Bitmap icon;
-        TextLabel title, sub, err, skip, page;
+        TextLabel title, sub, err, skip, page, onClose;
         TextBox notes;
         PillButton btnUpdate, btnLater;
         IconButton btnClose;
@@ -27,13 +31,14 @@ namespace AC
         public UpdateForm(string version, string notes) : this(new Updater.Release
         {
             Ver = Updater.Parse(version), Tag = "v" + version, Notes = notes, Page = AppInfo.RepoUrl + "/releases"
-        }, true) { }
+        }, true, false) { }
 
-        public UpdateForm(Updater.Release r) : this(r, false) { }
+        public UpdateForm(Updater.Release r, bool running = false) : this(r, false, running) { }
 
-        UpdateForm(Updater.Release r, bool whatsNew)
+        UpdateForm(Updater.Release r, bool whatsNew, bool running = false)
         {
             rel = r;
+            this.running = running;
             this.whatsNew = whatsNew;
             Text = AppInfo.Name + " update";
             Icon = Theme.AppIcon();
@@ -107,10 +112,19 @@ namespace AC
             btnLater = Put(new PillButton { Text = "Later", FontPx = 14f }, W / 2 - 156, 318, 150, 44);
             btnUpdate = Put(new PillButton { Text = "Update now", Primary = true, FontPx = 14f }, W / 2 + 6, 318, 150, 44);
             btnLater.Pressed += (s, e) => { cancel = true; Close(); };
-            btnUpdate.Pressed += (s, e) => StartDownload();
+            btnUpdate.Pressed += (s, e) => StartDownload(running ? 1 : 0);
 
-            skip = Put(new TextLabel { Text = "Skip this version", TextFont = Theme.F(11.5f), Color = Theme.Faint, IsLink = true, Align = StringAlignment.Near }, 28, 372, 150, 22);
-            page = Put(new TextLabel { Text = "See it on GitHub", TextFont = Theme.F(11.5f), Color = Theme.Faint, IsLink = true, Align = StringAlignment.Far }, W - 178, 372, 150, 22);
+            skip = Put(new TextLabel { Text = "Skip this version", TextFont = Theme.F(11.5f), Color = Theme.Faint, IsLink = true, Align = StringAlignment.Near }, 24, 372, 112, 22);
+            onClose = Put(new TextLabel { Text = "Update when I close it", TextFont = Theme.F(11.5f), Color = Theme.Faint, IsLink = true, Align = StringAlignment.Center }, 148, 372, 164, 22);
+            page = Put(new TextLabel { Text = "See it on GitHub", TextFont = Theme.F(11.5f), Color = Theme.Faint, IsLink = true, Align = StringAlignment.Far }, W - 136, 372, 112, 22);
+            onClose.Pressed += (s, e) => StartDownload(2);
+            if (running)
+            {
+                btnUpdate.Text = "After this run";
+                sub.Text = "Version " + rel.Ver + " is ready. Your run keeps going.";
+                var tip = new ToolTip();
+                tip.SetToolTip(btnUpdate, "Downloads now, then installs when the run stops. The run is never interrupted.");
+            }
             skip.Pressed += (s, e) => { Result = Choice.Skip; cancel = true; Close(); };
             page.Pressed += (s, e) => { try { System.Diagnostics.Process.Start(rel.Page); } catch { } };
             if (whatsNew)
@@ -120,6 +134,7 @@ namespace AC
                 sub.Text = AppInfo.Name + " was updated. Here's what changed.";
                 btnLater.Visible = false;
                 skip.Visible = false;
+                onClose.Visible = false;
                 btnUpdate.Text = "Got it";
                 btnUpdate.Bounds = new Rectangle(Theme.S(W / 2 - 90), Theme.S(318), Theme.S(180), Theme.S(44));
                 page.Text = "All versions on GitHub";
@@ -128,8 +143,17 @@ namespace AC
             if (string.IsNullOrEmpty(rel.AssetUrl))
             {
                 btnUpdate.Text = "Open GitHub";
+                onClose.Visible = false;
                 err.Text = "This version has no installer attached. Download it from GitHub.";
             }
+        }
+
+        /// <summary>Turns the "What's new" view into the full changelog.</summary>
+        public void AsChangelog()
+        {
+            Text = AppInfo.Name + " changelog";
+            title.Text = "Changelog";
+            sub.Text = "What changed in every version. You have " + AppInfo.Version + ".";
         }
 
         /// <summary>GitHub notes are Markdown: keep the words, drop the symbols.</summary>
@@ -151,7 +175,7 @@ namespace AC
             return sb.ToString().Trim();
         }
 
-        void StartDownload()
+        void StartDownload(int how)
         {
             if (whatsNew) { Close(); return; }
             if (string.IsNullOrEmpty(rel.AssetUrl))
@@ -161,10 +185,12 @@ namespace AC
                 return;
             }
             if (pct >= 0) return;
+            mode = how;
             pct = 0;
             err.Text = "";
             btnUpdate.Locked = true;
             skip.Visible = false;
+            onClose.Visible = false;
             btnLater.Text = "Cancel";
             var ui = new System.Windows.Forms.Timer { Interval = 60 };
             ui.Tick += (s, e) => { if (pct >= 0) btnUpdate.Text = "Downloading " + pct + "%"; Invalidate(); };
@@ -189,7 +215,15 @@ namespace AC
                             btnUpdate.Locked = false;
                             btnLater.Text = "Later";
                             skip.Visible = true;
+                            onClose.Visible = true;
                             Invalidate();
+                            return;
+                        }
+                        if (mode != 0)
+                        {
+                            Downloaded = path;
+                            Result = mode == 1 ? Choice.AfterRun : Choice.OnClose;
+                            Close();
                             return;
                         }
                         try
