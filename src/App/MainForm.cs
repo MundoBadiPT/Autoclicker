@@ -2466,6 +2466,10 @@ namespace AC
             btnShare.FontPx = 11f;
             btnShare.Pressed += (s, e) => ShowShareMenu();
             tips.SetToolTip(btnShare, "Copy this macro as a code, or paste one from a friend");
+            btnDebug = card.Add(new PillButton { Text = "Debug", Icon = "eye" }, 196, 6, 84, 24);
+            btnDebug.FontPx = 11f;
+            btnDebug.Pressed += (s, e) => StartDebug();
+            tips.SetToolTip(btnDebug, "Play it step by step: Next runs one step and shows what it did and your variables");
             btnTiming = card.Add(new PillButton { Text = "Timing", Icon = "chart" }, 286, 6, 84, 24);
             btnTiming.FontPx = 11f;
             btnTiming.Pressed += (s, e) => ShowTiming();
@@ -2918,6 +2922,7 @@ namespace AC
             }
             bool flow = row.S.Kind == StepKind.Repeat || row.S.Kind == StepKind.If || row.S.Kind == StepKind.Counter;
             add("Play from here", () => PlayFromStep(i), true);
+            add("Step by step from here", () => StartDebug(i), true);
             add("Test this step", () => TestStep(i), !flow);
             m.Items.Add(new ToolStripSeparator());
             add(string.IsNullOrEmpty(row.S.Note) ? "Add a note..." : "Edit note...", () => EditStepNote(i), true);
@@ -3853,6 +3858,7 @@ namespace AC
             else if (ClickEngine.Paused) { text = "Paused \u00b7 " + Settings.KeyName(cfg.HkPause) + " resumes"; dot = Color.FromArgb(255, 196, 77); }
             else if (ClickEngine.BreakMsLeft >= 0) { text = "Short break \u00b7 back in " + Dur(ClickEngine.BreakMsLeft + 999); dot = Theme.Accent2; }
             else if (ClickEngine.TouchPaused) { text = "Paused \u00b7 you're using the mouse"; dot = Color.FromArgb(255, 196, 77); }
+            else if (ClickEngine.DebugWaiting) { text = "Step by step \u00b7 " + Settings.KeyName(cfg.HkPause) + " runs step " + (ClickEngine.DebugIndex + 1); dot = Theme.Accent2; }
             else if (MacroUi) text = RunLabel() + "Step " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + runStepCount + RunNote(ClickEngine.CurrentPoint) + " \u00b7 round " + (ClickEngine.Rounds + 1);
             else if (seq) text = "Point " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + cfg.Points.Count + " \u00b7 " + count + " " + cap;
             else if (segMode.SelectedIndex == 3) text = "Finding images \u00b7 " + ClickEngine.Finds + " found";
@@ -5042,6 +5048,8 @@ namespace AC
         {
             bool fromButton = startedFromButton;
             startedFromButton = false;
+            bool debug = debugPending;
+            debugPending = false;
             int startStep = startStepOverride;
             var testStep = testStepOverride;
             int slot = testStep != null ? -1 : slotOverride;
@@ -5166,6 +5174,7 @@ namespace AC
                 MacroSpeed = cfg.MacroSpeed,
                 StartStep = Math.Max(0, startStep),
                 TimeSteps = testStep == null,
+                Debug = debug && macro && testStep == null,
                 StepImages = stepImages,
                 StepArea = SystemInformation.VirtualScreen,
                 PauseAway = cfg.PauseAway,
@@ -5189,8 +5198,9 @@ namespace AC
                 StopGameClosed = cfg.StopGameClosed && testStep == null,
                 BreakEveryMs = cfg.BreakOn && testStep == null ? (int)(cfg.BreakEveryMin * 60000) : 0,
                 BreakForMs = cfg.BreakOn && testStep == null ? (int)(cfg.BreakForMin * 60000) : 0,
-                PauseOnTouch = cfg.PauseOnTouch && testStep == null
+                PauseOnTouch = cfg.PauseOnTouch && testStep == null && !debug   // step by step: you use the mouse to press Next
             };
+            if (job.Debug) { job.BreakEveryMs = 0; job.BreakForMs = 0; }
             StartTouchWatch(job.PauseOnTouch && job.Mode != 0);
             runMacro = job.Mode == 4;
             runStarted = DateTime.Now;
@@ -5308,6 +5318,7 @@ namespace AC
         {
             bool run = ClickEngine.IsRunning;
             if (vk == 0) return;
+            if (run && vk == cfg.HkPause && ClickEngine.Debugging) { ClickEngine.DebugNext(); Tick(); return; }   // step by step: the Pause key runs the next step
             if (vk == cfg.HkStart)
             {
                 if (run) ClickEngine.Stop();
@@ -5502,6 +5513,11 @@ namespace AC
                 status = "Paused. " + Settings.KeyName(cfg.HkPause) + " resumes, " + startKey + " stops.";
                 sc = Color.FromArgb(255, 196, 77);
             }
+            else if (running && ClickEngine.DebugWaiting)
+            {
+                status = "Step by step: Next or " + Settings.KeyName(cfg.HkPause) + " runs step " + (ClickEngine.DebugIndex + 1) + ".";
+                sc = Theme.Accent2;
+            }
             else if (running)
             {
                 sc = Theme.Good;
@@ -5567,6 +5583,7 @@ namespace AC
             }
 
             UpdateOverlay(running, wait, count, cap, seq);
+            UpdateDebug(running);
             if (InMini)
             {
                 bool pz = running && (ClickEngine.Paused || ClickEngine.AwayPaused || ClickEngine.TouchPaused || ClickEngine.BreakMsLeft >= 0);
