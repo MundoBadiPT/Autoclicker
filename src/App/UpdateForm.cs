@@ -53,6 +53,12 @@ namespace AC
             Build();
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && icon != null) icon.Dispose();
+            base.Dispose(disposing);
+        }
+
         protected override CreateParams CreateParams
         {
             get { var cp = base.CreateParams; cp.ClassStyle |= 0x20000; return cp; }
@@ -123,6 +129,7 @@ namespace AC
                 btnUpdate.Text = "After this run";
                 sub.Text = "Version " + rel.Ver + " is ready. Your run keeps going.";
                 var tip = new ToolTip();
+                Disposed += (s, e) => tip.Dispose();
                 tip.SetToolTip(btnUpdate, "Downloads now, then installs when the run stops. The run is never interrupted.");
             }
             skip.Pressed += (s, e) => { Result = Choice.Skip; cancel = true; Close(); };
@@ -138,6 +145,7 @@ namespace AC
                 btnUpdate.Text = "Got it";
                 btnUpdate.Bounds = new Rectangle(Theme.S(W / 2 - 90), Theme.S(318), Theme.S(180), Theme.S(44));
                 page.Text = "All versions on GitHub";
+                page.Bounds = new Rectangle(Theme.S(W - 204), Theme.S(372), Theme.S(180), Theme.S(22));
                 return;
             }
             if (string.IsNullOrEmpty(rel.AssetUrl))

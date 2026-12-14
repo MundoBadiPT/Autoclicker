@@ -37,7 +37,7 @@ namespace AC
                 "Finds a picture on your screen and clicks it. Capture drags a box around it.",
                 "Organize pictures into folders. The ... menu hides, moves or deletes one.",
                 "The On switch picks which to search; Match controls how exact it must be." } },
-            new Sec { Glyph = "record", Title = "Keys tab", Lines = new[] {
+            new Sec { Glyph = "record", Title = "Macro tab", Lines = new[] {
                 "Keyboard and mouse macros. Record your inputs, or add steps by hand:",
                 "press, hold, type, wait, click, move, scroll, drag, repeat, if, counter, wait for image.",
                 "4 macros per session (Farm, Sell...). The ... button renames them and gives each a hotkey.",
@@ -54,6 +54,12 @@ namespace AC
                 "Closing the window keeps it running with your hotkeys.",
                 "The tray icon, by the Windows clock, reopens it or quits." } },
         };
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && icon != null) icon.Dispose();
+            base.Dispose(disposing);
+        }
 
         public HelpForm()
         {

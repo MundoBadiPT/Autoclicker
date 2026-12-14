@@ -435,8 +435,19 @@ namespace AC
 
         public void Wheel(int delta)
         {
+            int before = scroll;
             scroll -= Math.Sign(delta) * (RowH + Gap);
             Clamp();
+            if (scroll == before)
+            {
+                // the list can't scroll further (or at all): scroll the page around it instead
+                for (var p = Parent; p != null; p = p.Parent)
+                {
+                    var w = p as IWheelTarget;
+                    if (w != null) { w.Wheel(delta); return; }
+                }
+                return;
+            }
             LayoutRows();
             Invalidate();
         }

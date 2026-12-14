@@ -57,6 +57,8 @@ namespace AC
             }
         }
 
+        const string SampleSha256 = "bbd7e54165631e1d48b2a51c10f6214eeb65efafbd8e451e288cc534a5dae733";
+
         public static void Install(bool desktopShortcut)
         {
             Directory.CreateDirectory(Dir);
@@ -73,15 +75,20 @@ namespace AC
 
             if (!SamePath(Self, UninstExe)) File.Copy(Self, UninstExe, true);
 
-            // starter image for "Find image" (only if it's not there yet)
+            // Older versions put a sample picture ("Tap button") in the Images folder, and put it back after
+            // every update. New installs start empty. Remove the sample only if it's untouched (same bytes),
+            // so a picture someone saved with that name is never deleted.
             try
             {
-                string imgDir = AppInfo.ImagesDir;
-                Directory.CreateDirectory(imgDir);
-                string sample = Path.Combine(imgDir, "Tap button.png");
-                if (!File.Exists(sample))
-                    using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Tap button.png"))
-                        if (s != null) using (var f = File.Create(sample)) s.CopyTo(f);
+                string sample = Path.Combine(AppInfo.ImagesDir, "Tap button.png");
+                if (File.Exists(sample) && new FileInfo(sample).Length < 1024 * 1024)
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    using (var f = File.OpenRead(sample))
+                        if (BitConverter.ToString(sha.ComputeHash(f)).Replace("-", "").Equals(SampleSha256, StringComparison.OrdinalIgnoreCase))
+                        {
+                            f.Close();
+                            File.Delete(sample);
+                        }
             }
             catch { }
 

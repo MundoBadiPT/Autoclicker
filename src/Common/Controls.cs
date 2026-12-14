@@ -179,6 +179,8 @@ namespace AC
         float pos;
         int hov = -1;
         readonly Timer anim = new Timer { Interval = 15 };
+        // a running timer keeps a removed control alive: stop and release it with the control
+        protected override void Dispose(bool disposing) { if (disposing) { anim.Stop(); anim.Dispose(); tip.Dispose(); } base.Dispose(disposing); }
         public float FontPx = 12.5f;
         public string[] Icons;
         public Color TrackColor = Theme.Track;
@@ -303,7 +305,14 @@ namespace AC
                     Glyphs.Draw(g, Icons[i], x0 + isz / 2f, cell.Y + cell.Height / 2f, isz, c);
                     Theme.DrawText(g, items[i], font, c, new RectangleF(x0 + isz + gap, cell.Y, tw + Theme.SF(4), cell.Height), StringAlignment.Near);
                 }
-                else Theme.DrawText(g, items[i], font, c, cell);
+                else
+                {
+#if LAYOUTCHECK
+                    float need = g.MeasureString(items[i], font).Width + Theme.SF(12);   // text plus breathing room
+                    if (Theme.Overflow != null && items[i].Length > 0 && need > cell.Width) Theme.Overflow("[segment] " + items[i], need, cell.Width);
+#endif
+                    Theme.DrawText(g, items[i], font, c, cell);
+                }
             }
         }
     }
@@ -314,6 +323,8 @@ namespace AC
         bool on;
         float k;
         readonly Timer anim = new Timer { Interval = 15 };
+        // a running timer keeps a removed control alive: stop and release it with the control
+        protected override void Dispose(bool disposing) { if (disposing) { anim.Stop(); anim.Dispose(); } base.Dispose(disposing); }
         public event EventHandler Changed;
 
         public ToggleSwitch()
@@ -373,6 +384,8 @@ namespace AC
         public Func<double, double> StepFn = v => 1;
         public event EventHandler ValueChanged;
         readonly Timer rep = new Timer();
+        // a running timer keeps a removed control alive: stop and release it with the control
+        protected override void Dispose(bool disposing) { if (disposing) { rep.Stop(); rep.Dispose(); } base.Dispose(disposing); }
         int repDir, zone;
 
         public Stepper()
@@ -563,6 +576,9 @@ namespace AC
             float isz = Theme.SF(FontPx + 2.5f);
             float icon = Icon != null ? isz + (txt.Length > 0 ? Theme.SF(7) : 0) : 0;
             float x = (Width - tw - icon) / 2f;
+#if LAYOUTCHECK
+            if (Theme.Overflow != null && tw + icon + Theme.SF(14) > Width) Theme.Overflow("[button] " + txt, tw + icon + Theme.SF(14), Width);
+#endif
             if (Icon != null) Glyphs.Draw(g, Icon, x + isz / 2f, Height / 2f, isz, fg);
             if (txt.Length > 0)
                 Theme.DrawText(g, txt, font, fg, new RectangleF(x + icon, 0, tw + Theme.SF(4), Height), StringAlignment.Near);
@@ -646,11 +662,15 @@ namespace AC
         string keyLabel = "F6";
         public string KeyLabel { get { return keyLabel; } set { keyLabel = value ?? ""; Invalidate(); } }
         readonly Timer anim = new Timer { Interval = 16 };
+        // a running timer keeps a removed control alive: stop and release it with the control
+        protected override void Dispose(bool disposing) { if (disposing) { anim.Stop(); anim.Dispose(); } base.Dispose(disposing); }
 
         public StartButton()
         {
             anim.Tick += (s, e) =>
             {
+                if (!OnScreen) { anim.Stop(); return; }   // hidden in the tray or minimized: don't burn CPU
+                anim.Interval = mode == Mode.Idle ? 16 : 33;
                 float t = (hover && !Locked) ? 1f : 0f;
                 hov += (t - hov) * 0.22f;
                 if (Math.Abs(t - hov) < 0.01f) hov = t;
@@ -659,9 +679,22 @@ namespace AC
             };
         }
 
+        bool OnScreen
+        {
+            get
+            {
+                var f = FindForm();
+                return IsHandleCreated && Visible && f != null && f.Visible && f.WindowState != FormWindowState.Minimized;
+            }
+        }
+
         public void SetState(Mode m, int countdown)
         {
-            if (m == mode && countdown == count) return;
+            if (m == mode && countdown == count)
+            {
+                if (m != Mode.Idle && !anim.Enabled && OnScreen) anim.Start();   // window shown again during a run
+                return;
+            }
             mode = m;
             count = countdown;
             anim.Start();

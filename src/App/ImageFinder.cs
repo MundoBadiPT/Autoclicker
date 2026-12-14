@@ -19,6 +19,8 @@ namespace AC
         public bool IsColor;      // 1x1 image = "find this color"
         public int Color;
         public Bitmap Thumb;      // for the list
+        public DateTime Stamp;    // file time and size when loaded: unchanged files aren't loaded again
+        public long Len;
         public struct Anchor { public int Dx, Dy, C; }
         public Anchor[] Anchors;
         public int[] DetailIdx, BgIdx;   // pixels that stand out from the background vs. background pixels
@@ -46,29 +48,40 @@ namespace AC
 
         static readonly string[] Exts = { ".png", ".jpg", ".jpeg", ".bmp", ".gif" };
 
-        public static List<Template> LoadAll()
+        /// <summary>All pictures. Ones in <paramref name="reuse"/> whose file didn't change are kept as they are (no reload).</summary>
+        public static List<Template> LoadAll(IEnumerable<Template> reuse = null)
         {
             var list = new List<Template>();
+            var known = new Dictionary<string, Template>(StringComparer.OrdinalIgnoreCase);
+            if (reuse != null) foreach (var t in reuse) if (t.Path != null && !known.ContainsKey(t.Path)) known[t.Path] = t;
             try
             {
                 Directory.CreateDirectory(Folder);
-                LoadFrom(Folder, "", list);
+                LoadFrom(Folder, "", list, known);
                 foreach (var d in Directory.GetDirectories(Folder).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-                    LoadFrom(d, System.IO.Path.GetFileName(d), list);
+                    LoadFrom(d, System.IO.Path.GetFileName(d), list, known);
             }
             catch { }
             return list;
         }
 
-        static void LoadFrom(string dir, string group, List<Template> list)
+        static void LoadFrom(string dir, string group, List<Template> list, Dictionary<string, Template> known)
         {
             try
             {
                 foreach (var f in Directory.GetFiles(dir).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
                 {
                     if (!Exts.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())) continue;
-                    var t = Load(f);
-                    if (t != null) { t.Group = group; list.Add(t); }
+                    var fi = new FileInfo(f);
+                    Template t;
+                    if (known.TryGetValue(f, out t) && t.Stamp == fi.LastWriteTimeUtc && t.Len == fi.Length && t.Thumb != null)
+                    {
+                        t.Group = group;
+                        list.Add(t);
+                        continue;
+                    }
+                    t = Load(f);
+                    if (t != null) { t.Group = group; t.Stamp = fi.LastWriteTimeUtc; t.Len = fi.Length; list.Add(t); }
                 }
             }
             catch { }

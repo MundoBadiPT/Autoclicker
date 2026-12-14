@@ -132,7 +132,7 @@ namespace AC
         readonly Page[] pages = new Page[7];
         const int TabClick = 0, TabSequence = 1, TabImage = 2, TabKeys = 3, TabSessions = 4, TabSettings = 5, TabStats = 6;
 
-        // Keys tab (keyboard macro)
+        // Macro tab (keyboard macro)
         TextLabel keysInfo;
         PillButton btnRecord, btnAddStep, btnClearSteps, btnSlotMenu, btnStopImg, btnDryRun, btnSpots;
         bool showSpots;
@@ -235,7 +235,9 @@ namespace AC
         readonly System.Windows.Forms.Timer watchTimer = new System.Windows.Forms.Timer { Interval = 500 };
 
         // Click tab
-        Card cardPos, cardSpeed, cardOpt;
+        Card cardPos, cardSpeed, cardOpt, cardTimer, cardHuman;
+        ScrollPanel clickScroll;
+        bool speedTall = true;
         Segmented segMode, segUnit, segButton;
         TextLabel coordLbl, speedHint, lblLimit;
         PillButton actionBtn;
@@ -519,7 +521,7 @@ namespace AC
             hotkeys = Put(new HotkeyHint { RowH = 26 }, 40, 404, 222, 106);
 
             // ----- tabs
-            tabs = Put(new Segmented("Click", "Sequence", "Image", "Keys", "Sessions", "", "")
+            tabs = Put(new Segmented("Click", "Sequence", "Image", "Macro", "Sessions", "", "")
             {
                 Icons = new[] { "target", "list", "image", "keyboard", "bookmark", "gear", "chart" },
                 Weights = new[] { 1f, 1.3f, 1.05f, 1f, 1.25f, 0.62f, 0.62f },
@@ -535,7 +537,7 @@ namespace AC
                 pages[i].Visible = false;
             }
 
-            var clickScroll = At(pages[TabClick], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
+            clickScroll = At(pages[TabClick], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             clickScroll.ContentHeight = 854;
             BuildClickPage(clickScroll.Content);
             BuildSequencePage(pages[TabSequence]);
@@ -558,7 +560,7 @@ namespace AC
             {
                 FontPx = 11.5f,
                 Weights = new[] { 1.14f, 1f, 1f, 1.06f, 0.8f },
-                Tooltips = new[] { null, null, null, null, "Play your keyboard macro (Keys tab)" }
+                Tooltips = new[] { null, null, null, null, "Play your macro (Macro tab)" }
             }, 16, 36, 440, 34);
             segMode.Changed += (s, e) =>
             {
@@ -614,7 +616,7 @@ namespace AC
             stepHold.StepFn = v => v < 1 ? 0.1 : v < 10 ? 0.5 : 5;
             tglHold.Changed += (s, e) => { UpdateLocks(); UpdateSpeedHint(); };
 
-            var timer = At(pg, new Card { Title = "TIMER & STOP" }, 0, 480, 472, 200, Theme.Bg);
+            var timer = cardTimer = At(pg, new Card { Title = "TIMER & STOP" }, 0, 480, 472, 200, Theme.Bg);
             timer.Add(new TextLabel { Text = "Start delay (seconds)" }, 16, 36, 210, 32);
             stepDelay = timer.Add(new Stepper(), 236, 36, 164, 32);
             timer.Add(new TextLabel { Text = "Run for (minutes)" }, 16, 76, 210, 32);
@@ -648,7 +650,7 @@ namespace AC
                 if (cfg.StopImgOn && string.IsNullOrEmpty(cfg.StopImg)) BeginInvoke(new Action(ShowStopImageMenu));
             };
 
-            var human = At(pg, new Card { Title = "HUMANIZE" }, 0, 692, 472, 162, Theme.Bg);
+            var human = cardHuman = At(pg, new Card { Title = "HUMANIZE" }, 0, 692, 472, 162, Theme.Bg);
             human.Add(new InfoLabel { Title = "Act more like a person", Sub = "Small random changes to timing and position." }, 16, 32, 380, 40);
             tglHuman = human.Add(new ToggleSwitch(), 412, 40, 44, 24);
             human.Add(new TextLabel { Text = "Timing varies by (\u00b1 %)" }, 16, 82, 210, 32);
@@ -734,7 +736,7 @@ namespace AC
             search.Add(new TextLabel { Text = "When found" }, 16, 72, 200, 30);
             segOnce = search.Add(new Segmented("Click once", "Keep clicking"), 236, 72, 220, 30);
             search.Add(new TextLabel { Text = "Look in" }, 16, 108, 200, 30);
-            segArea = search.Add(new Segmented("Whole screen", "Area"), 236, 108, 172, 30);
+            segArea = search.Add(new Segmented("Whole screen", "Area") { Weights = new[] { 1.4f, 0.6f } }, 236, 108, 172, 30);
             btnArea = search.Add(new PillButton { Icon = "crosshair" }, 414, 108, 42, 30);
             search.Add(new TextLabel { Text = "Put mouse back after clicking" }, 16, 144, 300, 30);
             tglReturn = search.Add(new ToggleSwitch(), 412, 147, 44, 24);
@@ -787,7 +789,7 @@ namespace AC
         {
             if (targetList == null) return;
             var old = targets;
-            targets = Template.LoadAll();
+            targets = Template.LoadAll(old);   // unchanged pictures are reused, not read from disk again
             cfg.MigrateImgEnabled(targets.Select(t => t.Name));
             if (cfg.ImgGroup.Length > 0 && cfg.ImgGroup != Template.HiddenGroup && !targets.Any(t => t.Group == cfg.ImgGroup))
                 cfg.ImgGroup = "";   // the folder we were viewing is gone
@@ -801,7 +803,8 @@ namespace AC
                 rows.Add(row);
             }
             targetList.SetRows(rows);
-            foreach (var o in old) if (o.Thumb != null) o.Thumb.Dispose();
+            var kept = new HashSet<Template>(targets);
+            foreach (var o in old) if (o.Thumb != null && !kept.Contains(o)) o.Thumb.Dispose();
             UpdateImgInfo();
         }
 
@@ -1416,18 +1419,25 @@ namespace AC
                 if (hwnd == IntPtr.Zero) return "";
                 uint pid;
                 GetWindowThreadProcessId(hwnd, out pid);
-                if (pid == 0 || pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id) return "";
+                if (pid == 0 || pid == ownPid) return "";
                 using (var pr = System.Diagnostics.Process.GetProcessById((int)pid)) return pr.ProcessName;
             }
             catch { return ""; }
         }
 
+        IntPtr lastFgHwnd;
+
         void CheckAutoLoad(bool running)
         {
             if (Environment.TickCount - lastFgCheck < 500) return;
             lastFgCheck = Environment.TickCount;
+            // only look up the program's name when a different window comes to the front (that lookup isn't free)
+            IntPtr fgw;
+            try { fgw = GetForegroundWindow(); } catch { return; }
+            if (fgw == lastFgHwnd) return;
+            lastFgHwnd = fgw;
             string fg;
-            try { fg = ProcessNameOf(GetForegroundWindow()); } catch { return; }
+            try { fg = ProcessNameOf(fgw); } catch { return; }
             if (fg.Length == 0 || fg == lastFgName) return;
             lastFgName = fg;
             if (!cfg.AutoLoad || running || capturing != null) return;
@@ -1644,11 +1654,27 @@ namespace AC
                 if (cps > 60) { txt += "\nToo fast: most games ignore clicks over 60/s"; hc = Color.FromArgb(255, 196, 77); }
                 else if (cps > 20) { txt += "\nOver 20/s can get you flagged in online games"; hc = Color.FromArgb(255, 196, 77); }
             }
-            if (segMode.SelectedIndex == 4) txt = "Not used by macros. Each step has its own timing (Keys tab)";
+            if (segMode.SelectedIndex == 4) txt = "Not used by macros. Each step has its own timing (Macro tab)";
             speedHint.Color = hc;
             speedHint.Text = txt;
             speedHint.Invalidate();
+            LayoutClickCards(txt.Contains("\n"));
             UpdateModeLbl();
+        }
+
+        /// <summary>The Speed card only grows when it shows a warning line; the cards below move with it.</summary>
+        void LayoutClickCards(bool tall)
+        {
+            if (tall == speedTall || cardHuman == null) return;
+            speedTall = tall;
+            int extra = tall ? 20 : 0;
+            Action<Control, int, int> place = (c, y, h) => c.SetBounds(c.Left, Theme.S(y), c.Width, Theme.S(h));
+            place(cardSpeed, 134, 108 + extra);
+            speedHint.Height = Theme.S(20 + extra);
+            place(cardOpt, 254 + extra, 194);
+            place(cardTimer, 460 + extra, 200);
+            place(cardHuman, 672 + extra, 162);
+            clickScroll.ContentHeight = 834 + extra;
         }
 
         void OnUnitChanged()
@@ -1687,7 +1713,7 @@ namespace AC
                 int n = cfg.Points.Count;
                 int tn = targets.Count == 0 ? 0 : ActiveTargetCount();
                 int sn = cfg.Steps.Count;
-                coordLbl.Text = m == 4 ? (sn == 0 ? "No steps yet. Add some in the Keys tab" : "Plays " + sn + (sn == 1 ? " keyboard step" : " keyboard steps") + " in order")
+                coordLbl.Text = m == 4 ? (sn == 0 ? "No steps yet. Add some in the Macro tab" : "Plays " + sn + (sn == 1 ? " step" : " steps") + " in order")
                               : m == 3 ? (tn == 0 ? "No images yet. Add some in the Image tab" : "Clicks the center of " + tn + (tn == 1 ? " image" : " images") + " when found")
                               : m == 0 ? "Clicks wherever your cursor is"
                               : n == 0 ? "No points yet. Add some in the Sequence tab"
@@ -1935,7 +1961,7 @@ namespace AC
             btnClear.Invalidate();
         }
 
-        // ---------------- Keys tab (keyboard macro) ----------------
+        // ---------------- Macro tab (keyboard macro) ----------------
 
         void BuildKeysPage(Control pg)
         {
@@ -1945,7 +1971,7 @@ namespace AC
             btnSlotMenu = card.Add(new PillButton { Icon = "more" }, 416, 34, 40, 30);
             btnSlotMenu.Pressed += (s, e) => ShowSlotMenu();
             tips.SetToolTip(btnSlotMenu, "Rename this macro, give it a hotkey, copy or clear it");
-            keysInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 70, 112, 30);
+            keysInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 70, 100, 30);
             btnUndo = card.Add(new PillButton { Text = "Undo", Icon = "undo" }, 120, 70, 66, 30);
             btnUndo.FontPx = 11.5f;
             btnUndo.Pressed += (s, e) => UndoSteps();
@@ -3729,11 +3755,11 @@ namespace AC
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 try
                 {
-                    var imgs = Template.LoadAll();
+                    RefreshTargets();
+                    var imgs = targets;
                     var s = Settings.LoadFrom(info.Path);
                     int n = s.Mode == 3 ? imgs.Count(t => s.IsImgOn(t.Name) && t.Group != Template.HiddenGroup) : 0;
                     Settings.Export(info.Path, d.FileName, s.Mode == 3 ? imgs : new List<Template>());
-                    foreach (var t in imgs) if (t.Thumb != null) t.Thumb.Dispose();
                     Flash("Exported \"" + info.Name + "\"" + (n > 0 ? " with " + n + (n == 1 ? " image" : " images") : ""));
                 }
                 catch (Exception ex) { Flash("Couldn't export: " + ex.Message); }
@@ -3897,7 +3923,7 @@ namespace AC
                 string problem = null;
                 int bad = macroSteps.FindIndex(st => (st.Kind == StepKind.Press || st.Kind == StepKind.Hold || st.Kind == StepKind.Down || st.Kind == StepKind.Up) && st.Vk <= 0);
                 int noSpot = macroSteps.FindIndex(st => st.NeedsSpot && !st.At);
-                if (macroSteps.Count == 0) problem = cfg.SlotNames[slot] + " has no steps yet (Keys tab)";
+                if (macroSteps.Count == 0) problem = cfg.SlotNames[slot] + " has no steps yet (Macro tab)";
                 if (slot != cfg.CurSlot && (bad >= 0 || noSpot >= 0)) problem = cfg.SlotNames[slot] + ": " + (bad >= 0 ? "step " + (bad + 1) + " has no key yet" : "step " + (noSpot + 1) + " needs a spot");
                 else if (bad >= 0) problem = "Step " + (bad + 1) + " has no key yet";
                 else if (noSpot >= 0) problem = "Step " + (noSpot + 1) + " needs a spot. Click its \"Pick\" button";
@@ -3905,7 +3931,7 @@ namespace AC
                 {
                     Flash(problem);
                     if (Visible) SelectTab(TabKeys);
-                    else TrayNote("The macro isn't ready", problem + ". Open " + AppInfo.Name + " and check the Keys tab.");
+                    else TrayNote("The macro isn't ready", problem + ". Open " + AppInfo.Name + " and check the Macro tab.");
                     return;
                 }
             }
@@ -3952,9 +3978,9 @@ namespace AC
                 stopImg = targets.FirstOrDefault(t => t.Name == cfg.StopImg);
                 if (stopImg == null)
                 {
-                    Flash(string.IsNullOrEmpty(cfg.StopImg) ? "Pick your stop picture first (Keys tab > Macro options), or turn it off"
+                    Flash(string.IsNullOrEmpty(cfg.StopImg) ? "Pick your stop picture first (Click tab > Timer & stop), or turn it off"
                                                             : "Your stop picture \"" + cfg.StopImg + "\" isn't in your Images folder");
-                    if (Visible) SelectTab(TabKeys);
+                    if (Visible) SelectTab(TabClick);
                     return;
                 }
             }
@@ -4300,7 +4326,7 @@ namespace AC
                 mini.SetState(!running ? "Start" : pz && !ClickEngine.AwayPaused ? "Resume" : "Stop", running && !(pz && !ClickEngine.AwayPaused), count + " " + cap, mStatus, sc);
             }
             bool pausedNow = running && (ClickEngine.Paused || ClickEngine.AwayPaused);
-            if (Environment.TickCount - lastTray > 300 || running != wasRunning || pausedNow != wasPaused)
+            if (Environment.TickCount - lastTray > 1000 || running != wasRunning || pausedNow != wasPaused)
             {
                 lastTray = Environment.TickCount;
                 tray.SetState(running && wait == 0 && !pausedNow, pausedNow ? AppInfo.Name + ": paused (" + count + ")  " + Settings.KeyName(cfg.HkPause) + " resumes"
@@ -4308,6 +4334,34 @@ namespace AC
                     : AppInfo.Name + ": ready  " + startKey + " to start");
                 wasPaused = pausedNow;
             }
+
+            // stay light: 30 updates a second only while you can see the window,
+            // fewer while a run goes on in the background, and 4 a second when idle in the tray
+            bool onScreen = (Visible && WindowState != FormWindowState.Minimized) || InMini;
+            int want = onScreen ? 33 : running || recording || (dry != null && dry.Running) ? 100 : 250;
+            if (ui.Interval != want) ui.Interval = want;
+            HealthCheck();
+        }
+
+        int healthTick = Environment.TickCount;
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetGuiResources(IntPtr process, int flags);
+
+        /// <summary>Every hour, notes memory and Windows handle use in the log, so a leak would show up in bug reports.</summary>
+        void HealthCheck()
+        {
+            if (Environment.TickCount - healthTick < 60 * 60 * 1000) return;
+            healthTick = Environment.TickCount;
+            try
+            {
+                using (var p = System.Diagnostics.Process.GetCurrentProcess())
+                {
+                    int gdi = GetGuiResources(p.Handle, 0), user = GetGuiResources(p.Handle, 1);
+                    string line = "Health: " + (p.PrivateMemorySize64 >> 20) + " MB, " + gdi + " GDI, " + user + " USER, " + p.HandleCount + " handles";
+                    if (gdi > 3000 || user > 3000) Log.Error(new Exception(line), "too many Windows objects");
+                    else Log.Info(line);
+                }
+            }
+            catch { }
         }
     }
 }

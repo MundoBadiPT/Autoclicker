@@ -205,6 +205,13 @@ namespace AC
             if (!string.IsNullOrEmpty(info.Notes)) tip.SetToolTip(this, info.Notes);
         }
 
+        // rows are rebuilt often: release the tooltip window and timer, or each rebuild would leak them
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { tip.RemoveAll(); tip.Dispose(); revert.Dispose(); }
+            base.Dispose(disposing);
+        }
+
         RectangleF IconR(int k)   // k: 0 notes, 1 link, 2 export, 3 delete
         {
             float s = Theme.SF(28);
@@ -526,11 +533,11 @@ namespace AC
                 }
                 else if (k == StepKind.Counter)
                 {
-                    num.SetRange(1, 1000000);
+                    num.SetRange(1, 99999);
                     num.StepFn = v => v < 10 ? 1 : v < 100 ? 5 : v < 1000 ? 50 : 500;
                     num.Value = Math.Max(1, s.Count);
                     num.ValueChanged += (o, e) => { S.Count = (int)num.Value; Raise("changed"); };
-                    tip.SetToolTip(num, "Counts each time the macro reaches this step. When it reaches this number, it acts.");
+                    tip.SetToolTip(num, "Counts each time the macro reaches this step. At this number it stops the run, or goes to a step.");
                     num2 = NewStepper();
                     num2.SetRange(1, Math.Max(1, count));
                     num2.StepFn = v => 1;
@@ -578,6 +585,13 @@ namespace AC
             if (k == StepKind.Repeat && index == 0) { num.Visible = false; num2.Visible = false; }
         }
 
+        // rows are rebuilt on every edit: release the tooltip window, or each rebuild would leak it (and the whole row)
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { tip.RemoveAll(); tip.Dispose(); }
+            base.Dispose(disposing);
+        }
+
         static Stepper NewStepper()
         {
             var st = new Stepper { BackColor = RowColors.Raised, ZoneScale = 0.78f };
@@ -614,9 +628,9 @@ namespace AC
                     case StepKind.WaitImage:
                         return new RectangleF(Theme.SF(240), PillY, DetailsEnd - Theme.SF(240), Theme.SF(28));
                     case StepKind.If:
-                        return new RectangleF(Theme.SF(116), PillY, Theme.SF(66), Theme.SF(28));
+                        return new RectangleF(Theme.SF(116), PillY, Theme.SF(62), Theme.SF(28));
                     case StepKind.Counter:
-                        return new RectangleF(Theme.SF(236), PillY, Theme.SF(78), Theme.SF(28));
+                        return new RectangleF(Theme.SF(204), PillY, Theme.SF(56), Theme.SF(28));
                 }
                 return RectangleF.Empty;
             }
@@ -628,7 +642,7 @@ namespace AC
             get
             {
                 if (S.Kind == StepKind.WaitImage) return new RectangleF(Theme.SF(116), PillY, Theme.SF(120), Theme.SF(28));
-                if (S.Kind == StepKind.If && S.Button < 2) return new RectangleF(Theme.SF(186), PillY, Theme.SF(74), Theme.SF(28));
+                if (S.Kind == StepKind.If && S.Button < 2) return new RectangleF(Theme.SF(182), PillY, Theme.SF(70), Theme.SF(28));
                 return RectangleF.Empty;
             }
         }
@@ -646,7 +660,7 @@ namespace AC
                     case StepKind.WaitColor:
                         return new RectangleF(Theme.SF(116), PillY, Theme.SF(120), Theme.SF(28));
                     case StepKind.If:
-                        if (S.Button >= 2) return new RectangleF(Theme.SF(186), PillY, Theme.SF(74), Theme.SF(28));
+                        if (S.Button >= 2) return new RectangleF(Theme.SF(182), PillY, Theme.SF(70), Theme.SF(28));
                         break;
                 }
                 return RectangleF.Empty;
@@ -679,14 +693,14 @@ namespace AC
                     if (num2 != null) num2.SetBounds(Theme.S(224), y, Theme.S(88), h);
                     break;
                 case StepKind.If:
-                    if (num != null) num.SetBounds(Theme.S(278), y, Math.Max(Theme.S(56), end - Theme.S(278)), h);
+                    if (num != null) num.SetBounds(Theme.S(268), y, Math.Max(Theme.S(62), end - Theme.S(268)), h);
                     break;
                 case StepKind.Scroll:
                     if (num != null) num.SetBounds(Theme.S(184), y, Theme.S(100), h);
                     break;
                 case StepKind.Counter:
-                    if (num != null) num.SetBounds(Theme.S(150), y, Theme.S(80), h);
-                    if (num2 != null) num2.SetBounds(Theme.S(320), y, Math.Max(Theme.S(50), end - Theme.S(320)), h);
+                    if (num != null) num.SetBounds(Theme.S(116), y, Theme.S(84), h);
+                    if (num2 != null) num2.SetBounds(Theme.S(264), y, Math.Max(Theme.S(62), end - Theme.S(264)), h);
                     break;
                 case StepKind.Repeat:
                     if (num != null) num.SetBounds(Theme.S(152), y, Theme.S(80), h);
@@ -870,7 +884,7 @@ namespace AC
                          : S.Kind == StepKind.WaitColor ? (S.Button == 0 ? "Becomes it" : "Changes")
                          : S.Kind == StepKind.WaitImage ? (S.Button == 1 ? "Disappears" : S.Count == 1 ? "Appears + click" : "Appears")
                          : S.Kind == StepKind.If ? (S.Button == 0 ? "Image is" : S.Button == 1 ? "Image not" : S.Button == 2 ? "Color is" : "Color not")
-                         : S.Kind == StepKind.Counter ? (S.Button == 0 ? "then stop" : "then go to")
+                         : S.Kind == StepKind.Counter ? (S.Button == 0 ? "stop" : "go to")
                          : BtnNames[Math.Max(0, Math.Min(2, S.Button))];
                 DrawPill(g, op, t, zone == 1, S.Kind == StepKind.If, S.Kind == StepKind.If ? 10.5f : 11.5f);
             }
@@ -878,7 +892,7 @@ namespace AC
             var ip = ImagePill;
             if (!ip.IsEmpty) DrawImagePill(g, ip);
             if (S.Kind == StepKind.If)
-                Theme.DrawText(g, "\u2192", Theme.F(12f, true), Theme.Muted, new RectangleF(Theme.SF(261), 0, Theme.SF(16), Height));
+                Theme.DrawText(g, "\u2192", Theme.F(12f, true), Theme.Muted, new RectangleF(Theme.SF(253), 0, Theme.SF(14), Height));
 
             var sp = SpotPill;
             if (!sp.IsEmpty)
@@ -890,11 +904,11 @@ namespace AC
                     using (var path = Theme.Round(sp, Theme.SF(8)))
                     using (var b = new SolidBrush(zone == 5 && !Locked ? Theme.TrackHover : Theme.Track))
                         g.FillPath(b, path);
-                    float d = Theme.SF(14);
-                    var sw = new RectangleF(sp.X + Theme.SF(9), sp.Y + (sp.Height - d) / 2f, d, d);
+                    float d = Theme.SF(S.Kind == StepKind.If ? 12 : 14);
+                    var sw = new RectangleF(sp.X + Theme.SF(S.Kind == StepKind.If ? 6 : 9), sp.Y + (sp.Height - d) / 2f, d, d);
                     using (var b = new SolidBrush(Color.FromArgb(255, Color.FromArgb(S.Color)))) g.FillEllipse(b, sw);
                     using (var pen = new Pen(Theme.CardBorder, 1f)) g.DrawEllipse(pen, sw);
-                    Theme.DrawText(g, SpotText(), Theme.F(S.Kind == StepKind.If ? 10f : 11.5f, true), Theme.Fade(Theme.Text, Alpha),
+                    Theme.DrawText(g, SpotText(), Theme.F(S.Kind == StepKind.If ? 9.5f : 11.5f, true), Theme.Fade(Theme.Text, Alpha),
                         new RectangleF(sw.Right + Theme.SF(4), sp.Y, sp.Right - sw.Right - Theme.SF(6), sp.Height));
                 }
                 else
@@ -925,8 +939,6 @@ namespace AC
             }
             else if (S.Kind == StepKind.Scroll && num != null)
                 Theme.DrawText(g, "clicks", Theme.F(11f), Theme.Faint, new RectangleF(num.Right + Theme.SF(4), 0, Theme.SF(44), Height), StringAlignment.Near);
-            else if (S.Kind == StepKind.Counter)
-                Theme.DrawText(g, "after", Theme.F(11.5f), Theme.Muted, new RectangleF(Theme.SF(116), 0, Theme.SF(34), Height), StringAlignment.Near);
             else if (S.Kind == StepKind.Repeat)
             {
                 if (Index == 0)

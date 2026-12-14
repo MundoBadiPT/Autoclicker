@@ -16,6 +16,6 @@ mcs $REFS -target:winexe -platform:anycpu -optimize+ -unsafe -nowarn:414 \
   -r:$API/System.IO.Compression.dll -r:$API/System.IO.Compression.FileSystem.dll -out:out/Autoclicker.exe src/Common/*.cs src/App/*.cs
 mcs $REFS -target:winexe -platform:anycpu -optimize+ -unsafe \
   -win32res:res/setup.res -resource:res/app.ico,app.ico -resource:res/app.png,app.png \
-  -resource:out/Autoclicker.exe,Autoclicker.exe "-resource:sample/Tap button.png,Tap button.png" \
+  -resource:out/Autoclicker.exe,Autoclicker.exe \
   "-out:out/Autoclicker Setup.exe" src/Common/*.cs src/Setup/*.cs
 ls -la out

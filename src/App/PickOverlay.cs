@@ -389,7 +389,7 @@ namespace AC
         void Frame()
         {
             float el = (Environment.TickCount - start) / 1000f;
-            if (el > 1.25f) { t.Stop(); Close(); return; }
+            if (el > 1.25f) { t.Stop(); t.Dispose(); Close(); return; }
             using (var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb))
             {
                 using (var g = Graphics.FromImage(bmp))

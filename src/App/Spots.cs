@@ -180,6 +180,7 @@ namespace AC
             if (!Running) return;
             Running = false;
             timer.Stop();
+            timer.Dispose();
             try { badge.HideBadge(); badge.Close(); badge.Dispose(); } catch { }
             var h = Finished;
             if (h != null) h();

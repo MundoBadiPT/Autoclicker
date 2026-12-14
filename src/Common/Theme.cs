@@ -160,6 +160,9 @@ namespace AC
             return new LinearGradientBrush(r, Fade(a, alpha), Fade(b, alpha), 35f);
         }
 
+#if LAYOUTCHECK
+        public static Action<string, float, float> Overflow;
+#endif
         public static void DrawText(Graphics g, string s, Font f, Color c, RectangleF r,
             StringAlignment h = StringAlignment.Center, StringAlignment v = StringAlignment.Center, bool wrap = false)
         {
@@ -170,6 +173,14 @@ namespace AC
                 sf.LineAlignment = v;
                 sf.Trimming = StringTrimming.EllipsisCharacter;
                 if (!wrap) sf.FormatFlags |= StringFormatFlags.NoWrap;
+#if LAYOUTCHECK
+                if (!string.IsNullOrEmpty(s) && Overflow != null)
+                {
+                    var need = g.MeasureString(s, f, wrap ? (int)Math.Max(1, r.Width) : 100000, wrap ? null : StringFormat.GenericDefault);
+                    if (!wrap && need.Width > r.Width + 2) Overflow(s, need.Width, r.Width);
+                    if (wrap && need.Height > r.Height + 2) Overflow(s, need.Height, r.Height);
+                }
+#endif
                 g.DrawString(s ?? "", f, b, r, sf);
             }
         }
