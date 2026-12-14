@@ -2550,6 +2550,7 @@ namespace AC
             stepList.SetRows(rows);
             lastActiveStep = -1;
             keysInfo.Text = n == 0 ? "No steps yet" : n + (n == 1 ? " step" : " steps");
+            SyncTextView();
             UpdateSlotBar();
             UpdateUndoButton();
             UpdatePositionUi();
@@ -2859,6 +2860,7 @@ namespace AC
                 int t = k >= Keys.D1 && k <= Keys.D7 ? k - Keys.D1 : k >= Keys.NumPad1 && k <= Keys.NumPad7 ? k - Keys.NumPad1 : -1;
                 if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); return true; }
                 if (k == Keys.S && !ClickEngine.IsRunning) { QuickSave(); return true; }
+                if (k == Keys.T && pages[TabKeys].Visible && capturing == null && stepCap == null) { ShowTextView(); return true; }
                 if (k == Keys.F && capturing == null && stepCap == null) { SelectTab(TabSettings); setSearch.Focus(); setSearch.SelectAll(); return true; }
             }
             if (keyData == Keys.F1 && capturing == null && stepCap == null && !recording) { ShowTutorial(); return true; }
@@ -3523,12 +3525,15 @@ namespace AC
             CancelStepCapture();
             KeepVersions(cfg.CurSlot);
             cfg.CurSlot = k;
+            bool droppedText = textForm != null && textForm.Visible && textForm.Dirty;
             cfg.Save();
             RebuildSteps();
             ResetUndo();
             UpdateSlotBar();
             int n = cfg.Steps.Count;
             Flash(cfg.SlotNames[k] + (n == 0 ? " is empty. Record or add steps." : ": " + n + (n == 1 ? " step" : " steps")));
+            SyncTextView(true);
+            if (droppedText) Flash("The text view now shows " + cfg.SlotNames[k] + ". Changes you didn't apply there were dropped.");
         }
 
         void ShowSlotMenu()
@@ -3542,6 +3547,7 @@ namespace AC
                 it.Click += (s, e) => BeginInvoke(act);
                 items.Add(it);
             };
+            add(m.Items, "Edit as text...   (Ctrl+T)", ShowTextView, true);
             add(m.Items, "Rename \"" + cfg.SlotNames[k] + "\"...", () => RenameSlot(k), true);
             add(m.Items, cfg.SlotKeys[k] != 0 ? "Hotkey: " + Settings.KeyName(cfg.SlotKeys[k]) + " (change)" : "Give it a hotkey...", () => CaptureSlotKey(k), true);
             var copy = new ToolStripMenuItem("Copy steps to") { Enabled = cfg.Steps.Count > 0, Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
@@ -5474,7 +5480,7 @@ namespace AC
                 && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowUpdate();
             UpdateStats(running);
-            if (running != wasRunning) UpdateLocks();
+            if (running != wasRunning) { UpdateLocks(); if (textForm != null && textForm.Visible) textForm.SetLocked(running || recording); }
             wasRunning = running;
 
             startBtn.SetState(!running ? StartButton.Mode.Idle : (wait > 0 ? StartButton.Mode.Countdown : StartButton.Mode.Running),
