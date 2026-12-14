@@ -2632,6 +2632,7 @@ namespace AC
             tips.SetToolTip(stepList, "Click a step to pick it, Ctrl or Shift click to pick several. Drag a step's number to move it (or Alt+Up and Alt+Down).");
             BuildStepBar(card);
             BuildFind(card);
+            BuildMacroExtras(card);
 
             var opt = cardPlay = At(pg, new Card { Title = "PLAYBACK", Foldable = true, OpenHeight = 140 }, 0, 416, 472, 140, Theme.Bg);
             opt.Add(new TextLabel { Text = "Step gap (ms)" }, 16, 42, 104, 28);
@@ -4690,6 +4691,7 @@ namespace AC
             UpdateLocks();
             foreach (var r in stepList.Rows) ((SkControl)r).Locked = true;
             if (points) foreach (var r in pointList.Rows) ((SkControl)r).Locked = true;
+            if (!points) RecordingStarted();
             Tick();
         }
 
@@ -4739,6 +4741,7 @@ namespace AC
             rec = null;
             int room = 500 - cfg.Steps.Count;
             if (steps.Count > room) steps = steps.Take(Math.Max(0, room)).ToList();
+            int recFrom = cfg.Steps.Count;
             if (steps.Count > 0 && cfg.Steps.Count > 0)
             {
                 // keep a short pause between what was there and the new recording
@@ -4754,6 +4757,7 @@ namespace AC
             Flash(steps.Count == 0 ? "Nothing recorded. Switch to your game window, then play."
                                    : "Recorded " + steps.Count + (steps.Count == 1 ? " step" : " steps"));
             Log.Info("Recorded " + steps.Count + " macro steps");
+            AfterRecording(recFrom, cfg.Steps.Count - recFrom);
             if (!Visible) ShowFromTray();
         }
 
@@ -5533,6 +5537,7 @@ namespace AC
                 if (btnClearSteps != null) btnClearSteps.Locked = run || recording || sn == 0;
                 foreach (var r in stepList.Rows) ((SkControl)r).Locked = run || recording;
                 UpdateStepBar();
+                UpdateMacroOverlays();
                 stepGap.Locked = run;
                 stepSpeedM.Locked = run;
                 tglUseMacro.Locked = run;
@@ -5860,6 +5865,7 @@ namespace AC
                 if (activeStep >= 0 && pages[TabKeys].Visible) stepList.ScrollTo(activeStep);
                 lastActiveStep = activeStep;
             }
+            UpdateMacroLive(running, wait);
 
             UpdateOverlay(running, wait, count, cap, seq);
             UpdateDebug(running);

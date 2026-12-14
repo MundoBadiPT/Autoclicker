@@ -326,3 +326,144 @@ namespace AC
         }
     }
 }
+
+namespace AC
+{
+    /// <summary>Cleans up a recording: merges and rounds waits, turns key down + up into a press or a hold, drops tiny waits.</summary>
+    static class MacroTidy
+    {
+        public static List<MacroStep> Tidy(IList<MacroStep> input, bool merge, bool round, bool keys, bool tiny)
+        {
+            var l = input.Select(s => s.Clone()).ToList();
+            Func<MacroStep, bool> plain = s => string.IsNullOrEmpty(s.Note) && !s.Off;
+            if (keys)
+            {
+                for (int i = 0; i < l.Count; i++)
+                {
+                    var d = l[i];
+                    if (d.Kind != StepKind.Down || !plain(d)) continue;
+                    // down, (one wait,) up of the same key
+                    int j = i + 1;
+                    int ms = 0;
+                    if (j < l.Count && l[j].Kind == StepKind.Wait && plain(l[j]) && l[j].Ms2 <= l[j].Ms) { ms = l[j].Ms; j++; }
+                    if (j < l.Count && l[j].Kind == StepKind.Up && l[j].Vk == d.Vk && l[j].Mods == d.Mods && plain(l[j]))
+                    {
+                        var n = new MacroStep { Kind = ms >= 150 ? StepKind.Hold : StepKind.Press, Vk = d.Vk, Mods = d.Mods, Ms = ms >= 150 ? ms : 0 };
+                        l.RemoveRange(i, j - i + 1);
+                        l.Insert(i, n);
+                        // a short press's wait was part of the press: nothing to keep
+                    }
+                }
+            }
+            if (merge)
+                for (int i = l.Count - 1; i > 0; i--)
+                    if (l[i].Kind == StepKind.Wait && l[i - 1].Kind == StepKind.Wait && plain(l[i]) && plain(l[i - 1]))
+                    {
+                        var a = l[i - 1]; var b = l[i];
+                        int amax = Math.Max(a.Ms, a.Ms2), bmax = Math.Max(b.Ms, b.Ms2);
+                        a.Ms += b.Ms;
+                        a.Ms2 = amax + bmax > a.Ms ? amax + bmax : 0;
+                        l.RemoveAt(i);
+                    }
+            if (tiny) l.RemoveAll(s => s.Kind == StepKind.Wait && plain(s) && Math.Max(s.Ms, s.Ms2) < 30);
+            if (round)
+                foreach (var s in l)
+                {
+                    if (s.Kind != StepKind.Wait && s.Kind != StepKind.Hold) continue;
+                    s.Ms = (int)(Math.Round(s.Ms / 10.0) * 10);
+                    if (s.Ms2 > 0) s.Ms2 = (int)(Math.Round(s.Ms2 / 10.0) * 10);
+                    if (s.Kind == StepKind.Hold) s.Ms = Math.Max(50, s.Ms);
+                }
+            return l;
+        }
+
+        /// <summary>True when tidying with every option would change something.</summary>
+        public static bool Worth(IList<MacroStep> l)
+        {
+            var t = Tidy(l, true, true, true, true);
+            if (t.Count != l.Count) return true;
+            for (int i = 0; i < l.Count; i++) if (t[i].Kind != l[i].Kind || t[i].Ms != l[i].Ms || t[i].Ms2 != l[i].Ms2) return true;
+            return false;
+        }
+    }
+
+    /// <summary>While recording: the time, how many steps so far, the last few, and a big Stop.</summary>
+    class RecordPanel : SkControl
+    {
+        public int ElapsedMs, Count;
+        public string[] Lines = new string[0];
+        RectangleF StopRect { get { return new RectangleF(Theme.SF(12), Height - Theme.SF(56), Width - Theme.SF(24), Theme.SF(44)); } }
+        protected override bool Hit(Point p) { return StopRect.Contains(p); }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (var p = new System.Drawing.Drawing2D.GraphicsPath()) { p.AddRectangle(r); Theme.FillGlassHover(g, p, false); }
+            using (var pen = new Pen(Theme.Fade(Theme.Danger1, 0.6f), 1f)) g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+            float x = Theme.SF(16), y = Theme.SF(14);
+            float d = Theme.SF(12);
+            bool blink = (Environment.TickCount / 500) % 2 == 0;
+            bool sq = Theme.Square; Theme.Square = false;
+            using (var b = new SolidBrush(Theme.Fade(Theme.Danger1, blink ? 1f : 0.45f))) Theme.FillDot(g, b, x, y + Theme.SF(9), d, d);
+            Theme.Square = sq;
+            var t = TimeSpan.FromMilliseconds(ElapsedMs);
+            Theme.DrawText(g, (int)t.TotalMinutes + ":" + t.Seconds.ToString("00"), Theme.F(26f, true), Theme.Text, new RectangleF(x + d + Theme.SF(10), y - Theme.SF(2), Theme.SF(90), Theme.SF(34)), StringAlignment.Near);
+            Theme.DrawText(g, Count == 0 ? "Recording. Play in your game." : Count + (Count == 1 ? " step so far" : " steps so far"), Theme.F(12.5f), Theme.Muted,
+                new RectangleF(x + d + Theme.SF(100), y, Width - x - d - Theme.SF(110), Theme.SF(30)), StringAlignment.Near);
+            float ly = y + Theme.SF(44);
+            for (int i = 0; i < Lines.Length; i++)
+            {
+                bool last = i == Lines.Length - 1;
+                Theme.DrawText(g, Lines[i], Theme.F(12f, last), last ? Theme.Text : Theme.Muted, new RectangleF(x, ly, Width - 2 * x, Theme.SF(20)), StringAlignment.Near);
+                ly += Theme.SF(22);
+            }
+            var sr = StopRect;
+            using (var b = new SolidBrush(Theme.Fade(Theme.Danger1, hover ? 1f : 0.85f))) g.FillRectangle(b, sr);
+            Theme.DrawText(g, "Stop recording  (Esc)", Theme.F(13f, true), Color.White, sr);
+        }
+    }
+
+    /// <summary>An empty macro: four ready-made starters to load and change.</summary>
+    class StarterPanel : SkControl
+    {
+        public static readonly string[] Names = { "Anti-AFK", "Hold to farm", "Sell when it shows", "Click and wait loop" };
+        public static readonly string[] Subs = { "Jumps every 5 to 10 minutes", "Holds E, lets go, again", "Waits for a Sell picture, clicks it", "Clicks, waits 1 s, 10 times" };
+        public static readonly string[] Scripts =
+        {
+            "[Anti-AFK] press Space\nwait 300000-600000ms",
+            "[Farm] hold E 3000ms\nwait 500ms",
+            "waitimage \"Sell\" appears+click limit 10000ms\nwait 1000ms",
+            "[Loop] click left\nwait 1000ms\nrepeat 10 from 1"
+        };
+        int hov = -1;
+        public event Action<int> Picked;
+
+        RectangleF Tile(int i)
+        {
+            float top = Theme.SF(40), gap = Theme.SF(6), w = (Width - Theme.SF(24) - gap) / 2f, h = Theme.SF(60);
+            return new RectangleF(Theme.SF(12) + (i % 2) * (w + gap), top + (i / 2) * (h + gap), w, h);
+        }
+
+        int At(Point p) { for (int i = 0; i < 4; i++) if (Tile(i).Contains(p)) return i; return -1; }
+        protected override bool Hit(Point p) { return At(p) >= 0; }
+        protected override void OnMouseMove(MouseEventArgs e) { int i = At(e.Location); if (i != hov) { hov = i; Invalidate(); } base.OnMouseMove(e); }
+        protected override void OnMouseLeave(EventArgs e) { hov = -1; base.OnMouseLeave(e); }
+        protected override void OnPress(Point p) { int i = At(p); if (i >= 0) { var h = Picked; if (h != null) h(i); } }
+
+        protected override void Draw(Graphics g)
+        {
+            Theme.DrawText(g, "EMPTY MACRO: START FROM A STARTER", Theme.F(10.5f, true), Theme.Muted, new RectangleF(Theme.SF(12), Theme.SF(10), Width - Theme.SF(24), Theme.SF(22)), StringAlignment.Near);
+            for (int i = 0; i < 4; i++)
+            {
+                var t = Tile(i);
+                bool hot = i == hov && !Locked;
+                using (var p = new System.Drawing.Drawing2D.GraphicsPath()) { p.AddRectangle(t); Theme.FillGlassHover(g, p, hot); }
+                using (var b = Theme.Grad(new RectangleF(t.X, t.Y, Theme.SF(3), t.Height), true)) g.FillRectangle(b, t.X, t.Y, Theme.SF(3), t.Height);
+                Theme.DrawText(g, Names[i], Theme.F(13f, true), Theme.Text, new RectangleF(t.X + Theme.SF(14), t.Y + Theme.SF(10), t.Width - Theme.SF(20), Theme.SF(20)), StringAlignment.Near);
+                Theme.DrawText(g, Subs[i], Theme.F(11f), Theme.Muted, new RectangleF(t.X + Theme.SF(14), t.Y + Theme.SF(32), t.Width - Theme.SF(20), Theme.SF(18)), StringAlignment.Near);
+            }
+            Theme.DrawText(g, "Or press Record and play in your game, or Add step.", Theme.F(11.5f), Theme.Faint,
+                new RectangleF(Theme.SF(12), Tile(3).Bottom + Theme.SF(8), Width - Theme.SF(24), Theme.SF(22)), StringAlignment.Near);
+        }
+    }
+}
