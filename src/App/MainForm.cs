@@ -293,6 +293,7 @@ namespace AC
         public MainForm(bool startInTray)
         {
             startHidden = startInTray;
+            Backdrop.Track(this);   // repaint glass controls when they move (Windows copies their old pixels)
             cfg = Settings.Load();
             ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links
             HandleCreated += (s, e) => BeginInvoke(new Action(ProcessImports));
