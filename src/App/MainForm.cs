@@ -232,9 +232,6 @@ namespace AC
         MacroStep testStepOverride;          // "Test this step"
         InfoLabel bgInfo;
 
-        // Sessions tab
-        PillButton btnImport;
-
         // Stats tab
         StatTile tRunClicks, tRunTime, tRunFinds, tAllClicks, tAllTime, tAllFinds, tAllRuns, tAllAvg, tSince;
         PillButton btnResetStats;
@@ -277,11 +274,6 @@ namespace AC
         TextLabel seqInfo;
         PillButton btnAdd, btnShow, btnClear;
         ScrollList pointList;
-
-        // Sessions tab
-        InputBox nameBox;
-        PillButton btnSave;
-        ScrollList sessionList;
 
         // Settings tab
         ToggleSwitch tglBackground, tglHide, tglStartup, tglTop;
@@ -331,7 +323,7 @@ namespace AC
             tray.OpenRequested += ShowFromTray;
             tray.ToggleRequested += () => { if (ClickEngine.IsRunning) ClickEngine.Stop(); else StartClicking(0); };
             tray.ExitRequested += ExitApp;
-            tray.SessionRequested += LoadSession;
+            tray.SessionRequested += si => LoadSession(si, Visible);
             tray.BalloonClicked += () =>
             {
                 if (!balloonIsUpdate || pendingUpdate == null) return;
@@ -492,6 +484,11 @@ namespace AC
             {
                 e.Cancel = true;
                 HideToTray();
+                return;
+            }
+            if (!restoring && !restartingApp && (exiting || e.CloseReason == CloseReason.UserClosing) && !AskSaveBeforeClose())
+            {
+                e.Cancel = true;
                 return;
             }
             ui.Stop();
@@ -987,38 +984,6 @@ namespace AC
                 System.Diagnostics.Process.Start("explorer.exe", "\"" + Template.Folder + "\"");
             }
             catch (Exception ex) { Flash("Couldn't open the folder: " + ex.Message); }
-        }
-
-        void BuildSessionsPage(Page pg)
-        {
-            var save = At(pg, new Card { Title = "SAVE CURRENT SETUP" }, 0, 0, 472, 96, Theme.Bg);
-            nameBox = save.Add(new InputBox { Placeholder = "Session name (e.g. Leaf farm route)" }, 16, 40, 238, 40);
-            btnSave = save.Add(new PillButton { Text = "Save", Icon = "save", Primary = true, FontPx = 13.5f }, 262, 40, 96, 40);
-            btnImport = save.Add(new PillButton { Text = "Import", Icon = "import", FontPx = 13f }, 364, 40, 92, 40);
-            btnSave.Pressed += (s, e) => SaveSession();
-            overwriteTimer.Tick += (s, e) => DisarmOverwrite();
-            nameBox.Box.TextChanged += (s, e) => DisarmOverwrite();
-            nameBox.Submit += (s, e) => SaveSession();
-            btnImport.Pressed += (s, e) => ImportSession();
-            tips.SetToolTip(btnImport, "Add a session someone shared with you (.acsession file)");
-
-            var list = At(pg, new Card { Title = "SAVED SESSIONS" }, 0, 108, 472, 300, Theme.Bg);
-            var btnStarters = list.Add(new PillButton { Text = "Starters", Icon = "plus" }, 356, 6, 100, 24);
-            btnStarters.FontPx = 11f;
-            btnStarters.Pressed += (s, e) => ShowStarters(btnStarters);
-            tips.SetToolTip(btnStarters, "Ready-made setups to start from. Pick one, adjust it, then save it as your own.");
-            sessionList = list.Add(new ScrollList
-            {
-                RowH = Theme.S(54),
-                Gap = Theme.S(8),
-                EmptyText = "No saved sessions yet.\nSet things up, type a name above and press Save."
-            }, 16, 40, 440, 222);
-            list.Add(new TextLabel
-            {
-                Text = "Link: auto-load with an app.    Export: share it, images included.",
-                TextFont = Theme.F(11f),
-                Color = Theme.Faint
-            }, 16, 268, 440, 22);
         }
 
         void BuildSettingsPage(Control pg)
@@ -1797,6 +1762,7 @@ namespace AC
             if (cfg.X == -1 && cfg.Y == -1) { cfg.X = prim.X + prim.Width / 2; cfg.Y = prim.Y + prim.Height / 2; }
 
             ApplySession();
+            InitCurrentSession();
 
             applying = true;
             tglSoundFound.Checked = cfg.SoundFound;
@@ -1921,6 +1887,7 @@ namespace AC
             stepSpeedM.Commit();
             cfg.MacroSpeed = stepSpeedM.Value;
             cfg.OnTop = TopMost;
+            cfg.CurSession = currentSession ?? "";
             if (Visible && WindowState == FormWindowState.Normal) { cfg.WinX = Left; cfg.WinY = Top; }
         }
 
@@ -4760,343 +4727,6 @@ namespace AC
             }
         }
 
-        // ---------------- Sessions tab ----------------
-
-        void RefreshSessions()
-        {
-            var rows = new List<Control>();
-            foreach (var si in Settings.ListSessions())
-            {
-                var row = new SessionRow(si);
-                row.Locked = ClickEngine.IsRunning;
-                row.Act += (r, what) =>
-                {
-                    if (what == "load") LoadSession(r.Info);
-                    else if (what == "menu") ShowSessionMenu(r);
-                    else if (what == "link") LinkSession(r.Info);
-                    else if (what == "export") ExportSession(r.Info);
-                    else if (what == "delete")
-                    {
-                        try { System.IO.File.Delete(r.Info.Path); } catch { }
-                        RefreshSessions();
-                        Flash("Deleted \"" + r.Info.Name + "\"");
-                    }
-                };
-                rows.Add(row);
-            }
-            sessionList.SetRows(rows);
-            sessionCache = null;
-        }
-
-        void LinkSession(SessionInfo info)
-        {
-            if (ClickEngine.IsRunning) return;
-            try
-            {
-                if (!string.IsNullOrEmpty(info.AutoApp))
-                {
-                    Settings.SetAutoApp(info.Path, null);
-                    RefreshSessions();
-                    Flash("\"" + info.Name + "\" no longer auto-loads");
-                    return;
-                }
-                string app = WithWindowHidden(() =>
-                {
-                    var p = PickOverlay.Pick("Click the app or game window to link with \"" + info.Name + "\".     Esc to cancel");
-                    if (!p.HasValue) return null;
-                    IntPtr w = WindowFromPoint(p.Value);
-                    IntPtr root = w == IntPtr.Zero ? IntPtr.Zero : GetAncestor(w, 2);
-                    return ProcessNameOf(root != IntPtr.Zero ? root : w);
-                });
-                if (app == null) return;
-                if (app.Length == 0 || app.Equals("explorer", StringComparison.OrdinalIgnoreCase))
-                {
-                    Flash("Click on an app's window (not the desktop or " + AppInfo.Name + ")");
-                    return;
-                }
-                Settings.SetAutoApp(info.Path, app);
-                lastFgName = "";
-                lastAutoLoaded = info.Path;   // it's what you have now; load again only after another session
-                RefreshSessions();
-                Flash("\"" + info.Name + "\" now loads when " + app + " is in front");
-            }
-            catch (Exception ex) { Flash("Couldn't link: " + ex.Message); }
-        }
-
-        void ExportSession(SessionInfo info)
-        {
-            using (var d = new SaveFileDialog
-            {
-                FileName = info.Name + Settings.ExportExt,
-                Filter = AppInfo.Name + " session (*" + Settings.ExportExt + ")|*" + Settings.ExportExt,
-                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
-                Title = "Export session"
-            })
-            {
-                if (d.ShowDialog(this) != DialogResult.OK) return;
-                try
-                {
-                    RefreshTargets();
-                    var imgs = targets;
-                    var s = Settings.LoadFrom(info.Path);
-                    int n = s.Mode == 3 ? imgs.Count(t => s.IsImgOn(t.Name) && t.Group != Template.HiddenGroup) : 0;
-                    Settings.Export(info.Path, d.FileName, s.Mode == 3 ? imgs : new List<Template>());
-                    Flash("Exported \"" + info.Name + "\"" + (n > 0 ? " with " + n + (n == 1 ? " image" : " images") : ""));
-                }
-                catch (Exception ex) { Flash("Couldn't export: " + ex.Message); }
-            }
-        }
-
-        void ImportSession()
-        {
-            if (ClickEngine.IsRunning) return;
-            using (var d = new OpenFileDialog
-            {
-                Filter = AppInfo.Name + " session (*" + Settings.ExportExt + ";*.ini)|*" + Settings.ExportExt + ";*.ini",
-                Title = "Import session"
-            })
-            {
-                if (d.ShowDialog(this) != DialogResult.OK) return;
-                try
-                {
-                    int imgs;
-                    string name = Settings.Import(d.FileName, Template.Folder, out imgs);
-                    RefreshSessions();
-                    RefreshTargets();
-                    Flash("Imported \"" + name + "\"" + (imgs > 0 ? " and " + imgs + (imgs == 1 ? " image" : " images") : ""));
-                }
-                catch (Exception ex) { Flash("Couldn't import: " + ex.Message); }
-            }
-        }
-
-        void SaveSession()
-        {
-            if (ClickEngine.IsRunning) return;
-            string name = Settings.CleanName(nameBox.Box.Text);
-            if (name.Length == 0)
-            {
-                int n = 1;
-                while (System.IO.File.Exists(Settings.SessionPath("Session " + n))) n++;
-                name = "Session " + n;
-            }
-            bool existed = System.IO.File.Exists(Settings.SessionPath(name));
-            if (existed && !string.Equals(overwriteArmed, name, StringComparison.OrdinalIgnoreCase))
-            {
-                // a session with that name exists: ask before replacing it
-                overwriteArmed = name;
-                btnSave.Text = "Replace?";
-                btnSave.Danger = true;
-                btnSave.Invalidate();
-                overwriteTimer.Stop();
-                overwriteTimer.Start();
-                Flash("\"" + name + "\" already exists. Press Replace to overwrite it.");
-                return;
-            }
-            DisarmOverwrite();
-            WriteSession(name, existed);
-            nameBox.Box.Text = "";
-            ActiveControl = null;
-        }
-
-        string overwriteArmed, currentSession;
-        readonly System.Windows.Forms.Timer overwriteTimer = new System.Windows.Forms.Timer { Interval = 4000 };
-
-        void DisarmOverwrite()
-        {
-            overwriteTimer.Stop();
-            if (overwriteArmed == null) return;
-            overwriteArmed = null;
-            btnSave.Text = "Save";
-            btnSave.Danger = false;
-            btnSave.Invalidate();
-        }
-
-        void WriteSession(string name, bool existed)
-        {
-            CollectSettings();
-            try { cfg.SaveSession(name); }
-            catch (Exception ex) { Flash("Couldn't save: " + ex.Message); return; }
-            currentSession = name;
-            KeepVersions();
-            RefreshSessions();
-            Flash((existed ? "Updated \"" : "Saved \"") + name + "\"");
-        }
-
-        /// <summary>Ctrl+S: updates the session you loaded or saved last, or asks for a name.</summary>
-        void QuickSave()
-        {
-            if (currentSession != null && System.IO.File.Exists(Settings.SessionPath(currentSession)))
-            {
-                WriteSession(currentSession, true);
-                return;
-            }
-            SelectTab(TabSessions);
-            nameBox.Box.Focus();
-            Flash("Type a name and press Enter to save");
-        }
-
-        // ----- starter sessions: ready-made setups for first-timers
-
-        class Starter { public string Name, About, After; public string[] Lines; }
-
-        static readonly Starter[] Starters =
-        {
-            new Starter { Name = "Simulator clicker", About = "Clicks where your mouse is, 10 per second, with human timing and short breaks",
-                Lines = new[] { "mode=0", "unit=0", "speed=10", "button=0", "humanOn=1", "humanPct=15", "humanPx=3", "breakOn=1", "breakEvery=60", "breakFor=3" },
-                After = "Put your mouse where it should click and press Start." },
-            new Starter { Name = "Hatch eggs", About = "Clicks one spot 3 times a second",
-                Lines = new[] { "mode=1", "unit=0", "speed=3", "button=0", "humanOn=1", "humanPct=10", "humanPx=2" },
-                After = "Now click the egg (or button) it should press." },
-            new Starter { Name = "Menu clicker (slow)", About = "Clicks one spot twice a second, for menus and buttons",
-                Lines = new[] { "mode=1", "unit=0", "speed=2", "button=0" },
-                After = "Now click the button it should press." },
-            new Starter { Name = "Press E again and again", About = "A macro: press E, wait about half a second, repeat",
-                Lines = new[] { "mode=4", "slotName1=Press E", "macroSlot=0", "macro=0,69,0,0,0,,0,0,0,0,0,0,0,0,0;5,0,0,400,0,,0,0,0,0,0,0,0,0,700" },
-                After = "Change the key in the Macro tab if your game uses another one." },
-            new Starter { Name = "Walk back and forth", About = "A macro: hold W, then S, for 1.5 seconds each (keeps you moving)",
-                Lines = new[] { "mode=4", "slotName1=Walk", "macroSlot=0", "macro=1,87,0,1500,0,,0,0,0,0,0,0,0,0,0;1,83,0,1500,0,,0,0,0,0,0,0,0,0,0;5,0,0,300,0,,0,0,0,0,0,0,0,0,600" },
-                After = "Click your game, then press Start." },
-            new Starter { Name = "Click a button when it shows up", About = "Finds a picture on screen and clicks it once each time it appears",
-                Lines = new[] { "mode=3", "imgOnce=1", "imgLevel=1", "imgReturn=1" },
-                After = "Now capture the button: drag a box around it." },
-            new Starter { Name = "Idle game (fast)", About = "50 clicks per second where your mouse is. Single-player games only",
-                Lines = new[] { "mode=0", "unit=0", "speed=50", "button=0" },
-                After = "Single-player only: online games can flag this speed." },
-        };
-
-        void ShowStarters(Control anchor)
-        {
-            if (ClickEngine.IsRunning || recording) return;
-            var m = DarkMenu();
-            foreach (var st in Starters)
-            {
-                var it = new ToolStripMenuItem(st.Name + "\n" + st.About) { Padding = new Padding(Theme.S(4), Theme.S(4), Theme.S(4), Theme.S(4)) };
-                var s0 = st;
-                it.Click += (s, e) => BeginInvoke(new Action(() => UseStarter(s0)));
-                m.Items.Add(it);
-            }
-            m.Show(anchor, new Point(0, anchor.Height));
-        }
-
-        void UseStarter(Starter st)
-        {
-            var s = Settings.FromLines(st.Lines);
-            s.X = cfg.X; s.Y = cfg.Y;                      // keep your current spot and points
-            s.Points = cfg.Points.Select(p => p.Clone()).ToList();
-            cfg.CopySessionFrom(s);
-            ApplySession();
-            cfg.Save();
-            currentSession = null;
-            nameBox.Box.Text = st.Name;                    // ready to save as your own
-            Log.Info("Starter: " + st.Name);
-            Flash("\"" + st.Name + "\" is set up. " + st.After);
-            if (s.Mode == 1) BeginInvoke(new Action(PickFixed));
-            else if (s.Mode == 3) { SelectTab(TabImage); BeginInvoke(new Action(() => CaptureTarget(false))); }
-            else if (s.Mode == 4) SelectTab(TabKeys);
-            else SelectTab(TabClick);
-        }
-
-        void ShowSessionMenu(SessionRow row)
-        {
-            if (ClickEngine.IsRunning) return;
-            var info = row.Info;
-            var m = DarkMenu();
-            AddItem(m, "Notes...", () => EditNotes(info));
-            AddItem(m, string.IsNullOrEmpty(info.ScheduleAt) ? "Schedule..." : "Schedule (" + ScheduleForm.Describe(info.ScheduleOn, info.ScheduleAt, info.ScheduleDays) + ")...", () => EditSchedule(info));
-            AddItem(m, "Export (to share)...", () => ExportSession(info));
-            m.Show(row, MenuPoint(row));
-        }
-
-        void EditSchedule(SessionInfo info)
-        {
-            using (var f = new ScheduleForm(info.Name, info.ScheduleOn, info.ScheduleAt, info.ScheduleDays))
-            {
-                if (f.ShowDialog(this) != DialogResult.OK) return;
-                try
-                {
-                    if (f.Removed) Settings.SetSchedule(info.Path, false, "", 0);
-                    else Settings.SetSchedule(info.Path, f.On, f.At, f.Days);
-                }
-                catch (Exception ex) { Flash("Couldn't save the schedule: " + ex.Message); return; }
-                RefreshSessions();
-                sessionCache = null;
-                Flash(f.Removed ? "Schedule removed" : !f.On ? "Schedule saved, but turned off"
-                      : "\"" + info.Name + "\" starts by itself at " + f.At + (f.Days == 1 ? " on weekdays" : f.Days == 2 ? " on weekends" : " every day"));
-                if (!f.Removed && f.On && !Startup.IsEnabled) Flash("Tip: turn on Start with Windows (Settings) so the schedule works after a restart");
-            }
-        }
-
-        string lastScheduleMinute = "";
-        int scheduleTick;
-
-        /// <summary>Checked every few seconds: starts a scheduled session when its minute comes.</summary>
-        void CheckSchedules()
-        {
-            var now = DateTime.Now;
-            string minute = now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-            if (minute == lastScheduleMinute) return;
-            lastScheduleMinute = minute;
-            string hm = now.ToString("HH:mm", CultureInfo.InvariantCulture);
-            if (sessionCache == null) sessionCache = Settings.ListSessions();
-            var due = sessionCache.FirstOrDefault(x => x.ScheduleOn && x.ScheduleAt == hm && ScheduleForm.DayMatches(x.ScheduleDays, now.DayOfWeek));
-            if (due == null) return;
-            if (ClickEngine.IsRunning || recording)
-            {
-                Log.Info("Schedule for \"" + due.Name + "\" skipped: something was already running");
-                TrayNote("Schedule skipped", "\"" + due.Name + "\" was due, but a run was already going.");
-                return;
-            }
-            Log.Info("Schedule: starting \"" + due.Name + "\"");
-            LoadSession(due);
-            TrayNote("Starting \"" + due.Name + "\"", "Scheduled for " + hm + ". " + Settings.KeyName(cfg.HkStart) + " stops it.");
-            StartClicking(5000);   // a few seconds to see it coming
-        }
-
-        void EditNotes(SessionInfo info)
-        {
-            string t = PromptForm.Ask(this, "Notes for \"" + info.Name + "\"", "What it's for, which game or world, anything to remember", info.Notes ?? "", true);
-            if (t == null) return;
-            try { Settings.SetNotes(info.Path, t); }
-            catch (Exception ex) { Flash("Couldn't save the notes: " + ex.Message); return; }
-            RefreshSessions();
-            Flash(t.Trim().Length == 0 ? "Notes removed" : "Notes saved");
-        }
-
-        void LoadSession(SessionInfo info)
-        {
-            if (ClickEngine.IsRunning) return;
-            var s = Settings.LoadFrom(info.Path);
-            KeepVersions();                 // the macros you had, before they're replaced
-            cfg.CopySessionFrom(s);
-            ApplySession();
-            cfg.Save();
-            lastAutoLoaded = info.Path;
-            currentSession = info.Name;
-            KeepVersions();
-            Flash("Loaded \"" + info.Name + "\"");
-        }
-
-        /// <summary>The session hotkey: loads the next saved session (A to Z, then from the top) and says which on top of the game.</summary>
-        void NextSession()
-        {
-            var all = Settings.ListSessions().OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            if (all.Count == 0) { Flash("No saved sessions yet. Save one in the Sessions tab."); ShowBadge("No saved sessions yet"); return; }
-            int at = currentSession == null ? -1 : all.FindIndex(x => string.Equals(x.Name, currentSession, StringComparison.OrdinalIgnoreCase));
-            var next = all[(at + 1) % all.Count];
-            LoadSession(next);
-            ShowBadge("Session " + ((at + 1) % all.Count + 1) + "/" + all.Count + " · " + next.Name);
-        }
-
-        string badgeText;
-        int badgeUntil;
-
-        /// <summary>Shows a short note in the status badge on top of the game for 2.5 seconds (when the badge is on).</summary>
-        void ShowBadge(string text)
-        {
-            badgeText = text;
-            badgeUntil = Environment.TickCount + 2500;
-        }
-
         // ---------------- Running ----------------
 
         void ToggleFromButton()
@@ -5366,8 +4996,7 @@ namespace AC
             btnShow.Locked = n == 0;
             btnClear.Locked = run || n == 0;
             foreach (var r in pointList.Rows) ((SkControl)r).Locked = run;
-            btnSave.Locked = run;
-            foreach (var r in sessionList.Rows) ((SkControl)r).Locked = run;
+            LockSessions(run);
             btnCapture.Locked = run;
             btnArea.Locked = run;
             segLevel.Locked = run;
@@ -5397,7 +5026,6 @@ namespace AC
             stepBreakFor.Locked = run || !tglBreak.Checked;
             tglFollowWin.Locked = run;
             btnLinkWin.Locked = run;
-            btnImport.Locked = run;
             foreach (var k in AllKeyCaptures()) k.Locked = run;
         }
 
@@ -5682,6 +5310,7 @@ namespace AC
             }
             UpdateMacroLive(running, wait);
             UpdateImageLive(running);
+            UpdateSessionLive(running);
 
             UpdateOverlay(running, wait, count, cap, seq);
             UpdateDebug(running);

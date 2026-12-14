@@ -253,6 +253,12 @@ namespace AC
         public int ScheduleDays;
         public string AutoApp;          // process name this session auto-loads with (null = none)
         public DateTime Modified;
+        public bool Fav;                // starred: pinned at the top of the list
+        public string Tag = "";         // the game it's for (typed by you), "" = none
+        public int Mode;
+        public string Facts = "";       // "Sequence · 5 points · 10 per second"
+        /// <summary>The game chip it goes under: its tag, else the app it auto-loads with.</summary>
+        public string Game { get { return Tag.Length > 0 ? Tag : AutoApp ?? ""; } }
     }
 
     /// <summary>
@@ -341,6 +347,11 @@ namespace AC
             set { Slots[CurSlot] = value ?? new List<MacroStep>(); }
         }
         public string Notes = "";                 // session notes
+        public bool Fav;                          // (session files) starred in the list
+        public string Tag = "";                   // (session files) the game it's for
+        public int SesSort;                       // Sessions list order: 0 recent, 1 A to Z, 2 most used
+        public bool SesAutoSave;                  // keep the loaded session saved as you change things
+        public string CurSession = "";            // the session loaded or saved last (shown in "Now using")
         public bool BreakOn;                      // human breaks
         public double BreakEveryMin = 60, BreakForMin = 3;
         public bool FollowWin;                    // spots follow the game window
@@ -480,6 +491,11 @@ namespace AC
                     case "mode": if (isInt) Mode = Math.Max(0, Math.Min(4, n)); break;
                     case "macroSlot": if (isInt) CurSlot = Math.Max(0, Math.Min(SlotCount - 1, n)); break;
                     case "notes": Notes = v.Length > 200 ? v.Substring(0, 200) : v; break;
+                    case "fav": Fav = v == "1"; break;
+                    case "tag": Tag = v.Length > 40 ? v.Substring(0, 40) : v; break;
+                    case "sesSort": if (isInt) SesSort = Math.Max(0, Math.Min(2, n)); break;
+                    case "sesAutoSave": SesAutoSave = v == "1"; break;
+                    case "curSession": CurSession = v; break;
                     case "stopImgOn": StopImgOn = v == "1"; break;
                     case "stopImg": StopImg = v; break;
                     case "updateEvery": if (isInt) { UpdateEvery = Math.Max(0, Math.Min(3, n)); sawUpdateEvery = true; } break;
@@ -776,7 +792,8 @@ namespace AC
                 + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.IsJump ? st.Goto ?? "" : ""))));
         }
 
-        List<string> SessionLines()
+        /// <summary>The clicking setup as file lines (no notes, links or app preferences).</summary>
+        public List<string> SessionLines()
         {
             var lines = new List<string>
             {
@@ -829,7 +846,7 @@ namespace AC
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "failsafe=" + (Failsafe ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
-                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
+                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + SavedThemeIdx, "useOwnTheme=" + (ThemeIdx == Theme.CustomIndex ? 1 : 0),
                     "ownTheme=" + (OwnTheme == null ? "" : OwnTheme.Code), "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
@@ -859,14 +876,27 @@ namespace AC
         {
             Directory.CreateDirectory(SessionsDir);
             string path = SessionPath(name);
-            string app = ReadAutoApp(path);   // keep an existing auto-load link and notes when overwriting
-            var old = File.Exists(path) ? LoadFrom(path) : null;
-            string notes = old != null ? old.Notes : "";
             var lines = SessionLines();
-            if (!string.IsNullOrEmpty(notes)) lines.Add("notes=" + OneLine(notes));
-            if (old != null && old.ScheduleAt.Length > 0)
-                lines.AddRange(new[] { "scheduleOn=" + (old.ScheduleOn ? 1 : 0), "scheduleAt=" + old.ScheduleAt, "scheduleDays=" + old.ScheduleDays });
-            if (!string.IsNullOrEmpty(app)) lines.Add("autoApp=" + app);
+            lines.AddRange(MetaLines(path));   // keep its notes, schedule, link, star and game when overwriting
+            SafeWrite(path, lines);
+        }
+
+        /// <summary>Lines about a session rather than its setup: kept when it's saved over.</summary>
+        static readonly string[] MetaKeys = { "notes=", "scheduleOn=", "scheduleAt=", "scheduleDays=", "autoApp=", "fav=", "tag=" };
+
+        static bool IsMeta(string line) { return MetaKeys.Any(k => line.StartsWith(k, StringComparison.Ordinal)); }
+
+        static List<string> MetaLines(string path)
+        {
+            try { return File.Exists(path) ? File.ReadAllLines(path, Encoding.UTF8).Where(IsMeta).ToList() : new List<string>(); }
+            catch { return new List<string>(); }
+        }
+
+        /// <summary>Sets one line like "fav=1" in a session file (empty or null value = removes it).</summary>
+        public static void SetMeta(string path, string key, string value)
+        {
+            var lines = File.ReadAllLines(path, Encoding.UTF8).Where(l => !l.StartsWith(key + "=", StringComparison.Ordinal)).ToList();
+            if (!string.IsNullOrEmpty(value)) lines.Add(key + "=" + OneLine(value));
             SafeWrite(path, lines);
         }
 
@@ -920,7 +950,7 @@ namespace AC
         public static void Export(string sessionPath, string dest, IEnumerable<Template> images)
         {
             var lines = new List<string> { "# " + AppInfo.Name + " session" };
-            lines.AddRange(File.ReadAllLines(sessionPath, Encoding.UTF8).Where(l => !l.StartsWith("autoApp=")));
+            lines.AddRange(File.ReadAllLines(sessionPath, Encoding.UTF8).Where(l => !l.StartsWith("autoApp=") && !l.StartsWith("fav=")));
             var s = LoadFrom(sessionPath);
             foreach (var t in images)
             {
@@ -958,7 +988,7 @@ namespace AC
                     catch { }
                     continue;
                 }
-                if (l.StartsWith("autoApp=")) continue;
+                if (l.StartsWith("autoApp=") || l.StartsWith("fav=")) continue;
                 setup.Add(l);
             }
             if (!setup.Any(l => l.StartsWith("mode="))) throw new Exception("That file isn't a " + AppInfo.Name + " session.");
@@ -988,7 +1018,8 @@ namespace AC
                         Notes = s.Notes,
                         ScheduleOn = s.ScheduleOn, ScheduleAt = s.ScheduleAt, ScheduleDays = s.ScheduleDays,
                         AutoApp = ReadAutoApp(f),
-                        Modified = File.GetLastWriteTime(f)
+                        Modified = File.GetLastWriteTime(f),
+                        Fav = s.Fav, Tag = s.Tag, Mode = s.Mode, Facts = SessionText.Facts(s)
                     });
                 }
             }

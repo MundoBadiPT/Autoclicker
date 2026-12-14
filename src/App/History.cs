@@ -69,6 +69,23 @@ namespace AC
             return list.Count > Keep ? list.Skip(list.Count - Keep).ToList() : list;
         }
 
+        /// <summary>A session got a new name: its runs follow it.</summary>
+        public static void RenameSession(string from, string to)
+        {
+            lock (gate)
+            {
+                try
+                {
+                    if (!File.Exists(FilePath)) return;
+                    var rows = File.ReadAllLines(FilePath, Encoding.UTF8).Select(Parse).Where(r => r != null).ToList();
+                    if (!rows.Any(r => string.Equals(r.Session, from, StringComparison.OrdinalIgnoreCase))) return;
+                    foreach (var r in rows) if (string.Equals(r.Session, from, StringComparison.OrdinalIgnoreCase)) r.Session = to;
+                    Settings.SafeWrite(FilePath, rows.Select(Line));
+                }
+                catch (Exception ex) { Log.Error(ex, "history rename"); }
+            }
+        }
+
         public static void Clear()
         {
             lock (gate) { try { File.Delete(FilePath); } catch { } }

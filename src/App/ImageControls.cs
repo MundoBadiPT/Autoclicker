@@ -336,6 +336,8 @@ namespace AC
         public class Chip { public string Key, Label; public int Count; }
         public List<Chip> Chips = new List<Chip>();
         public string Selected = "";
+        /// <summary>The last chip's words (null = no such chip).</summary>
+        public string NewLabel = "+ Folder";
         public event Action<string> Picked;
         public event Action NewFolder;
         public event Action<Point> MoreMenu;
@@ -349,7 +351,7 @@ namespace AC
             float x = 0, gap = Theme.SF(6), pad = Theme.SF(12);
             var f = Theme.F(12f, true);
             Func<string, float> wOf = s => (float)Math.Ceiling(g.MeasureString(s, f).Width) + pad * 2;
-            float newW = wOf("+ Folder"), moreW = wOf("More");
+            float newW = NewLabel == null ? -gap : wOf(NewLabel), moreW = wOf("More");
             for (int i = 0; i < Chips.Count; i++)
             {
                 float w = wOf(Label(Chips[i]));
@@ -364,7 +366,7 @@ namespace AC
                 laid.Add(new KeyValuePair<RectangleF, int>(new RectangleF(x, 0, w, Height), i));
                 x += w + gap;
             }
-            laid.Add(new KeyValuePair<RectangleF, int>(new RectangleF(x, 0, newW, Height), -1));
+            if (NewLabel != null) laid.Add(new KeyValuePair<RectangleF, int>(new RectangleF(x, 0, newW, Height), -1));
         }
 
         bool RestFits(Graphics g, int from, float x, Func<string, float> wOf, float gap, float newW)
@@ -413,7 +415,7 @@ namespace AC
                 var r = kv.Key;
                 bool sel = kv.Value >= 0 && Chips[kv.Value].Key == Selected;
                 bool hot = kv.Value == hov && !Locked;
-                string text = kv.Value == -1 ? "+ Folder" : kv.Value == -2 ? "More" : Label(Chips[kv.Value]);
+                string text = kv.Value == -1 ? NewLabel : kv.Value == -2 ? "More" : Label(Chips[kv.Value]);
                 if (sel)
                 {
                     using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.32f * Alpha))) g.FillRectangle(b, r);

@@ -46,6 +46,22 @@ namespace AC
                             g.DrawLine(pen, cx - h * 0.35f, y, cx + h * 0.85f, y);
                         }
                         break;
+                    case "star":
+                    case "starfill":
+                        using (var p = new GraphicsPath())
+                        {
+                            var pts = new PointF[10];
+                            for (int i = 0; i < 10; i++)
+                            {
+                                double a = -Math.PI / 2 + i * Math.PI / 5;
+                                float rr = i % 2 == 0 ? h * 0.95f : h * 0.42f;
+                                pts[i] = new PointF(cx + (float)Math.Cos(a) * rr, cy + h * 0.06f + (float)Math.Sin(a) * rr);
+                            }
+                            p.AddPolygon(pts);
+                            if (kind == "starfill") g.FillPath(br, p);
+                            g.DrawPath(pen, p);
+                        }
+                        break;
                     case "bookmark":
                         using (var p = new GraphicsPath())
                         {
