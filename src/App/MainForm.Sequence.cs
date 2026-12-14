@@ -12,6 +12,7 @@ namespace AC
     partial class MainForm
     {
         PointMap pointMap;
+        MapForm bigMap;
         PillButton btnRecPts;
         Stepper stepRounds, stepSeqGap;
         ToggleSwitch tglRounds;
@@ -36,15 +37,9 @@ namespace AC
 
             // map of the points, and the loop settings beside it
             pointMap = card.Add(new PointMap(), 16, 76, 168, 98);
-            tips.SetToolTip(pointMap, "Your screens and points. Click a point to find its row.");
-            pointMap.PointClicked += i =>
-            {
-                if (i < 0 || i >= cfg.Points.Count) return;
-                pointList.ScrollTo(i);
-                pointList.SetSelection(new[] { i });
-                var p = cfg.Points[i];
-                Marker.Ping(new Point(p.X, p.Y), (i + 1).ToString());
-            };
+            tips.SetToolTip(pointMap, "Your screens and points, zoomed to where your points are. Click to open the big map.");
+            pointMap.PointsClicked += FindPoints;
+            pointMap.OpenBig += OpenBigMap;
             var lblRounds = card.Add(new TextLabel { Text = "Rounds", IsLink = true }, 194, 76, 70, 30);
             stepRounds = card.Add(new Stepper(), 266, 76, 138, 30);
             tglRounds = card.Add(new ToggleSwitch(), 412, 79, 44, 24);
@@ -150,8 +145,8 @@ namespace AC
                 row.Act += OnPointAction;
                 row.Locked = ClickEngine.IsRunning || recording;
                 int k = i;
-                row.MouseEnter += (s, e) => pointMap.Highlight = k;
-                row.MouseLeave += (s, e) => { if (pointMap.Highlight == k && !ClickEngine.IsRunning) pointMap.Highlight = -1; };
+                row.MouseEnter += (s, e) => SetMapHighlight(k);
+                row.MouseLeave += (s, e) => { if (pointMap.Highlight == k && !ClickEngine.IsRunning) SetMapHighlight(-1); };
                 rows.Add(row);
             }
             pointList.SetRows(rows);
@@ -168,6 +163,35 @@ namespace AC
             seqInfo.Invalidate();
             pointMap.Shuffle = cfg.SeqShuffle;
             pointMap.SetPoints(cfg.Points);
+            if (bigMap != null) { bigMap.Map.Shuffle = cfg.SeqShuffle; bigMap.Map.SetPoints(cfg.Points); }
+        }
+
+        void SetMapHighlight(int i)
+        {
+            pointMap.Highlight = i;
+            if (bigMap != null) bigMap.Map.Highlight = i;
+        }
+
+        /// <summary>A point (or several on one spot) was clicked on a map: pick its rows and show it on screen.</summary>
+        void FindPoints(int[] idx)
+        {
+            idx = idx.Where(i => i >= 0 && i < cfg.Points.Count).ToArray();
+            if (idx.Length == 0) return;
+            pointList.ScrollTo(idx[0]);
+            pointList.SetSelection(idx);
+            var p = cfg.Points[idx[0]];
+            Marker.Ping(new Point(p.X, p.Y), idx.Length == 1 ? (idx[0] + 1).ToString() : string.Join(", ", idx.Select(i => (i + 1).ToString())));
+        }
+
+        /// <summary>Opens the big map (or brings it back), on the points or on the area that was clicked.</summary>
+        void OpenBigMap(RectangleF area)
+        {
+            if (bigMap != null && !bigMap.IsDisposed) { bigMap.Start(area); bigMap.Activate(); return; }
+            bigMap = new MapForm(cfg.Points, cfg.SeqShuffle, pointMap.Highlight);
+            bigMap.Map.PointsClicked += FindPoints;
+            bigMap.FormClosed += (s, e) => { var f = bigMap; bigMap = null; if (f != null) f.Dispose(); };
+            bigMap.Start(area);
+            bigMap.Show(this);
         }
 
         /// <summary>The points a row action works on: every picked row if this row is one of them, else just this one.</summary>

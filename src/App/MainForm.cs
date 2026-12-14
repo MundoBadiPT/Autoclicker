@@ -5775,7 +5775,7 @@ namespace AC
                 var rows = pointList.Rows;
                 for (int i = 0; i < rows.Count; i++) ((PointRow)rows[i]).Active = i == active;
                 if (active >= 0 && pages[1].Visible) pointList.ScrollTo(active);
-                if (pointMap != null) pointMap.Highlight = active;
+                if (pointMap != null) SetMapHighlight(active);
                 lastActive = active;
             }
             int activeStep = running && runMacro && runSlot == cfg.CurSlot && wait == 0 ? ClickEngine.CurrentPoint : -1;
