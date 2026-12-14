@@ -170,7 +170,7 @@ namespace AC
         public const int CustomIndex = 100;
 
         /// <summary>Your own theme, or null when you haven't made one.</summary>
-        public static ThemeSet Custom;
+        public static ThemeSet Custom = null;   // set by the app (the installer never uses it)
 
         /// <summary>A theme by its saved index (CustomIndex is your own theme, or Aurora if there is none).</summary>
         public static ThemeSet Get(int i)
