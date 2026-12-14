@@ -129,7 +129,13 @@ namespace AC
             var pm = g.PixelOffsetMode;
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
             g.PixelOffsetMode = PixelOffsetMode.Half;
-            g.DrawImage(bmp, new Rectangle(0, 0, c.Width, c.Height), new Rectangle(o.X, o.Y, c.Width, c.Height), GraphicsUnit.Pixel);
+            // Windows GDI+ squeezes the picture when the source rectangle runs past the bitmap
+            // (a card half below the window, a scrolled page), so draw only the part inside it.
+            var src = Rectangle.Intersect(new Rectangle(o.X, o.Y, c.Width, c.Height), new Rectangle(Point.Empty, bmp.Size));
+            if (src.Width < c.Width || src.Height < c.Height)
+                using (var b = new SolidBrush(Theme.Bg)) g.FillRectangle(b, 0, 0, c.Width, c.Height);
+            if (src.Width > 0 && src.Height > 0)
+                g.DrawImage(bmp, new Rectangle(src.X - o.X, src.Y - o.Y, src.Width, src.Height), src, GraphicsUnit.Pixel);
             g.InterpolationMode = im;
             g.PixelOffsetMode = pm;
 
@@ -149,6 +155,33 @@ namespace AC
                 g.Restore(st);
             }
             return true;
+        }
+
+        /// <summary>
+        /// Windows copies a moved child window's old pixels to its new spot, so a moved card or
+        /// page would keep showing the glows from where it was. Repaint whatever moves, and
+        /// everything on it, instead. Call once with the glass window.
+        /// </summary>
+        public static void Track(Control root)
+        {
+            root.ControlAdded -= OnAdded;
+            root.ControlAdded += OnAdded;
+            foreach (Control c in root.Controls) Hook(c);
+        }
+
+        static void Hook(Control c)
+        {
+            c.Move -= OnMoved;
+            c.Move += OnMoved;
+            Track(c);
+        }
+
+        static void OnAdded(object s, ControlEventArgs e) { Hook(e.Control); }
+
+        static void OnMoved(object s, EventArgs e)
+        {
+            var c = (Control)s;
+            if (!c.IsDisposed && c.IsHandleCreated && Host(c) != null) c.Invalidate(true);
         }
     }
 }
