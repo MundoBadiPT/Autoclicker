@@ -27,6 +27,7 @@ namespace AC
         public Func<Template, string> Sub = t => "";        // the small line under the name
         public Func<Template, PicNote> Note = t => null;    // a strip over the picture (found / not found)
         public string EmptyText = "";
+        public bool Live;                                    // a run is going: locked, but drawn bright (it shows what's found)
         public event Action<Template> Toggle;
         public event Action<Template, Point> Menu;
         public event Action<int, int> Moved;                 // from, to (indexes in Items)
@@ -245,7 +246,7 @@ namespace AC
             bool on = IsOn(t);
             bool hot = i == hov && !Locked && !dragging;
             bool moving = dragging && i == downIdx;
-            float a = Alpha * (moving ? 0.5f : 1f);
+            float a = (Locked && !Live ? 0.4f : 1f) * (moving ? 0.5f : 1f);
             using (var p = new GraphicsPath()) { p.AddRectangle(r); Theme.FillGlassHover(g, p, hot, a); }
             var th = ThumbRect(r);
             // a checkerboard shows see-through parts of the picture
