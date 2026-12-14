@@ -186,7 +186,7 @@ namespace AC
         Stepper stepBreakEvery, stepBreakFor;
         InfoLabel winInfo;
         PillButton btnLinkWin;
-        KeyCapture kcRecord;
+        KeyCapture kcRecord, kcSession;
         TextBox setSearch;
         PillButton btnBackup, btnRestore, btnChangelog;
         readonly KeyCapture[] kcSlot = new KeyCapture[Settings.SlotCount];
@@ -295,7 +295,7 @@ namespace AC
             startHidden = startInTray;
             Backdrop.Track(this);   // repaint glass controls when they move (Windows copies their old pixels)
             cfg = Settings.Load();
-            ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links
+            if (AppInfo.PortableDir == null) ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links (a portable copy leaves no trace)
             HandleCreated += (s, e) => BeginInvoke(new Action(ProcessImports));
             Theme.UseTheme(cfg.ThemeIdx);
             Theme.UseAccent(cfg.Accent);
@@ -344,7 +344,7 @@ namespace AC
                 if (recording) { int t = Environment.TickCount; bool ours = OursInFront(); BeginInvoke(new Action(() => RecKey(vk, true, t, ours))); return; }
                 if (stepCap != null) { BeginInvoke(new Action(() => StepCapKey(vk, true))); return; }
                 if (capturing != null) { BeginInvoke(new Action(() => FinishCapture(vk))); return; }
-                if (vk != cfg.HkStart && vk != cfg.HkFixed && vk != cfg.HkAdd && vk != cfg.HkPause && vk != cfg.HkRecord && Array.IndexOf(cfg.SlotKeys, vk) < 0) return;
+                if (vk != cfg.HkStart && vk != cfg.HkFixed && vk != cfg.HkAdd && vk != cfg.HkPause && vk != cfg.HkRecord && vk != cfg.HkSession && Array.IndexOf(cfg.SlotKeys, vk) < 0) return;
                 BeginInvoke(new Action(() => OnHotkey(vk)));
             };
             keys.KeyReleased += vk =>
@@ -584,7 +584,7 @@ namespace AC
             BuildKeysPage(keysScroll.Content);
             BuildSessionsPage(pages[TabSessions]);
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
-            setScroll.ContentHeight = 1812 + 168 + 36 * (Settings.SlotCount - 4);
+            setScroll.ContentHeight = 1812 + 168 + 36 * (Settings.SlotCount - 4) + 36 + 98;   // + session hotkey row, + Portable card
             BuildSettingsPage(setScroll.Content);
             statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             BuildStatsPage(statScroll.Content);
@@ -1232,7 +1232,7 @@ namespace AC
             snd.Add(new InfoLabel { Title = "Finished", Sub = "A chime when a limit or timer ends the run." }, 16, 78, 380, 40);
             tglSoundDone = snd.Add(new ToggleSwitch(), 412, 86, 44, 24);
 
-            int slotRows = 36 * (Settings.SlotCount - 4);   // more macros, more hotkey rows: the cards below move down
+            int slotRows = 36 * (Settings.SlotCount - 4) + 36;   // more macros (and the session row), more hotkey rows: the cards below move down
             var hk = At(pg, new Card { Title = "HOTKEYS (WORK EVERYWHERE, EVEN IN GAMES)" }, 0, 694, 472, 396 + slotRows, Theme.Bg);
             hk.Add(new TextLabel { Text = "Start / Stop" }, 16, 38, 220, 30);
             kcStart = hk.Add(new KeyCapture(), 316, 38, 140, 30);
@@ -1245,10 +1245,13 @@ namespace AC
             hk.Add(new TextLabel { Text = "Record a new macro" }, 16, 182, 240, 30);
             kcRecord = hk.Add(new KeyCapture(), 316, 182, 140, 30);
             tips.SetToolTip(kcRecord, "Starts recording from anywhere, into an empty macro. Press it again (or Esc) to stop.");
+            hk.Add(new TextLabel { Text = "Next saved session" }, 16, 218, 240, 30);
+            kcSession = hk.Add(new KeyCapture(), 316, 218, 140, 30);
+            tips.SetToolTip(kcSession, "Loads your saved sessions one after another (A to Z), even from inside a game. Not while a run is going.");
             for (int k = 0; k < Settings.SlotCount; k++)
             {
-                lblSlotKey[k] = hk.Add(new TextLabel(), 16, 218 + 36 * k, 290, 30);
-                kcSlot[k] = hk.Add(new KeyCapture(), 316, 218 + 36 * k, 140, 30);
+                lblSlotKey[k] = hk.Add(new TextLabel(), 16, 254 + 36 * k, 290, 30);
+                kcSlot[k] = hk.Add(new KeyCapture(), 316, 254 + 36 * k, 140, 30);
                 tips.SetToolTip(kcSlot[k], "Plays this macro from anywhere, whatever mode you're in. Press it again to stop.");
             }
             hk.Add(new TextLabel { Text = "Click one, then press a key or Mouse 4/5. Esc cancels, Backspace clears.", TextFont = Theme.F(11.5f), Color = Theme.Faint }, 16, 364 + slotRows, 440, 22);
@@ -1301,7 +1304,8 @@ namespace AC
             tips.SetToolTip(btnBackup, "Saves a .zip you can keep, or move to another PC");
             tips.SetToolTip(btnRestore, "Loads a backup. Your current data is backed up first, just in case.");
 
-            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1612 + slotRows, 472, 200, Theme.Bg);
+            BuildPortableCard(pg, 1612 + slotRows);
+            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1710 + slotRows, 472, 200, Theme.Bg);
             upd.Add(new InfoLabel { Title = "Check for updates", Sub = "Always asks first. Never stops a run." }, 16, 34, 200, 40);
             segUpdateEvery = upd.Add(new Segmented("30 min", "1 hour", "1 day", "Never") { FontPx = 11.5f }, 216, 38, 240, 32);
             segUpdateEvery.Changed += (s, e) =>
@@ -1357,10 +1361,11 @@ namespace AC
             { "BACKGROUND", "tray startup start with windows boot hide minimize" },
             { "WINDOW", "always on top pin" },
             { "SOUNDS", "sound ping chime audio beep" },
-            { "HOTKEYS", "hotkey keys shortcut key f6 f7 f8 f9 record macro play slot" },
+            { "HOTKEYS", "hotkey keys shortcut key f6 f7 f8 f9 record macro play slot session next cycle switch" },
             { "WHILE RUNNING", "pause away alt tab badge overlay status failsafe emergency stop corner crash game closes mouse touch" },
             { "SESSIONS", "auto load linked session" },
             { "BACKUP", "backup restore export save zip copy move pc" },
+            { "PORTABLE", "portable usb stick copy folder next to exe" },
             { "UPDATES", "update updates version logs log bug report changelog privacy github tutorial help" },
         };
 
@@ -1452,7 +1457,7 @@ namespace AC
 
         IEnumerable<KeyCapture> AllKeyCaptures()
         {
-            yield return kcStart; yield return kcFixed; yield return kcAdd; yield return kcPause; yield return kcRecord;
+            yield return kcStart; yield return kcFixed; yield return kcAdd; yield return kcPause; yield return kcRecord; yield return kcSession;
             foreach (var k in kcSlot) yield return k;
         }
 
@@ -1777,7 +1782,7 @@ namespace AC
             hotkeys.Rows = new[] { new[] { a, "Start / Stop" }, new[] { d, "Pause / Resume" }, new[] { b, "Set fixed spot" }, new[] { c, "Add sequence point" } };
             hotkeys.Invalidate();
             startBtn.KeyLabel = a;
-            if (kcStart != null) { kcStart.Key = cfg.HkStart; kcFixed.Key = cfg.HkFixed; kcAdd.Key = cfg.HkAdd; kcPause.Key = cfg.HkPause; kcRecord.Key = cfg.HkRecord; }
+            if (kcStart != null) { kcStart.Key = cfg.HkStart; kcFixed.Key = cfg.HkFixed; kcAdd.Key = cfg.HkAdd; kcPause.Key = cfg.HkPause; kcRecord.Key = cfg.HkRecord; kcSession.Key = cfg.HkSession; }
             for (int k = 0; k < Settings.SlotCount; k++)
             {
                 if (kcSlot[k] != null) kcSlot[k].Key = cfg.SlotKeys[k];
@@ -1810,10 +1815,12 @@ namespace AC
                 if (kc != kcAdd && cfg.HkAdd == vk) cfg.HkAdd = 0;
                 if (kc != kcPause && cfg.HkPause == vk) cfg.HkPause = 0;
                 if (kc != kcRecord && cfg.HkRecord == vk) cfg.HkRecord = 0;
+                if (kc != kcSession && cfg.HkSession == vk) cfg.HkSession = 0;
                 for (int k = 0; k < Settings.SlotCount; k++) if (k != slotIdx && cfg.SlotKeys[k] == vk) cfg.SlotKeys[k] = 0;
             }
             if (slotIdx >= 0) cfg.SlotKeys[slotIdx] = vk;
             else if (kc == kcRecord) cfg.HkRecord = vk;
+            else if (kc == kcSession) cfg.HkSession = vk;
             else if (kc == kcStart) cfg.HkStart = vk;
             else if (kc == kcFixed) cfg.HkFixed = vk;
             else if (kc == kcPause) cfg.HkPause = vk;
@@ -3841,12 +3848,14 @@ namespace AC
 
         void UpdateOverlay(bool running, int wait, string count, string cap, bool seq)
         {
-            bool show = running && cfg.Overlay && !(Visible && Form.ActiveForm == this);
+            bool note = !running && badgeText != null && Environment.TickCount - badgeUntil < 0;
+            bool show = (running || note) && cfg.Overlay && !(Visible && Form.ActiveForm == this);
             if (!show) { if (overlay != null) overlay.HideBadge(); return; }
             if (overlay == null) overlay = new OverlayForm();
             string text;
             Color dot = Theme.Good;
-            if (wait > 0) { text = "Starting in " + Dur(wait + 999); dot = Theme.Accent2; }
+            if (note) { text = badgeText; dot = Theme.Accent2; }
+            else if (wait > 0) { text = "Starting in " + Dur(wait + 999); dot = Theme.Accent2; }
             else if (ClickEngine.AwayPaused) { text = "Paused \u00b7 your game isn't in front"; dot = Color.FromArgb(255, 196, 77); }
             else if (ClickEngine.Paused) { text = "Paused \u00b7 " + Settings.KeyName(cfg.HkPause) + " resumes"; dot = Color.FromArgb(255, 196, 77); }
             else if (ClickEngine.BreakMsLeft >= 0) { text = "Short break \u00b7 back in " + Dur(ClickEngine.BreakMsLeft + 999); dot = Theme.Accent2; }
@@ -3855,7 +3864,7 @@ namespace AC
             else if (seq) text = "Point " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + cfg.Points.Count + " \u00b7 " + count + " " + cap;
             else if (segMode.SelectedIndex == 3) text = "Finding images \u00b7 " + ClickEngine.Finds + " found";
             else text = "Clicking \u00b7 " + count + " " + cap;
-            if (wait <= 0 && !ClickEngine.Paused && !ClickEngine.AwayPaused && ClickEngine.BreakMsLeft < 0 && !ClickEngine.TouchPaused) text += LeftText();
+            if (!note && wait <= 0 && !ClickEngine.Paused && !ClickEngine.AwayPaused && ClickEngine.BreakMsLeft < 0 && !ClickEngine.TouchPaused) text += LeftText();
             Rectangle screen;
             try
             {
@@ -5000,6 +5009,27 @@ namespace AC
             Flash("Loaded \"" + info.Name + "\"");
         }
 
+        /// <summary>The session hotkey: loads the next saved session (A to Z, then from the top) and says which on top of the game.</summary>
+        void NextSession()
+        {
+            var all = Settings.ListSessions().OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            if (all.Count == 0) { Flash("No saved sessions yet. Save one in the Sessions tab."); ShowBadge("No saved sessions yet"); return; }
+            int at = currentSession == null ? -1 : all.FindIndex(x => string.Equals(x.Name, currentSession, StringComparison.OrdinalIgnoreCase));
+            var next = all[(at + 1) % all.Count];
+            LoadSession(next);
+            ShowBadge("Session " + ((at + 1) % all.Count + 1) + "/" + all.Count + " · " + next.Name);
+        }
+
+        string badgeText;
+        int badgeUntil;
+
+        /// <summary>Shows a short note in the status badge on top of the game for 2.5 seconds (when the badge is on).</summary>
+        void ShowBadge(string text)
+        {
+            badgeText = text;
+            badgeUntil = Environment.TickCount + 2500;
+        }
+
         // ---------------- Running ----------------
 
         void ToggleFromButton()
@@ -5306,6 +5336,11 @@ namespace AC
             {
                 QuickRecord();
             }
+            else if (vk == cfg.HkSession)
+            {
+                if (run) Flash("Stop the run first, then switch sessions");
+                else NextSession();
+            }
             else
             {
                 int si = Array.IndexOf(cfg.SlotKeys, vk);
@@ -5545,6 +5580,7 @@ namespace AC
                                      : "Paused  \u00b7  " + Settings.KeyName(cfg.HkPause) + " resumes";
                 else if (running) mStatus = "Starting in " + Dur(wait + 999);
                 else if (!flashing && !recording) mStatus = modeLbl.Text;
+                mini.SetVars(running && runMacro ? ClickEngine.VarsText.Replace("  ", "  \u00b7  ") : "");
                 mini.SetState(!running ? "Start" : pz && !ClickEngine.AwayPaused ? "Resume" : "Stop", running && !(pz && !ClickEngine.AwayPaused), count + " " + cap, mStatus, sc);
             }
             bool pausedNow = running && (ClickEngine.Paused || ClickEngine.AwayPaused);

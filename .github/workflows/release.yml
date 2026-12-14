@@ -24,11 +24,14 @@ jobs:
           (cd res && for r in app setup; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
           ./build.sh
           cp "out/Autoclicker Setup.exe" out/Autoclicker-Setup.exe
+          cp out/Autoclicker.exe out/Autoclicker-Portable.exe
 
       - uses: actions/upload-artifact@v4
         with:
           name: Autoclicker-Setup
-          path: out/Autoclicker-Setup.exe
+          path: |
+            out/Autoclicker-Setup.exe
+            out/Autoclicker-Portable.exe
 
       - name: Publish a release if this version is new
         if: github.ref == 'refs/heads/main'
@@ -40,9 +43,12 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG is already released"; exit 0; fi
           NOTES=release-notes/$TAG.md
           SHA=$(sha256sum out/Autoclicker-Setup.exe | cut -d' ' -f1)
+          PSHA=$(sha256sum out/Autoclicker-Portable.exe | cut -d' ' -f1)
           { if [ -f "$NOTES" ]; then cat "$NOTES"; else echo "Autoclicker $VER"; fi
             echo; echo "---"; echo
             echo "**Check your download:** the SHA-256 of \`Autoclicker-Setup.exe\` is"
             echo; echo "\`$SHA\`"; echo
+            echo "The SHA-256 of \`Autoclicker-Portable.exe\` (no install, keeps its data in an \"Autoclicker Data\" folder next to it) is"
+            echo; echo "\`$PSHA\`"; echo
             echo "See [SECURITY.md](../../blob/main/SECURITY.md) for how to check it."; } > /tmp/notes.md
-          gh release create "$TAG" out/Autoclicker-Setup.exe --target "$GITHUB_SHA" --title "Autoclicker $VER" --notes-file /tmp/notes.md
+          gh release create "$TAG" out/Autoclicker-Setup.exe out/Autoclicker-Portable.exe --target "$GITHUB_SHA" --title "Autoclicker $VER" --notes-file /tmp/notes.md

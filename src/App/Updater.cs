@@ -18,6 +18,17 @@ namespace AC
             public long AssetSize;
         }
 
+        /// <summary>A portable copy that updated itself leaves its old .exe behind as .old: remove it.</summary>
+        public static void CleanOldExe()
+        {
+            try
+            {
+                string old = System.Windows.Forms.Application.ExecutablePath + ".old";
+                if (File.Exists(old)) File.Delete(old);
+            }
+            catch { }
+        }
+
         public static Version Current { get { return Parse(AppInfo.Version); } }
 
         public static Version Parse(string tag)
@@ -84,7 +95,9 @@ namespace AC
                     var a = o as Dictionary<string, object>;
                     if (a == null) continue;
                     string name = Str(a, "name"), url = Str(a, "browser_download_url");
-                    if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.IndexOf("setup", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    // a portable copy updates itself from the portable .exe, an installed one from the installer
+                    string want = AppInfo.PortableDir != null ? "portable" : "setup";
+                    if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.IndexOf(want, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
                     rel.AssetUrl = url;
                     object sz;
@@ -102,11 +115,11 @@ namespace AC
         /// <summary>Downloads the installer to a temp folder and checks it. Returns its path.</summary>
         public static string Download(Release r, Action<int> progress, Func<bool> cancelled)
         {
-            if (string.IsNullOrEmpty(r.AssetUrl)) throw new Exception("This release has no installer attached.");
+            if (string.IsNullOrEmpty(r.AssetUrl)) throw new Exception(AppInfo.PortableDir != null ? "This release has no portable version attached." : "This release has no installer attached.");
             Prepare();
             string dir = Path.Combine(Path.GetTempPath(), AppInfo.Name + " Update");
             Directory.CreateDirectory(dir);
-            string path = Path.Combine(dir, AppInfo.Name + " Setup " + r.Ver + ".exe");
+            string path = Path.Combine(dir, AppInfo.Name + (AppInfo.PortableDir != null ? " Portable " : " Setup ") + r.Ver + ".exe");
             string part = path + ".part";
             var req = (HttpWebRequest)WebRequest.Create(r.AssetUrl);
             req.UserAgent = AppInfo.Name + "-Updater/" + AppInfo.Version;
@@ -144,6 +157,8 @@ namespace AC
             using (var f = File.OpenRead(file))
                 if (f.Length < 4096 || f.ReadByte() != 'M' || f.ReadByte() != 'Z') throw new Exception("The download isn't a valid installer.");
             var vi = FileVersionInfo.GetVersionInfo(file);
+            bool setup = (vi.FileDescription ?? "").IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (setup == (AppInfo.PortableDir != null)) throw new Exception("The download isn't the right kind of " + AppInfo.Name + " file.");
             if (!string.Equals(vi.ProductName, "Autoclicker", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(vi.ProductName, AppInfo.Name, StringComparison.OrdinalIgnoreCase))
                 throw new Exception("The download isn't the " + AppInfo.Name + " installer.");
@@ -151,9 +166,23 @@ namespace AC
             if (pv == null || pv < r.Ver) throw new Exception("The installer's version doesn't match the release.");
         }
 
-        /// <summary>Starts the installer in update mode. It closes this app, updates and reopens it.</summary>
+        /// <summary>
+        /// Starts the installer in update mode. It closes this app, updates and reopens it.
+        /// A portable copy swaps its own .exe instead (Windows lets a running program be renamed) and starts the new one.
+        /// </summary>
         public static void RunInstaller(string path, bool reopen = true)
         {
+            if (AppInfo.PortableDir != null)
+            {
+                string me = System.Windows.Forms.Application.ExecutablePath, old = me + ".old";
+                if (File.Exists(old)) File.Delete(old);
+                File.Move(me, old);
+                try { File.Copy(path, me); }
+                catch { File.Move(old, me); throw; }   // couldn't put the new one there: keep the old one
+                try { File.Delete(path); } catch { }
+                if (reopen) Process.Start(new ProcessStartInfo(me, "--restart") { UseShellExecute = false });
+                return;
+            }
             Process.Start(new ProcessStartInfo(path, reopen ? "/update" : "/update /nolaunch") { UseShellExecute = true });
         }
     }
