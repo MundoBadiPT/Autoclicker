@@ -556,8 +556,8 @@ namespace AC
             if (HasBar)
             {
                 var track = new RectangleF(Width - BarW, 0, BarW, Height);
-                using (var p = Theme.Round(track, BarW / 2f)) using (var b = new SolidBrush(Theme.Track)) g.FillPath(b, p);
-                using (var p = Theme.Round(Thumb(), BarW / 2f)) using (var b = new SolidBrush(dragging ? Theme.Muted : Theme.Faint)) g.FillPath(b, p);
+                using (var p = Theme.Round(track, 0)) using (var b = new SolidBrush(Theme.Track)) g.FillPath(b, p);
+                using (var p = Theme.Round(Thumb(), 0)) using (var b = new SolidBrush(dragging ? Theme.Muted : Theme.Faint)) g.FillPath(b, p);
             }
         }
     }
@@ -731,7 +731,7 @@ namespace AC
                 // round start button
                 float d = pv.Height * 0.42f;
                 var btn = new RectangleF(pv.X + pad, pv.Y + (pv.Height - d) / 2f, d, d);
-                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(btn, a.A, a.B, 35f)) g.FillEllipse(b, btn);
+                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(btn, a.A, a.B, 35f)) Theme.FillDot(g, b, btn);
                 // a card with a gradient pill and two text lines
                 var card = new RectangleF(btn.Right + pad * 0.8f, pv.Y + pad, pv.Right - btn.Right - pad * 1.8f, pv.Height - pad * 2);
                 using (var p = Theme.Round(card, Theme.SF(4)))
@@ -752,7 +752,7 @@ namespace AC
                 {
                     float cd = Theme.SF(14);
                     var chk = new RectangleF(pv.Right - cd - Theme.SF(3), pv.Bottom - cd - Theme.SF(3), cd, cd);
-                    using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(chk, Theme.Accent1, Theme.Accent2, 35f)) g.FillEllipse(b, chk);
+                    using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(chk, Theme.Accent1, Theme.Accent2, 35f)) Theme.FillDot(g, b, chk);
                     using (var pen = new Pen(Color.White, Theme.SF(1.6f)))
                         g.DrawLines(pen, new[] { new PointF(chk.X + cd * 0.27f, chk.Y + cd * 0.52f), new PointF(chk.X + cd * 0.44f, chk.Y + cd * 0.69f), new PointF(chk.X + cd * 0.74f, chk.Y + cd * 0.33f) });
                 }
@@ -774,11 +774,11 @@ namespace AC
                 using (var pen = new Pen(glass ? (hover ? Theme.Fade(Theme.Accent1, 0.55f) : Theme.Line) : Theme.CardBorder, 1f)) g.DrawPath(pen, p);
             }
             float d = Theme.SF(10), cy = r.Y + r.Height / 2f, x = r.X + Theme.SF(9);
-            using (var b = new SolidBrush(Theme.Accent1)) g.FillEllipse(b, x, cy - d / 2f, d, d);
+            using (var b = new SolidBrush(Theme.Accent1)) Theme.FillDot(g, b, x, cy - d / 2f, d, d);
             var d2 = new RectangleF(x + d * 0.6f, cy - d / 2f, d, d);
             var ring = d2; ring.Inflate(Theme.SF(1.5f), Theme.SF(1.5f));
-            using (var b = new SolidBrush(Theme.Bg)) g.FillEllipse(b, ring);
-            using (var b = new SolidBrush(Theme.Accent2)) g.FillEllipse(b, d2);
+            using (var b = new SolidBrush(Theme.Bg)) Theme.FillDot(g, b, ring);
+            using (var b = new SolidBrush(Theme.Accent2)) Theme.FillDot(g, b, d2);
             string name = Theme.Get(Theme.ThemeIndex).Name;
             float tx = d2.Right + Theme.SF(6);
             Theme.DrawText(g, name, Theme.F(11.5f, true), Theme.Fade(hover ? Theme.Text : Theme.Mix(Theme.Muted, Theme.Text, 0.5f), Alpha),
@@ -843,15 +843,15 @@ namespace AC
                 {
                     var ring = r; ring.Inflate(Theme.SF(4), Theme.SF(4));
                     using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(ring, a.A, a.B, 35f))
-                    using (var pen = new Pen(b, Theme.SF(2f))) g.DrawEllipse(pen, ring);
+                    using (var pen = new Pen(b, Theme.SF(2f))) Theme.DrawDot(g, pen, ring);
                 }
                 else if (i == hov && !Locked)
                 {
                     var ring = r; ring.Inflate(Theme.SF(3), Theme.SF(3));
-                    using (var pen = new Pen(Theme.Muted, 1f)) g.DrawEllipse(pen, ring);
+                    using (var pen = new Pen(Theme.Muted, 1f)) Theme.DrawDot(g, pen, ring);
                 }
-                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(r, Theme.Fade(a.A, Alpha), Theme.Fade(a.B, Alpha), 35f)) g.FillEllipse(b, r);
-                using (var b = Segmented.Gloss(r, 50 * Alpha)) g.FillEllipse(b, r);
+                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(r, Theme.Fade(a.A, Alpha), Theme.Fade(a.B, Alpha), 35f)) Theme.FillDot(g, b, r);
+                using (var b = Segmented.Gloss(r, 50 * Alpha)) Theme.FillDot(g, b, r);
             }
         }
     }

@@ -20,7 +20,7 @@ namespace AC
             foreach (var w in wins)
             {
                 string title = w.Title.Length > 60 ? w.Title.Substring(0, 57) + "..." : w.Title;
-                var it = new ToolStripMenuItem(title + (w.App.Length > 0 ? "   (" + w.App + ")" : "")) { Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+                var it = new ToolStripMenuItem(title + (w.App.Length > 0 ? "   (" + w.App + ")" : "")) { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
                 var ww = w;
                 it.Click += (s, e) => BeginInvoke(new Action(() => SetWindowName(i, ww.Title.Length <= 60 ? ww.Title : ww.App)));
                 m.Items.Add(it);

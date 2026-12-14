@@ -161,14 +161,15 @@ namespace AC
                 if (!e.Item.Selected || !e.Item.Enabled) return;
                 var g = e.Graphics;
                 Theme.Hi(g);
-                var r = new RectangleF(Theme.SF(2), Theme.SF(1), e.Item.Width - Theme.SF(4), e.Item.Height - Theme.SF(2));
-                using (var p = Theme.Round(r, Theme.SF(7)))
+                // square and edge to edge: a clickable region has no rounded corners, and the whole row is the target
+                var r = new RectangleF(0, 0, e.Item.Width, e.Item.Height);
+                using (var p = Theme.Round(r, 0))
                 {
                     using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(r, Theme.Fade(Theme.Accent1, 0.30f), Theme.Fade(Theme.Accent2, 0.14f), 0f))
                         g.FillPath(b, p);
                 }
                 var bar = new RectangleF(r.X + Theme.SF(4), r.Y + r.Height * 0.25f, Theme.SF(3), r.Height * 0.5f);
-                using (var p = Theme.Round(bar, Theme.SF(1.5f)))
+                using (var p = Theme.Round(bar, 0))
                 using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(bar.X, bar.Y - 1, bar.Width, bar.Height + 2), Theme.Accent1, Theme.Accent2, 90f))
                     g.FillPath(b, p);
             }

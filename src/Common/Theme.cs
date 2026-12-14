@@ -269,9 +269,16 @@ namespace AC
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         }
 
+        /// <summary>
+        /// Set while a clickable control paints: every clickable region is square (Rafael's rule), so
+        /// Round and the dot helpers below draw plain rectangles then. Cards and windows stay rounded.
+        /// </summary>
+        [ThreadStatic] public static bool Square;
+
         public static GraphicsPath Round(RectangleF r, float rad)
         {
             var p = new GraphicsPath();
+            if (Square) { p.AddRectangle(r); return p; }
             float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
             if (d <= 0.5f) { p.AddRectangle(r); return p; }
             p.AddArc(r.X, r.Y, d, d, 180, 90);
@@ -295,6 +302,12 @@ namespace AC
                 (int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t),
                 (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
         }
+
+        // A round marker (switch knob, number badge, hover spot), or a square one inside clickable controls.
+        public static void FillDot(Graphics g, Brush b, RectangleF r) { if (Square) g.FillRectangle(b, r); else g.FillEllipse(b, r); }
+        public static void FillDot(Graphics g, Brush b, float x, float y, float w, float h) { FillDot(g, b, new RectangleF(x, y, w, h)); }
+        public static void DrawDot(Graphics g, Pen p, RectangleF r) { if (Square) g.DrawRectangle(p, r.X, r.Y, r.Width, r.Height); else g.DrawEllipse(p, r); }
+        public static void DrawDot(Graphics g, Pen p, float x, float y, float w, float h) { DrawDot(g, p, new RectangleF(x, y, w, h)); }
 
         public static Brush Grad(RectangleF r, bool danger, float alpha = 1f)
         {

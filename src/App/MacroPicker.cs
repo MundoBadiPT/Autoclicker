@@ -36,7 +36,7 @@ namespace AC
 
             float d = Theme.SF(24), cy = Height / 2f;
             var badge = new RectangleF(Theme.SF(9), cy - d / 2f, d, d);
-            using (var b = Theme.Grad(badge, false, Alpha)) g.FillEllipse(b, badge);
+            using (var b = Theme.Grad(badge, false, Alpha)) Theme.FillDot(g, b, badge);
             Theme.DrawText(g, Number.ToString(), Theme.F(11.5f, true), Theme.Fade(Color.White, Alpha), badge);
 
             float tx = badge.Right + Theme.SF(10), tw = Width - tx - Theme.SF(30);
@@ -66,7 +66,7 @@ namespace AC
         /// <summary>The pencil of a macro was clicked (its index).</summary>
         public event Action<int> Rename;
 
-        int RowH { get { return Theme.S(38); } }
+        int RowH { get { return Theme.S(40); } }
         int HeadH { get { return Theme.S(26); } }
 
         public SlotList(Item[] items, int current, int width)
@@ -81,8 +81,10 @@ namespace AC
             AccessibleRole = AccessibleRole.List;
         }
 
-        RectangleF Row(int i) { return new RectangleF(Theme.SF(2), HeadH + i * RowH, Width - Theme.SF(4), RowH - Theme.SF(2)); }
+        RectangleF Row(int i) { return new RectangleF(0, HeadH + i * RowH, Width, RowH); }
         RectangleF PenBox(int i) { var r = Row(i); float s = Theme.SF(26); return new RectangleF(r.Right - Theme.SF(34) - s, r.Y + (r.Height - s) / 2f, s, s); }
+        /// <summary>Where a click renames: the pencil's whole column, full row height (a bigger target than the icon).</summary>
+        RectangleF PenHit(int i) { var r = Row(i); var b = PenBox(i); return new RectangleF(b.X - Theme.SF(4), r.Y, b.Width + Theme.SF(8), r.Height); }
 
         int RowAt(Point p)
         {
@@ -96,7 +98,7 @@ namespace AC
         protected override void OnMouseMove(MouseEventArgs e)
         {
             int i = RowAt(e.Location);
-            bool pen = i >= 0 && !Empty(i) && PenBox(i).Contains(e.Location);
+            bool pen = i >= 0 && !Empty(i) && PenHit(i).Contains(e.Location);
             if (i != hov || pen != hovPen) { hov = i; hovPen = pen; Invalidate(); }
             Cursor = i >= 0 ? Cursors.Hand : Cursors.Default;
             base.OnMouseMove(e);
@@ -108,7 +110,7 @@ namespace AC
             if (e.Button != MouseButtons.Left) return;
             int i = RowAt(e.Location);
             if (i < 0) return;
-            if (!Empty(i) && PenBox(i).Contains(e.Location)) { var h = Rename; if (h != null) h(i); }
+            if (!Empty(i) && PenHit(i).Contains(e.Location)) { var h = Rename; if (h != null) h(i); }
             else { var h = Picked; if (h != null) h(i); }
         }
 
@@ -133,7 +135,13 @@ namespace AC
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            var g = e.Graphics;
+            Theme.Square = true;   // clickable rows: square, and no gaps between them
+            try { PaintRows(e.Graphics); }
+            finally { Theme.Square = false; }
+        }
+
+        void PaintRows(Graphics g)
+        {
             g.Clear(Theme.Card);
             Theme.Hi(g);
             Theme.DrawText(g, "YOUR MACROS", Theme.F(10.5f, true), Theme.Faint, new RectangleF(Theme.SF(12), 0, Width - Theme.SF(24), HeadH), StringAlignment.Near);
@@ -149,8 +157,8 @@ namespace AC
 
                 float d = Theme.SF(22), cy = r.Y + r.Height / 2f;
                 var badge = new RectangleF(r.X + Theme.SF(8), cy - d / 2f, d, d);
-                if (cur) using (var b = Theme.Grad(badge, false)) g.FillEllipse(b, badge);
-                else using (var b = new SolidBrush(Theme.Track)) g.FillEllipse(b, badge);
+                if (cur) using (var b = Theme.Grad(badge, false)) Theme.FillDot(g, b, badge);
+                else using (var b = new SolidBrush(Theme.Track)) Theme.FillDot(g, b, badge);
                 Theme.DrawText(g, (i + 1).ToString(), Theme.F(10.5f, true), cur ? Color.White : empty ? Theme.Faint : Theme.Text, badge);
 
                 // right side, from the edge in: check (current), pencil (on hover), hotkey, step count
@@ -160,7 +168,7 @@ namespace AC
                 if (hot && !empty)
                 {
                     var pr = PenBox(i);
-                    if (hovPen) using (var b = new SolidBrush(Theme.TrackHover)) g.FillEllipse(b, pr);
+                    if (hovPen) using (var b = new SolidBrush(Theme.TrackHover)) g.FillRectangle(b, PenHit(i));
                     Glyphs.Draw(g, "pencil", pr.X + pr.Width / 2f, cy, Theme.SF(13), hovPen ? Theme.Text : Theme.Muted);
                 }
                 right -= Theme.SF(34);
