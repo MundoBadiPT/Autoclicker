@@ -182,6 +182,16 @@ namespace AC
             return new[] { Bg, Card, CardBorder, Track, TrackHover, SwitchOff, Text, Muted, Faint, Raised, RaisedHover };
         }
 
+        /// <summary>
+        /// Hover on glass: keeps the see-through chip (so the glows still show) and adds a soft accent tint.
+        /// A solid hover fill would hide the backdrop, most of all in the light themes.
+        /// </summary>
+        public static void FillGlassHover(Graphics g, GraphicsPath p, bool hot, float alpha = 1f)
+        {
+            using (var b = new SolidBrush(Fade(Chip, alpha))) g.FillPath(b, p);
+            if (hot) using (var b = new SolidBrush(Fade(Accent1, (Light ? 0.12f : 0.16f) * alpha))) g.FillPath(b, p);
+        }
+
         /// <summary>Text color on top of a soft (faded) accent fill.</summary>
         public static Color OnSoftAccent { get { return Light ? Text : Color.White; } }
 
