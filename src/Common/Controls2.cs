@@ -128,6 +128,22 @@ namespace AC
                     case "up":
                         g.DrawLines(pen, new[] { new PointF(cx - h * 0.55f, cy + h * 0.28f), new PointF(cx, cy - h * 0.28f), new PointF(cx + h * 0.55f, cy + h * 0.28f) });
                         break;
+                    case "right":
+                        g.DrawLines(pen, new[] { new PointF(cx - h * 0.28f, cy - h * 0.55f), new PointF(cx + h * 0.28f, cy), new PointF(cx - h * 0.28f, cy + h * 0.55f) });
+                        break;
+                    case "cursor":
+                        g.DrawPolygon(pen, new[] { new PointF(cx - h * 0.6f, cy - h * 0.85f), new PointF(cx + h * 0.65f, cy + h * 0.05f),
+                            new PointF(cx + h * 0.05f, cy + h * 0.2f), new PointF(cx - h * 0.25f, cy + h * 0.85f) });
+                        break;
+                    case "route":
+                    {
+                        var pts = new[] { new PointF(cx - h * 0.7f, cy - h * 0.55f), new PointF(cx + h * 0.7f, cy - h * 0.2f), new PointF(cx - h * 0.2f, cy + h * 0.7f) };
+                        g.DrawLine(pen, pts[0], pts[1]);
+                        g.DrawLine(pen, pts[1], pts[2]);
+                        float d = h * 0.48f;
+                        foreach (var q in pts) g.FillEllipse(br, q.X - d / 2f, q.Y - d / 2f, d, d);
+                        break;
+                    }
                     case "check":
                         g.DrawLines(pen, new[] { new PointF(cx - h * 0.7f, cy), new PointF(cx - h * 0.2f, cy + h * 0.5f), new PointF(cx + h * 0.75f, cy - h * 0.5f) });
                         break;
@@ -227,12 +243,14 @@ namespace AC
     public class InfoLabel : SkControl
     {
         public string Title = "", Sub = "";
-        public override bool Clickable { get { return false; } }
+        /// <summary>Clicking it does something (like flipping the switch on its row).</summary>
+        public bool Tappable;
+        public override bool Clickable { get { return Tappable; } }
 
         protected override void Draw(Graphics g)
         {
             float half = Height / 2f;
-            Theme.DrawText(g, Title, Theme.F(13f, true), Theme.Fade(Theme.Text, Alpha),
+            Theme.DrawText(g, Title, Theme.F(13f, true), Theme.Fade(Tappable && hover && !Locked ? Theme.Accent2 : Theme.Text, Alpha),
                 new RectangleF(0, 0, Width, half + Theme.SF(1)), StringAlignment.Near, StringAlignment.Far);
             Theme.DrawText(g, Sub, Theme.F(11.5f), Theme.Fade(Theme.Muted, Alpha),
                 new RectangleF(0, half + Theme.SF(1), Width, half), StringAlignment.Near, StringAlignment.Near);
