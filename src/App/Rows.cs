@@ -497,14 +497,14 @@ namespace AC
             {
                 case StepKind.Click: case StepKind.Move: case StepKind.Scroll: case StepKind.Drag: i = 0; break;
                 case StepKind.Press: case StepKind.Hold: case StepKind.Down: case StepKind.Up: case StepKind.Type: i = 1; break;
-                case StepKind.Wait: case StepKind.WaitColor: case StepKind.WaitImage: i = 2; break;
+                case StepKind.Wait: case StepKind.WaitColor: case StepKind.WaitImage: case StepKind.WaitWindow: i = 2; break;
                 case StepKind.FindAny: case StepKind.ReadNumber: i = 4; break;
                 default: i = 3; break;
             }
             return Theme.Kinds[Math.Min(i, Theme.Kinds.Length - 1)];
         }
 
-        public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color", "Image", "If", "Counter", "Find any", "Run macro", "Set", "Read" };
+        public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color", "Image", "If", "Counter", "Find any", "Run macro", "Set", "Read", "Window" };
         /// <summary>A macro's name by its number (set by the main window), for "Run macro" steps.</summary>
         public static Func<int, string> SlotName = k => "Macro " + (k + 1);
         static readonly string[] BtnNames = { "Left", "Right", "Middle" };
@@ -627,14 +627,15 @@ namespace AC
                 }
                 Controls.Add(num);
             }
-            if (k == StepKind.Type || k == StepKind.SetVar || k == StepKind.ReadNumber)
+            if (k == StepKind.Type || k == StepKind.SetVar || k == StepKind.ReadNumber || k == StepKind.WaitWindow)
             {
                 text = new InputBox { BackColor = RowColors.Raised,
-                    Placeholder = k == StepKind.SetVar ? "gold = gold + 10" : k == StepKind.ReadNumber ? "into" : "Text to type" };
+                    Placeholder = k == StepKind.SetVar ? "gold = gold + 10" : k == StepKind.ReadNumber ? "into" : k == StepKind.WaitWindow ? "Window title or app" : "Text to type" };
                 text.Box.Font = Theme.F(12.5f);
                 text.Box.MaxLength = k == StepKind.Type ? 500 : k == StepKind.ReadNumber ? Vars.MaxNameLength : 120;
                 if (k == StepKind.SetVar) tip.SetToolTip(text.Box, "Math with variables: gold = gold + 10,  hp -= 5,  count++,  x = random(1, 6)");
                 else if (k == StepKind.ReadNumber) tip.SetToolTip(text.Box, "The variable that gets the number (like hp). Use it in If (hp < 30), Set or Type ({hp}).");
+                else if (k == StepKind.WaitWindow) tip.SetToolTip(text.Box, "Part of the window's title (Roblox) or its program name (RobloxPlayerBeta). The \u22ef menu lists open windows.");
                 else tip.SetToolTip(text.Box, "Put a variable's value in with {name}, like Gold: {gold}");
                 text.Box.Text = s.Text ?? "";
                 text.Box.TextChanged += (o, e) => { S.Text = text.Box.Text; };
@@ -699,6 +700,8 @@ namespace AC
                         return new RectangleF(Theme.SF(116), PillY, DetailsEnd - Theme.SF(116), Theme.SF(28));
                     case StepKind.ReadNumber:
                         return new RectangleF(Theme.SF(212), PillY, Theme.SF(46), Theme.SF(28));
+                    case StepKind.WaitWindow:
+                        return new RectangleF(Theme.SF(116), PillY, Theme.SF(92), Theme.SF(28));
                     case StepKind.If:
                         return new RectangleF(Theme.SF(116), PillY, Theme.SF(58), Theme.SF(28));
                     case StepKind.Counter:
@@ -798,6 +801,9 @@ namespace AC
                 case StepKind.ReadNumber:
                     if (text != null) text.SetBounds(Theme.S(262), y, Math.Max(Theme.S(50), end - Theme.S(262)), h);
                     break;
+                case StepKind.WaitWindow:
+                    if (text != null) text.SetBounds(Theme.S(214), y, Math.Max(Theme.S(50), end - Theme.S(214)), h);
+                    break;
                 default:
                     if (Kc != null) Kc.SetBounds(x, y, Math.Min(Theme.S(190), end - x), h);
                     break;
@@ -875,6 +881,7 @@ namespace AC
                 else if (z == 1 && S.Kind == StepKind.If) t = "What to check: a picture on screen, or a pixel's color";
                 else if (z == 1 && S.Kind == StepKind.Counter) t = "When the count is reached: stop the run, or go to a step";
                 else if (z == 1 && S.Kind == StepKind.FindAny) t = "Just go on, or click the picture it found first";
+                else if (z == 1 && S.Kind == StepKind.WaitWindow) t = "Wait: until the window is open.  Wait + front: then bring it to the front.  To front: bring it to the front if it's open, don't wait";
                 else if (z == 1 && S.Kind == StepKind.RunMacro) t = "The macro to play (once, from its first step). Then this macro carries on.";
                 else if (z == 7 && S.Kind == StepKind.FindAny) t = "Its pictures, and the step each one goes to";
                 tip.SetToolTip(this, t);
@@ -908,6 +915,7 @@ namespace AC
                         if (S.Button == 4 || was == 4) S.Text = "";   // a picture name isn't a check, and the other way round
                     }
                     else if (S.Kind == StepKind.ReadNumber) S.Button = S.Button == 0 ? 1 : 0;
+                    else if (S.Kind == StepKind.WaitWindow) S.Button = (S.Button + 1) % 3;
                     else if (S.Kind == StepKind.Counter) { S.Button = S.Button == 0 ? 1 : 0; if (num2 != null) num2.Visible = S.Button == 1; }
                     else S.Button = (S.Button + 1) % 3;
                     Invalidate();
@@ -1095,6 +1103,7 @@ namespace AC
                          : S.Kind == StepKind.WaitImage ? (S.Button == 1 ? "Disappears" : S.Count == 1 ? "Appears + click" : "Appears")
                          : S.Kind == StepKind.If ? (S.Button == 0 ? "Image is" : S.Button == 1 ? "Image not" : S.Button == 2 ? "Color is" : S.Button == 3 ? "Color not" : "Math")
                          : S.Kind == StepKind.ReadNumber ? (S.Button == 1 ? "x/y %" : "123")
+                         : S.Kind == StepKind.WaitWindow ? (S.Button == 0 ? "Wait" : S.Button == 1 ? "Wait + front" : "To front")
                          : S.Kind == StepKind.Counter ? (S.Button == 0 ? "stop" : "go to")
                          : S.Kind == StepKind.FindAny ? (S.Count == 1 ? "Found + click" : "Found")
                          : S.Kind == StepKind.RunMacro ? "\u25b6  " + SlotName(Math.Max(0, S.Count)) + ", then go on"

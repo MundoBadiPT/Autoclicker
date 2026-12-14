@@ -16,7 +16,7 @@ namespace AC
         public ClickPoint Clone() { return new ClickPoint { X = X, Y = Y, Button = Button, ExtraMs = ExtraMs }; }
     }
 
-    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14, FindAny = 15, RunMacro = 16, SetVar = 17, ReadNumber = 18 }
+    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14, FindAny = 15, RunMacro = 16, SetVar = 17, ReadNumber = 18, WaitWindow = 19 }
 
     /// <summary>Find any: one of its pictures, and the step to go to when that one shows up (0 = carry on).</summary>
     class Branch
@@ -51,6 +51,7 @@ namespace AC
         // Run macro: Count = which macro (0 = Macro 1), played once from the top, then the next step
         // Set: Text = "gold = gold + 10" (see Vars).  If with Button 4: Text = a condition like "hp < 30"
         // Read number: X,Y,X2,Y2 = screen area (At = set), Text = variable name, Button 0 first number / 1 "45/150" as a percent
+        // Window: Text = its title (or part of it) or program name, Button 0 wait for it / 1 wait, then bring it to the front / 2 bring it to the front if it's open, Ms = time limit
 
         public MacroStep Clone()
         {
@@ -526,7 +527,7 @@ namespace AC
             return list;
         }
 
-        static List<MacroStep> ParseSteps(string v)
+        public static List<MacroStep> ParseSteps(string v)
         {
             var list = new List<MacroStep>();
             foreach (var part in v.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
@@ -534,7 +535,7 @@ namespace AC
                 var f = part.Split(',');
                 if (f.Length < 6) continue;
                 int k, vk, mods, ms, btn;
-                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > 18) continue;
+                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > (int)StepKind.WaitWindow) continue;
                 int.TryParse(f[1], NumberStyles.Integer, Inv, out vk);
                 int.TryParse(f[2], NumberStyles.Integer, Inv, out mods);
                 int.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
@@ -651,7 +652,7 @@ namespace AC
 
         static string OneLine(string t) { return (t ?? "").Replace("\r", " ").Replace("\n", " ").Trim(); }
 
-        static string StepsText(List<MacroStep> steps)
+        public static string StepsText(List<MacroStep> steps)
         {
             return string.Join(";", steps.Select(st => (int)st.Kind + "," + st.Vk + "," + st.Mods + "," + st.Ms + "," + st.Button + ","
                 + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Text ?? "")) + ","

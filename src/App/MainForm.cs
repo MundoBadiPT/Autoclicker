@@ -212,7 +212,7 @@ namespace AC
         MiniForm mini;
         MouseHook mhook;
         ToggleSwitch tglRecMouse;
-        PillButton btnLogs, btnReport, btnUndo, btnShare;
+        PillButton btnLogs, btnReport, btnUndo, btnShare, btnTiming;
         bool wasPaused, whatsNewPending;
         Stepper stepSpeedM;
         ToggleSwitch tglAwayK, tglAway, tglOverlay;
@@ -493,6 +493,7 @@ namespace AC
             {
                 CollectSettings();
                 cfg.Save();
+                KeepVersions();
             }
             if (deferredSetup != null && !restartingApp && e.CloseReason != CloseReason.WindowsShutDown && e.CloseReason != CloseReason.TaskManagerClosing)
             {
@@ -2465,6 +2466,10 @@ namespace AC
             btnShare.FontPx = 11f;
             btnShare.Pressed += (s, e) => ShowShareMenu();
             tips.SetToolTip(btnShare, "Copy this macro as a code, or paste one from a friend");
+            btnTiming = card.Add(new PillButton { Text = "Timing", Icon = "chart" }, 286, 6, 84, 24);
+            btnTiming.FontPx = 11f;
+            btnTiming.Pressed += (s, e) => ShowTiming();
+            tips.SetToolTip(btnTiming, "How long each step took in the last run, slowest first");
             btnRecord = card.Add(new PillButton { Text = "Record", Icon = "record" }, 190, 70, 98, 30);
             btnAddStep = card.Add(new PillButton { Text = "Add step", Icon = "plus", Primary = true }, 294, 70, 104, 30);
             btnClearSteps = card.Add(new PillButton { Text = "Clear" }, 404, 70, 52, 30);
@@ -2631,13 +2636,14 @@ namespace AC
             "Find any:  wait for one of several pictures, then go where that one says",
             "Run macro:  play another of your macros once, then carry on here",
             "Set:  math with variables (gold = gold + 10, count++)",
-            "Read number:  read a number on screen into a variable (HP, gold...)"
+            "Read number:  read a number on screen into a variable (HP, gold...)",
+            "Window:  wait for a window by its name, or bring it to the front"
         };
 
         void ShowKindMenu(StepRow row)
         {
             var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
-            int[][] groups = { new[] { 0, 1, 2, 3, 4 }, new[] { 6, 7, 8, 9 }, new[] { 5, 11, 12, 15 }, new[] { 13, 10, 14, 16 }, new[] { 17, 18 } };
+            int[][] groups = { new[] { 0, 1, 2, 3, 4 }, new[] { 6, 7, 8, 9 }, new[] { 5, 11, 12, 15, 19 }, new[] { 13, 10, 14, 16 }, new[] { 17, 18 } };
             foreach (var grp in groups)
             {
                 if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
@@ -2675,6 +2681,7 @@ namespace AC
             if (k == StepKind.FindAny) { s.Text = ""; s.Count = 0; s.Ms = 0; s.Button = 0; }
             if (k == StepKind.SetVar) s.Text = "";
             if (k == StepKind.ReadNumber) { s.Text = "hp"; s.Button = 0; s.At = false; }
+            if (k == StepKind.WaitWindow) { s.Text = ""; s.Button = 1; s.Ms = 0; }
             if (k == StepKind.If && s.Button == 4) s.Text = "";
             if (k == StepKind.RunMacro)
             {
@@ -2689,6 +2696,7 @@ namespace AC
             if (IsKeyStep(k) && s.Vk <= 0) BeginStepCapture(i);
             else if (k == StepKind.Type) Flash("Type the text in step " + (i + 1));
             else if (k == StepKind.SetVar) Flash("Step " + (i + 1) + ": write the math, like  gold = gold + 10  or  count++");
+            else if (k == StepKind.WaitWindow) BeginInvoke(new Action(() => { if (i < stepList.Rows.Count) ShowWindowMenu((StepRow)stepList.Rows[i]); }));
             else if (s.NeedsSpot && !s.At) BeginInvoke(new Action(() => PickStepSpot(i)));
             else if (s.UsesPictures && string.IsNullOrEmpty(s.Text)) BeginInvoke(new Action(() => { if (i < stepList.Rows.Count) ShowImageMenu((StepRow)stepList.Rows[i]); }));
             else if (k == StepKind.RunMacro) Flash("Step " + (i + 1) + " plays " + cfg.SlotNames[s.Count] + " once, then carries on. Click its name to pick another.");
@@ -2769,6 +2777,7 @@ namespace AC
                 return;
             }
             DisarmClearSteps();
+            KeepVersions(cfg.CurSlot);
             cfg.Steps.Clear();
             RebuildSteps();
             Flash("Macro cleared. Undo brings it back.");
@@ -2914,6 +2923,11 @@ namespace AC
             add(string.IsNullOrEmpty(row.S.Note) ? "Add a note..." : "Edit note...", () => EditStepNote(i), true);
             if (row.S.Kind == StepKind.Hold)
                 add(row.S.Ms2 > row.S.Ms ? "Random length (change)..." : "Random length...", () => EditHoldRange(i), true);
+            if (row.S.Kind == StepKind.WaitWindow)
+            {
+                add("Pick an open window...", () => ShowWindowMenu(row), true);
+                add(row.S.Ms > 0 ? "Give up after " + (row.S.Ms / 1000.0).ToString("0.#", CultureInfo.CurrentCulture) + " s (change)..." : "Give up after some time...", () => EditWindowLimit(i), row.S.Button != 2);
+            }
             if (row.S.IsJump && (row.S.Kind != StepKind.Counter || row.S.Button == 1))
             {
                 var go = new ToolStripMenuItem("Go to a step by its note") { Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
@@ -3464,32 +3478,10 @@ namespace AC
                         if (st.Off) continue;
                         string n = "Step " + (i + 1) + (string.IsNullOrEmpty(st.Note) ? "" : " (" + st.Note + ")") + ": ";
                         Point? at = st.At ? new Point(st.X, st.Y) : (Point?)null;
-                        string what;
                         int ms = 700;
-                        switch (st.Kind)
-                        {
-                            case StepKind.Press: what = "press " + MacroStep.KeyText(st.Vk, st.Mods); break;
-                            case StepKind.Hold: what = "hold " + MacroStep.KeyText(st.Vk, st.Mods) + " for " + (st.Ms / 1000.0).ToString("0.##", CultureInfo.CurrentCulture)
-                                + (st.Ms2 > st.Ms ? " to " + (st.Ms2 / 1000.0).ToString("0.##", CultureInfo.CurrentCulture) : "") + " s"; break;
-                            case StepKind.Down: what = "press and keep " + MacroStep.KeyText(st.Vk, st.Mods) + " down"; break;
-                            case StepKind.Up: what = "let go of " + MacroStep.KeyText(st.Vk, st.Mods); break;
-                            case StepKind.Type: what = "type \"" + (st.Text ?? "") + "\""; break;
-                            case StepKind.Wait: what = "wait " + (st.Ms2 > st.Ms ? st.Ms + " to " + st.Ms2 : st.Ms.ToString()) + " ms"; ms = Math.Min(1500, Math.Max(400, st.Ms)); break;
-                            case StepKind.Click: what = new[] { "left", "right", "middle" }[Math.Max(0, Math.Min(2, st.Button))] + " click" + (st.At ? "" : " where the mouse is"); break;
-                            case StepKind.Move: what = "move the mouse here"; break;
-                            case StepKind.Scroll: what = "scroll " + (st.Button == 1 ? "up " : "down ") + st.Count; break;
-                            case StepKind.Drag: what = "drag from here"; break;
-                            case StepKind.Repeat: what = "go back to step " + st.Target + GotoText(st) + " (" + st.Count + " times in total)"; break;
-                            case StepKind.WaitColor: what = "wait for this pixel's color"; break;
-                            case StepKind.WaitImage: what = "wait for \"" + st.Text + "\""; at = null; break;
-                            case StepKind.If: what = "check " + (st.IsMathIf ? st.Text : st.Button < 2 ? "\"" + st.Text + "\"" : "this pixel") + ", maybe jump to step " + st.Target + GotoText(st); if (st.Button < 2) at = null; break;
-                            case StepKind.Counter: what = "count to " + st.Count + ", then " + (st.Button == 0 ? "stop" : "go to step " + st.Target + GotoText(st)); break;
-                            case StepKind.FindAny: what = "wait for any of " + string.Join(", ", st.Pictures().Select(p => "\"" + p + "\"")); at = null; break;
-                            case StepKind.RunMacro: what = "play " + cfg.SlotNames[Math.Max(0, Math.Min(Settings.SlotCount - 1, st.Count))] + " once"; break;
-                            case StepKind.SetVar: what = "set " + st.Text; at = null; break;
-                            case StepKind.ReadNumber: what = "read the number here into " + st.Text; break;
-                            default: what = st.Kind.ToString(); break;
-                        }
+                        string what = StepText.Describe(st, k => cfg.SlotNames[Math.Max(0, Math.Min(Settings.SlotCount - 1, k))]);
+                        if (st.Kind == StepKind.Wait) ms = Math.Min(1500, Math.Max(400, st.Ms));
+                        if (st.Kind == StepKind.WaitImage || st.Kind == StepKind.FindAny || st.Kind == StepKind.SetVar || st.Kind == StepKind.WaitWindow || (st.Kind == StepKind.If && st.Button < 2)) at = null;
                         items.Add(I(at, "K" + (i + 1), n + what, ms));
                         if (st.Kind == StepKind.Drag && st.At) items.Add(I(new Point(st.X2, st.Y2), (i + 1) + "\u2192", n + "drag to here", 700));
                     }
@@ -3499,7 +3491,6 @@ namespace AC
             return items;
         }
 
-        static string GotoText(MacroStep st) { return string.IsNullOrEmpty(st.Goto) ? "" : " (" + st.Goto + ")"; }
 
         // ----- macro slots
 
@@ -3525,6 +3516,7 @@ namespace AC
             if (k < 0 || k >= Settings.SlotCount || k == cfg.CurSlot) return;
             if (ClickEngine.IsRunning || recording) { UpdateSlotBar(); Flash("Stop the run first, then switch macros"); return; }
             CancelStepCapture();
+            KeepVersions(cfg.CurSlot);
             cfg.CurSlot = k;
             cfg.Save();
             RebuildSteps();
@@ -3557,6 +3549,7 @@ namespace AC
                 add(copy.DropDownItems, cfg.SlotNames[j] + (cfg.Slots[j].Count > 0 ? "  (replaces " + cfg.Slots[j].Count + " steps)" : ""), () => CopySlot(k, jj), true);
             }
             m.Items.Add(copy);
+            m.Items.Add(VersionMenu(k));
             m.Items.Add(new ToolStripSeparator());
             add(m.Items, "Clear this macro", () => ClearSteps(), cfg.Steps.Count > 0);
             m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
@@ -4853,6 +4846,7 @@ namespace AC
             try { cfg.SaveSession(name); }
             catch (Exception ex) { Flash("Couldn't save: " + ex.Message); return; }
             currentSession = name;
+            KeepVersions();
             RefreshSessions();
             Flash((existed ? "Updated \"" : "Saved \"") + name + "\"");
         }
@@ -5001,11 +4995,13 @@ namespace AC
         {
             if (ClickEngine.IsRunning) return;
             var s = Settings.LoadFrom(info.Path);
+            KeepVersions();                 // the macros you had, before they're replaced
             cfg.CopySessionFrom(s);
             ApplySession();
             cfg.Save();
             lastAutoLoaded = info.Path;
             currentSession = info.Name;
+            KeepVersions();
             Flash("Loaded \"" + info.Name + "\"");
         }
 
@@ -5083,6 +5079,8 @@ namespace AC
                 if (badMath >= 0) problem = "Step " + (badMath + 1) + ": " + MathProblem(macroSteps[badMath]);
                 else if (cfg.Slots.Any(sl => sl.Any(st => !st.Off && st.Kind == StepKind.ReadNumber)) && !Ocr.Available)
                     problem = "Read number can't work here: " + Ocr.Problem;
+                int noWin = macroSteps.FindIndex(st => !st.Off && st.Kind == StepKind.WaitWindow && string.IsNullOrWhiteSpace(st.Text));
+                if (noWin >= 0) problem = "Step " + (noWin + 1) + " needs a window name";
                 int noSub = macroSteps.FindIndex(st => !st.Off && st.Kind == StepKind.RunMacro && (st.Count < 0 || st.Count >= Settings.SlotCount || cfg.Slots[st.Count].Count == 0));
                 if (noSub >= 0) problem = "Step " + (noSub + 1) + " plays " + cfg.SlotNames[Math.Max(0, Math.Min(Settings.SlotCount - 1, macroSteps[noSub].Count))] + ", which has no steps";
                 if (macroSteps.Count == 0) problem = cfg.SlotNames[slot] + " has no steps yet (Macro tab)";
@@ -5167,6 +5165,7 @@ namespace AC
                 MacroGapMs = (int)cfg.MacroGapMs,
                 MacroSpeed = cfg.MacroSpeed,
                 StartStep = Math.Max(0, startStep),
+                TimeSteps = testStep == null,
                 StepImages = stepImages,
                 StepArea = SystemInformation.VirtualScreen,
                 PauseAway = cfg.PauseAway,
@@ -5199,6 +5198,7 @@ namespace AC
             runWhat = testStep != null ? "Test step" : macro ? cfg.SlotNames[slot]
                     : new[] { "Follow mouse", "Fixed spot", "Sequence", "Find image", "Macro" }[Math.Max(0, Math.Min(4, cfg.Mode))];
             runSlot = testStep != null ? cfg.CurSlot : macro ? slot : -1;
+            if (macro && testStep == null) KeepVersions(slot);
             runStepCount = job.Steps.Length;
             runNotes = job.Steps.Select(x => x.Note ?? "").ToArray();
             lastFinds = 0;
@@ -5428,6 +5428,7 @@ namespace AC
                 if (lastEnd == EndReason.Picture) Log.Info("Stopped: the stop picture appeared");
                 Log.Info("Run ended: " + lastEnd + ", " + n + " actions, " + Dur((int)Math.Min(int.MaxValue, ClickEngine.RunMs)));
                 if (runIsTest && ClickEngine.VarsText.Length > 0) Flash("Test: " + ClickEngine.VarsText);
+                if (runMacro && !runIsTest && ClickEngine.LastTiming != null) { timingSlot = runSlot; timingName = runWhat; timingRounds = ClickEngine.Rounds; }
                 if (!runIsTest && (n > 0 || fnd > 0 || ClickEngine.RunMs > 1000))
                 {
                     var rr = new RunRecord { When = runStarted, Session = currentSession ?? "", What = runWhat, Ms = ClickEngine.RunMs, Actions = n, Finds = fnd, Ended = EndText(lastEnd) };
