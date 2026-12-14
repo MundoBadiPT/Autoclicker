@@ -128,6 +128,13 @@ namespace AC
                     case "up":
                         g.DrawLines(pen, new[] { new PointF(cx - h * 0.55f, cy + h * 0.28f), new PointF(cx, cy - h * 0.28f), new PointF(cx + h * 0.55f, cy + h * 0.28f) });
                         break;
+                    case "check":
+                        g.DrawLines(pen, new[] { new PointF(cx - h * 0.7f, cy), new PointF(cx - h * 0.2f, cy + h * 0.5f), new PointF(cx + h * 0.75f, cy - h * 0.5f) });
+                        break;
+                    case "pencil":
+                        g.DrawPolygon(pen, new[] { new PointF(cx - h * 0.75f, cy + h * 0.75f), new PointF(cx - h * 0.7f, cy + h * 0.3f),
+                            new PointF(cx + h * 0.4f, cy - h * 0.8f), new PointF(cx + h * 0.8f, cy - h * 0.4f), new PointF(cx - h * 0.3f, cy + h * 0.7f) });
+                        break;
                     case "down":
                         g.DrawLines(pen, new[] { new PointF(cx - h * 0.55f, cy - h * 0.28f), new PointF(cx, cy + h * 0.28f), new PointF(cx + h * 0.55f, cy - h * 0.28f) });
                         break;

@@ -148,7 +148,8 @@ namespace AC
         bool showSpots;
         int spotsTick;
         DryRun dry;
-        Segmented segSlots;
+        MacroPicker slotPicker;
+        PillButton btnNewSlot;
         ToggleSwitch tglStopImg;
         ScrollList stepList;
         Stepper stepGap;
@@ -582,7 +583,7 @@ namespace AC
             BuildSequencePage(pages[TabSequence]);
             BuildImagePage(pages[TabImage]);
             var keysScroll = At(pages[TabKeys], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
-            keysScroll.ContentHeight = 502;
+            keysScroll.ContentHeight = 514;
             BuildKeysPage(keysScroll.Content);
             BuildSessionsPage(pages[TabSessions]);
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
@@ -2461,14 +2462,18 @@ namespace AC
 
         void BuildKeysPage(Control pg)
         {
-            var card = At(pg, new Card { Title = "KEYBOARD & MOUSE MACRO" }, 0, 0, 472, 320, Theme.Bg);
-            segSlots = card.Add(new Segmented(Enumerable.Range(1, Settings.SlotCount).Select(k => "Macro " + k).ToArray()) { FontPx = 10.5f, Tooltips = new string[Settings.SlotCount] }, 16, 34, 394, 30);
-            segSlots.Changed += (s, e) => { if (!applying) SelectSlot(segSlots.SelectedIndex); };
-            btnSlotMenu = card.Add(new PillButton { Icon = "more" }, 416, 34, 40, 30);
+            var card = At(pg, new Card { Title = "KEYBOARD & MOUSE MACRO" }, 0, 0, 472, 332, Theme.Bg);
+            slotPicker = card.Add(new MacroPicker(), 16, 34, 298, 42);
+            slotPicker.Pressed += (s, e) => ShowSlotPicker();
+            tips.SetToolTip(slotPicker, "Pick which macro to edit and play. You have " + Settings.SlotCount + ".");
+            btnNewSlot = card.Add(new PillButton { Text = "New", Icon = "plus" }, 320, 34, 90, 42);
+            btnNewSlot.Pressed += (s, e) => NewSlot();
+            tips.SetToolTip(btnNewSlot, "Start a new macro in the next empty slot");
+            btnSlotMenu = card.Add(new PillButton { Icon = "more" }, 416, 34, 40, 42);
             btnSlotMenu.Pressed += (s, e) => ShowSlotMenu();
             tips.SetToolTip(btnSlotMenu, "Rename this macro, give it a hotkey, copy or clear it");
-            keysInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 70, 100, 30);
-            btnUndo = card.Add(new PillButton { Text = "Undo", Icon = "undo" }, 120, 70, 66, 30);
+            keysInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 82, 100, 30);
+            btnUndo = card.Add(new PillButton { Text = "Undo", Icon = "undo" }, 120, 82, 66, 30);
             btnUndo.FontPx = 11.5f;
             btnUndo.Pressed += (s, e) => UndoSteps();
             tips.SetToolTip(btnUndo, "Undo (Ctrl+Z). Redo: Ctrl+Y");
@@ -2484,16 +2489,16 @@ namespace AC
             btnTiming.FontPx = 11f;
             btnTiming.Pressed += (s, e) => ShowTiming();
             tips.SetToolTip(btnTiming, "How long each step took in the last run, slowest first");
-            btnRecord = card.Add(new PillButton { Text = "Record", Icon = "record" }, 190, 70, 98, 30);
-            btnAddStep = card.Add(new PillButton { Text = "Add step", Icon = "plus", Primary = true }, 294, 70, 104, 30);
-            btnClearSteps = card.Add(new PillButton { Text = "Clear" }, 404, 70, 52, 30);
+            btnRecord = card.Add(new PillButton { Text = "Record", Icon = "record" }, 190, 82, 98, 30);
+            btnAddStep = card.Add(new PillButton { Text = "Add step", Icon = "plus", Primary = true }, 294, 82, 104, 30);
+            btnClearSteps = card.Add(new PillButton { Text = "Clear" }, 404, 82, 52, 30);
             tips.SetToolTip(btnRecord, "Records your keys (and mouse clicks, if that's on) with their real timing. Esc or your Start key stops.");
             tips.SetToolTip(btnAddStep, "Adds a step, then press the key for it");
 
             float hx = 16;
-            card.Add(new TextLabel { Text = "#", TextFont = Theme.F(10.5f, true), Color = Theme.Faint, Align = StringAlignment.Center }, hx + 8, 110, 24, 16);
-            card.Add(new TextLabel { Text = "ACTION", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 40, 110, 70, 16);
-            card.Add(new TextLabel { Text = "KEY / DETAILS", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 118, 110, 140, 16);
+            card.Add(new TextLabel { Text = "#", TextFont = Theme.F(10.5f, true), Color = Theme.Faint, Align = StringAlignment.Center }, hx + 8, 122, 24, 16);
+            card.Add(new TextLabel { Text = "ACTION", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 40, 122, 70, 16);
+            card.Add(new TextLabel { Text = "KEY / DETAILS", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 118, 122, 140, 16);
 
             stepList = card.Add(new ScrollList
             {
@@ -2501,11 +2506,11 @@ namespace AC
                 Gap = Theme.S(6),
                 EmptyText = "No steps yet.\nPress Record and play in your game, or Add step.",
                 Reorderable = true
-            }, 16, 132, 440, 176);
+            }, 16, 144, 440, 176);
             stepList.Reordered += MoveSteps;
             tips.SetToolTip(stepList, "Drag a step's number to move it. Ctrl or Shift click to pick several (Delete, Ctrl+C, Ctrl+D).");
 
-            var opt = At(pg, new Card { Title = "MACRO OPTIONS" }, 0, 330, 472, 114, Theme.Bg);
+            var opt = At(pg, new Card { Title = "MACRO OPTIONS" }, 0, 342, 472, 114, Theme.Bg);
             opt.Add(new TextLabel { Text = "Step gap (ms)" }, 16, 28, 104, 28);
             stepGap = opt.Add(new Stepper(), 118, 28, 112, 28);
             opt.Add(new TextLabel { Text = "Speed (\u00d7)" }, 248, 28, 82, 28);
@@ -3513,19 +3518,57 @@ namespace AC
 
         void UpdateSlotBar()
         {
-            if (segSlots == null) return;
-            applying = true;
-            for (int k = 0; k < Settings.SlotCount; k++)
-            {
-                int n = cfg.Slots[k].Count;
-                segSlots.Items[k] = cfg.SlotNames[k];
-                segSlots.Tooltips[k] = cfg.SlotNames[k] + ": " + (n == 0 ? "empty" : n + (n == 1 ? " step" : " steps"))
-                    + (cfg.SlotKeys[k] != 0 ? ". " + Settings.KeyName(cfg.SlotKeys[k]) + " plays it." : ". Give it a hotkey with the ... button.");
-            }
-            segSlots.SelectedIndex = cfg.CurSlot;
-            applying = false;
-            segSlots.Invalidate();
+            if (slotPicker == null) return;
+            int cur = cfg.CurSlot;
+            slotPicker.Set(cur + 1, cfg.SlotNames[cur], SlotSummary(cur));
             if (stepList != null) foreach (Control r in stepList.Rows) r.Invalidate();   // "Run macro" steps show macro names
+        }
+
+        /// <summary>"4 steps · F2 plays it" for the picker.</summary>
+        string SlotSummary(int k)
+        {
+            int n = cfg.Slots[k].Count;
+            string s = n == 0 ? "Empty. Record or add steps" : n + (n == 1 ? " step" : " steps");
+            if (cfg.SlotKeys[k] != 0) s += "  ·  " + Settings.KeyName(cfg.SlotKeys[k]) + " plays it";
+            return s;
+        }
+
+        void ShowSlotPicker()
+        {
+            if (recording) return;
+            var items = new SlotList.Item[Settings.SlotCount];
+            for (int k = 0; k < items.Length; k++)
+                items[k] = new SlotList.Item { Name = cfg.SlotNames[k], Steps = cfg.Slots[k].Count, Key = cfg.SlotKeys[k] != 0 ? Settings.KeyName(cfg.SlotKeys[k]) : null };
+            var list = new SlotList(items, cfg.CurSlot, slotPicker.Width);
+            list.Picked += k => BeginInvoke(new Action(() => SelectSlot(k)));
+            list.Rename += k => BeginInvoke(new Action(() => RenameSlot(k)));
+            slotPicker.Open = true;
+            var dd = SlotList.ShowUnder(slotPicker, list);
+            dd.Closed += (s, e) => slotPicker.Open = false;
+        }
+
+        /// <summary>New: the next empty macro, with a name you type.</summary>
+        void NewSlot()
+        {
+            if (ClickEngine.IsRunning || recording) { Flash("Stop the run first, then start a new macro"); return; }
+            int k = -1;
+            for (int d = 0; d < Settings.SlotCount && k < 0; d++)
+            {
+                int j = (cfg.CurSlot + d) % Settings.SlotCount;
+                if (cfg.Slots[j].Count == 0) k = j;
+            }
+            if (k < 0) { Flash("All " + Settings.SlotCount + " macros have steps. Clear one first (the ... button)."); return; }
+            string name = PromptForm.Ask(this, "New macro", "A short name, like Farm, Rebirth or Sell", "Macro " + (k + 1));
+            if (name == null) return;
+            name = name.Trim();
+            if (name.Length == 0) name = "Macro " + (k + 1);
+            if (name.Length > 24) name = name.Substring(0, 24);
+            cfg.SlotNames[k] = name;
+            if (k != cfg.CurSlot) SelectSlot(k);
+            cfg.Save();
+            UpdateHotkeyLabels();
+            UpdateSlotBar();
+            Flash("\"" + name + "\" is ready. Press Record or Add step.");
         }
 
         void SelectSlot(int k)
