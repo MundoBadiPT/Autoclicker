@@ -484,7 +484,7 @@ namespace AC
             var list = Parent as ScrollList;
             if (list == null || e.Button != MouseButtons.Left || Locked) return;
             if (OnHandle(e.Location)) list.BeginRowDrag(this, e.Location);
-            else if ((ModifierKeys & (Keys.Control | Keys.Shift)) != 0 && !Hit(e.Location)) list.ClickRow(this, ModifierKeys);
+            else if (!Hit(e.Location)) list.ClickRow(this, ModifierKeys);   // click the row itself: pick it (Ctrl / Shift: several)
         }
 
         void HandleCursor(MouseEventArgs e)
@@ -720,6 +720,8 @@ namespace AC
                 return 220;
             }
         }
+        /// <summary>The bottom edge of the row, under the controls: click to insert a step below.</summary>
+        RectangleF InsertStrip { get { return new RectangleF(Theme.SF(38), Height - Theme.SF(7), ControlsEnd - Theme.SF(38), Theme.SF(7)); } }
         bool NoteFits { get { return noteW > 0 && ControlsEnd - noteW - Theme.SF(4) >= Theme.SF(MinEnd); } }
         /// <summary>The note, as a tag after the details (click to edit).</summary>
         RectangleF NoteTag { get { return NoteFits ? new RectangleF(ControlsEnd - noteW, Mid(Theme.SF(22)), noteW, Theme.SF(22)) : RectangleF.Empty; } }
@@ -895,6 +897,7 @@ namespace AC
             if (RangeRect.Contains(p)) return 10;
             if (Icon(1).Contains(p)) return 4;
             if (NoteTag.Contains(p)) return 9;
+            if (InsertStrip.Contains(p)) return 12;
             return -1;
         }
 
@@ -920,6 +923,7 @@ namespace AC
                 else if (z == 4) t = "More: note, play from here, test, move, duplicate, copy, paste, delete";
                 else if (z == 8) t = S.Off ? "Turned off: the run skips this step. Click to turn it on." : "On. Click to turn it off (the run skips it, it stays here).";
                 else if (z == 9) t = "Click to edit the note";
+                else if (z == 12) t = "Insert a step below this one";
                 else if (z == 10) t = "Holds a random time in this range. Click to change.";
                 else if (z == 11) t = "The check, like hp < 30 or gold >= 1000. Click to change.";
                 else if (z == 1 && S.Kind == StepKind.ReadNumber) t = "123: the first number it reads.  x/y %: \"45/150\" becomes 30 (percent), good for HP bars";
@@ -980,6 +984,7 @@ namespace AC
                 case 9: Raise("note"); break;
                 case 10: Raise("range"); break;
                 case 11: Raise("cond"); break;
+                case 12: Raise("insert"); break;
             }
         }
 
@@ -1257,6 +1262,15 @@ namespace AC
                     Theme.DrawText(g, "from", Theme.F(11.5f), Theme.Muted, Strip(Theme.SF(116), Theme.SF(36)), StringAlignment.Near);
                     Theme.DrawText(g, "×", Theme.F(13f, true), Theme.Muted, Strip(Theme.SF(234), Theme.SF(16)));
                 }
+            }
+
+            if (zone == 12 && !Locked)
+            {
+                var st = InsertStrip;
+                using (var b = new SolidBrush(Theme.Accent2)) g.FillRectangle(b, st.X, Height - Theme.SF(2), st.Width, Theme.SF(2));
+                var lab = new RectangleF(st.X, Height - Theme.SF(14), Theme.SF(84), Theme.SF(14));   // under the kind (the row draws it, so nothing covers it)
+                using (var b = new SolidBrush(Theme.Accent2)) g.FillRectangle(b, lab);
+                Theme.DrawText(g, "+ insert step", Theme.F(9.5f, true), Theme.Bg, lab);
             }
 
             for (int k = 0; k < IconCount; k++)
