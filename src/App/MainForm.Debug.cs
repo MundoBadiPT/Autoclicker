@@ -32,7 +32,6 @@ namespace AC
             debugForm.NextRequested += ClickEngine.DebugNext;
             debugForm.RunOnRequested += () => { ClickEngine.DebugRunOn(); Flash("Running on by itself"); };
             debugForm.StopRequested += ClickEngine.Stop;
-            debugForm.AskAiRequested += AskAiFromDebug;
         }
 
         /// <summary>Called by Tick: shows the step-by-step window while a debug run goes on, and hides it after.</summary>

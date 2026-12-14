@@ -60,15 +60,13 @@ namespace AC
         public Point FailsafeCorner;
         public bool TimeSteps;        // keep a per-step timing report (off for tests)
         public bool Debug;            // step by step: wait for Next before every step
-        public AiRun Ai;              // an AI Pilot run: the AI plays instead of a macro (null = a normal run)
-        public Func<string, AiRun> RescueFor;   // a Wait for picture step ran out of time: an AI run to get the picture back (null = off)
     }
 
     enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4, Picture = 5, GameClosed = 6, Counter = 7 }
 
 #pragma warning disable 649, 169
     /// <summary>Sends mouse clicks on a background thread with precise timing.</summary>
-    static partial class ClickEngine
+    static class ClickEngine
     {
         [StructLayout(LayoutKind.Sequential)]
         struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
@@ -404,7 +402,6 @@ namespace AC
                 counterNow = 0; counterGoal = 0;
                 if (!running) return;
                 runSw.Start();
-                if (job.Ai != null) { AiLoop(job); return; }
                 if (job.Mode == 3) { FindLoop(job); return; }
                 if (job.Mode == 4) { MacroLoop(job); return; }
 
@@ -1123,7 +1120,6 @@ namespace AC
         static void WaitForImage(MacroStep st, ClickJob job, Action releaseHeld, Action pressHeld)
         {
             var sw = Stopwatch.StartNew();
-            bool rescued = false;
             while (running && !TimeUp())
             {
                 if (PauseGate(releaseHeld, pressHeld)) sw.Restart();
@@ -1145,13 +1141,7 @@ namespace AC
                     }
                     return;
                 }
-                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms)
-                {
-                    // the AI gets one go at bringing the picture back, then the step waits its time again
-                    if (!rescued && st.Button == 0 && AiRescue(st, job, releaseHeld, pressHeld)) { rescued = true; sw.Restart(); continue; }
-                    stepNote = (stepNote != null && stepNote.StartsWith("AI rescue", StringComparison.Ordinal) ? stepNote + "; " : "") + "gave up, the time limit passed";
-                    return;
-                }
+                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "gave up, the time limit passed"; return; }
                 SleepI(40);
             }
         }
