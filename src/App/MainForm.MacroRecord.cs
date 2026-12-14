@@ -112,7 +112,7 @@ namespace AC
             if (live)
             {
                 long r = ClickEngine.Rounds;
-                long limit = tglLimit.Checked ? (long)stepLimit.Value : 0;
+                long limit = cfg.LimitOn ? (long)cfg.Limit : 0;
                 int cur = ClickEngine.CurrentPoint;
                 string t = "Playing round " + (r + 1).ToString("#,##0") + (limit > 0 ? " of " + limit.ToString("#,##0") : "")
                          + (cur >= 0 ? ", step " + (cur + 1) : "");
