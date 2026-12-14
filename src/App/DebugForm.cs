@@ -7,11 +7,11 @@ namespace AC
     /// <summary>Step by step: a small window on top that shows the next step, what the last one did and the variables.</summary>
     class DebugForm : Form
     {
-        public PillButton Next, RunOn, StopBtn, AskAi;
+        public PillButton Next, RunOn, StopBtn;
         readonly TextLabel title, next, last, vars;
         public const int W = 400, H = 222;
 
-        public event Action NextRequested, RunOnRequested, StopRequested, AskAiRequested;
+        public event Action NextRequested, RunOnRequested, StopRequested;
 
         public DebugForm()
         {
@@ -26,9 +26,7 @@ namespace AC
             TopMost = true;
             ClientSize = new Size(Theme.S(W), Theme.S(H));
 
-            title = Put(new TextLabel { TextFont = Theme.F(13f, true), Text = "Step by step" }, 16, 10, W - 128, 24);
-            AskAi = Put(new PillButton { Text = "Ask AI", Icon = "spark", FontPx = 12f }, W - 106, 6, 94, 30);
-            AskAi.Pressed += (s, e) => { var h = AskAiRequested; if (h != null) h(); };
+            title = Put(new TextLabel { TextFont = Theme.F(13f, true), Text = "Step by step" }, 16, 10, W - 32, 24);
             Put(new TextLabel { TextFont = Theme.F(10f, true), Color = Theme.Faint, Text = "NEXT" }, 16, 40, 60, 18);
             next = Put(new TextLabel { TextFont = Theme.F(12f, true), Wrap = true, VAlign = StringAlignment.Near }, 80, 38, W - 96, 38);
             Put(new TextLabel { TextFont = Theme.F(10f, true), Color = Theme.Faint, Text = "LAST" }, 16, 82, 60, 18);
@@ -43,7 +41,6 @@ namespace AC
             StopBtn.Pressed += (s, e) => { var h = StopRequested; if (h != null) h(); };
             var tips = new ToolTip();
             tips.SetToolTip(RunOn, "Stop going step by step: the macro carries on by itself");
-            tips.SetToolTip(AskAi, "Stop here and ask the AI why this step isn't working (AI window, Fix)");
         }
 
         T Put<T>(T c, float x, float y, float w, float h) where T : Control
