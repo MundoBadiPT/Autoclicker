@@ -89,7 +89,7 @@ namespace AC
 
         static string OnOff(bool on) { return on ? "on" : "off"; }
 
-        static string Names(IEnumerable<string> names)
+        public static string Names(IEnumerable<string> names)
         {
             var l = names.ToList();
             if (l.Count == 0) return "none";
