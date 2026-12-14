@@ -778,6 +778,28 @@ namespace AC
             stepLimit.Decimals = 0;
             stepLimit.StepFn = v => v < 10 ? 1 : v < 100 ? 10 : v < 1000 ? 100 : 1000;
 
+            // Fitts's law: a row's label is part of its switch's target, so the whole row flips it
+            Action<Card, string, ToggleSwitch> tie = (card, text, t) =>
+            {
+                foreach (Control c in card.Controls)
+                {
+                    var tl = c as TextLabel; var il = c as InfoLabel;
+                    if (tl != null && tl.Text == text) { tl.IsLink = true; tl.Pressed += (s, e) => { if (!t.Locked) t.Checked = !t.Checked; }; }
+                    else if (il != null && il.Title == text) { il.Tappable = true; il.Pressed += (s, e) => { if (!t.Locked) t.Checked = !t.Checked; }; }
+                }
+            };
+            tie(cardSpeed, "Random", tglSpeedRange);
+            tie(cardOpt, "Double click", tglDouble);
+            tie(cardOpt, "Hold each click (seconds)", tglHold);
+            tie(cardTimer, "Run for (minutes)", tglRunFor);
+            tie(cardTimer, "Stop at (time)", tglStopAt);
+            tie(cardTimer, "Stop when it sees", tglStopImg);
+            tie(cardHuman, "Act more like a person", tglHuman);
+            tie(cardHuman, "Take short breaks", tglBreak);
+            tie(cardWin, "Spots follow the game window", tglFollowWin);
+            lblLimit.IsLink = true;
+            lblLimit.Pressed += (s, e) => { if (!tglLimit.Locked) tglLimit.Checked = !tglLimit.Checked; };
+
             // fold state is remembered; summaries follow every change
             var folds = new[] { cardOpt, cardTimer, cardHuman, cardWin };
             for (int i = 0; i < folds.Length; i++)

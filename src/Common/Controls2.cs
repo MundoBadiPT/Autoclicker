@@ -243,12 +243,14 @@ namespace AC
     public class InfoLabel : SkControl
     {
         public string Title = "", Sub = "";
-        public override bool Clickable { get { return false; } }
+        /// <summary>Clicking it does something (like flipping the switch on its row).</summary>
+        public bool Tappable;
+        public override bool Clickable { get { return Tappable; } }
 
         protected override void Draw(Graphics g)
         {
             float half = Height / 2f;
-            Theme.DrawText(g, Title, Theme.F(13f, true), Theme.Fade(Theme.Text, Alpha),
+            Theme.DrawText(g, Title, Theme.F(13f, true), Theme.Fade(Tappable && hover && !Locked ? Theme.Accent2 : Theme.Text, Alpha),
                 new RectangleF(0, 0, Width, half + Theme.SF(1)), StringAlignment.Near, StringAlignment.Far);
             Theme.DrawText(g, Sub, Theme.F(11.5f), Theme.Fade(Theme.Muted, Alpha),
                 new RectangleF(0, half + Theme.SF(1), Width, half), StringAlignment.Near, StringAlignment.Near);
