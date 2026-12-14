@@ -33,13 +33,15 @@ namespace AC
         public int Target;      // Repeat: go back to this step number (1 = first)
         public int Color;       // Wait for color / If color: RGB
         public int Ms2;         // Wait: random up to this (when bigger than Ms)
+        public bool Off;        // turned off: the run skips it (kept in the list)
+        public string Note = "";  // short label shown on the step
         // Wait for image: Text = image name, Button 0 appears / 1 disappears, Count 1 = click it when found, Ms = time limit
         // If: Button 0 image is on screen / 1 image isn't / 2 pixel is color / 3 pixel isn't, Target = go to step, image in Text or pixel in X,Y,Color
 
         public MacroStep Clone()
         {
             return new MacroStep { Kind = Kind, Vk = Vk, Mods = Mods, Ms = Ms, Button = Button, Text = Text, At = At,
-                X = X, Y = Y, X2 = X2, Y2 = Y2, Count = Count, Target = Target, Color = Color, Ms2 = Ms2 };
+                X = X, Y = Y, X2 = X2, Y2 = Y2, Count = Count, Target = Target, Color = Color, Ms2 = Ms2, Off = Off, Note = Note };
         }
 
         public bool NeedsKey { get { return Kind == StepKind.Press || Kind == StepKind.Hold || Kind == StepKind.Down || Kind == StepKind.Up; } }
@@ -409,11 +411,22 @@ namespace AC
                 st.At = F(6) != 0; st.X = F(7); st.Y = F(8); st.X2 = F(9); st.Y2 = F(10);
                 st.Count = Math.Max(0, F(11)); st.Target = Math.Max(0, F(12)); st.Color = F(13) & 0xFFFFFF;
                 st.Ms2 = Math.Max(0, F(14));
+                // newer fields (v1.13): flags (1 = off), note
+                st.Off = (F(15) & 1) != 0;
+                st.Note = B64(f, 16);
                 if (st.Kind == StepKind.If) st.Button = Math.Max(0, Math.Min(3, btn));
                 if (st.Kind == StepKind.Counter) st.Button = btn == 1 ? 1 : 0;
                 list.Add(st);
             }
             return list;
+        }
+
+        public const int NoteMax = 40;
+
+        static string B64(string[] f, int i)
+        {
+            if (f.Length <= i || f[i].Length == 0) return "";
+            try { return OneLine(Encoding.UTF8.GetString(Convert.FromBase64String(f[i]))); } catch { return ""; }
         }
 
         const string CodePrefix = "AUTOCLICKER-MACRO-1:";
@@ -499,7 +512,8 @@ namespace AC
         {
             return string.Join(";", steps.Select(st => (int)st.Kind + "," + st.Vk + "," + st.Mods + "," + st.Ms + "," + st.Button + ","
                 + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Text ?? "")) + ","
-                + (st.At ? 1 : 0) + "," + st.X + "," + st.Y + "," + st.X2 + "," + st.Y2 + "," + st.Count + "," + st.Target + "," + st.Color + "," + st.Ms2));
+                + (st.At ? 1 : 0) + "," + st.X + "," + st.Y + "," + st.X2 + "," + st.Y2 + "," + st.Count + "," + st.Target + "," + st.Color + "," + st.Ms2
+                + "," + (st.Off ? 1 : 0) + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Note ?? ""))));
         }
 
         List<string> SessionLines()

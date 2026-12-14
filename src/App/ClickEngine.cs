@@ -595,7 +595,8 @@ namespace AC
                     current = idx;
 
                     int jump = -1;
-                    if (st.Kind == StepKind.Repeat)
+                    if (st.Off) { }   // turned off: skip it
+                    else if (st.Kind == StepKind.Repeat)
                     {
                         Interlocked.Increment(ref clicks);
                         if (idx > 0 && repeats[idx] < Math.Max(1, st.Count) - 1)
@@ -882,6 +883,17 @@ namespace AC
         /// <summary>One key down or up, sent by scan code (what games read), marked as Autoclicker's own.</summary>
         static void Key(int vk, bool up)
         {
+            if (vk == 0x05 || vk == 0x06)
+            {
+                // Mouse 4 / Mouse 5 (side buttons): a mouse event, not a key
+                var m = new INPUT[1];
+                m[0].type = 0;
+                m[0].mi.dwFlags = up ? 0x0100u : 0x0080u;           // XUP / XDOWN
+                m[0].mi.mouseData = vk == 0x05 ? 1u : 2u;           // XBUTTON1 / XBUTTON2
+                m[0].mi.dwExtraInfo = KeyHook.OwnMarker;
+                SendInput(1, m, Marshal.SizeOf(typeof(INPUT)));
+                return;
+            }
             var k = new INPUTK[1];
             k[0].type = 1;
             k[0].ki.dwExtraInfo = KeyHook.OwnMarker;

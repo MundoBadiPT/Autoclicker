@@ -160,6 +160,10 @@ namespace AC
         bool runMacro;              // the current run plays a macro
         int runSlot = -1;           // which macro slot it plays
         int runStepCount;
+        string[] runNotes = new string[0];   // the notes of the running macro's steps
+
+        /// <summary>" (note)" for the step the run is on, or nothing.</summary>
+        string RunNote(int i) { return i >= 0 && i < runNotes.Length && runNotes[i].Length > 0 ? " (" + runNotes[i] + ")" : ""; }
         int slotOverride = -1;      // set by a slot hotkey: play that slot
 
         /// <summary>Show macro status: while running, if a macro is playing; otherwise if Macro mode is chosen.</summary>
@@ -1221,7 +1225,7 @@ namespace AC
                 kcSlot[k] = hk.Add(new KeyCapture(), 316, 218 + 36 * k, 140, 30);
                 tips.SetToolTip(kcSlot[k], "Plays this macro from anywhere, whatever mode you're in. Press it again to stop.");
             }
-            hk.Add(new TextLabel { Text = "Click a key, then press the new one. Esc cancels, Backspace clears.", TextFont = Theme.F(11.5f), Color = Theme.Faint }, 16, 364, 440, 22);
+            hk.Add(new TextLabel { Text = "Click one, then press a key or Mouse 4/5. Esc cancels, Backspace clears.", TextFont = Theme.F(11.5f), Color = Theme.Faint }, 16, 364, 440, 22);
             foreach (var kc in AllKeyCaptures())
             {
                 kc.Namer = Settings.KeyName;
@@ -2464,9 +2468,12 @@ namespace AC
             CancelStepCapture();
             int n = cfg.Steps.Count;
             var rows = new List<Control>();
+            // a step with a note (or turned off) gives every row a line on top for it
+            bool band = cfg.Steps.Any(x => !string.IsNullOrEmpty(x.Note) || x.Off);
+            stepList.RowH = Theme.S(band ? 56 : 42);
             for (int i = 0; i < n; i++)
             {
-                var row = new StepRow(i, cfg.Steps[i], n);
+                var row = new StepRow(i, cfg.Steps[i], n, band);
                 row.Act += OnStepAction;
                 row.Locked = ClickEngine.IsRunning || recording;
                 rows.Add(row);
@@ -2499,6 +2506,12 @@ namespace AC
                 case "changed":
                     cfg.Save();
                     StepsCommitted(true, i);
+                    return;
+                case "toggle":
+                    SetStepsOff(new List<int> { i }, st[i].Off);   // the row already flipped it
+                    return;
+                case "note":
+                    EditStepNote(i);
                     return;
                 case "spot":
                     PickStepSpot(i);
@@ -2797,6 +2810,8 @@ namespace AC
                 add("Copy " + pick.Count + " steps", () => CopySteps(pick.Select(k => cfg.Steps[k]).ToList()), true);
                 add("Duplicate " + pick.Count + " steps", DuplicateSelected, cfg.Steps.Count + pick.Count <= 500);
                 add("Paste below", () => PasteSteps(pick.Last() + 1, false), HasCodeOnClipboard());
+                bool allOff = pick.All(k => cfg.Steps[k].Off);
+                add((allOff ? "Turn on " : "Turn off (skip) ") + pick.Count + " steps", () => SetStepsOff(pick, !allOff), true);
                 m.Items.Add(new ToolStripSeparator());
                 add("Delete " + pick.Count + " steps", () => DeleteSteps(pick), true);
                 m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
@@ -2807,6 +2822,9 @@ namespace AC
             add("Play from here", () => PlayFromStep(i), true);
             add("Test this step", () => TestStep(i), !flow);
             m.Items.Add(new ToolStripSeparator());
+            add(string.IsNullOrEmpty(row.S.Note) ? "Add a note..." : "Edit note...", () => EditStepNote(i), true);
+            add(row.S.Off ? "Turn on" : "Turn off (skip it)", () => SetStepsOff(new List<int> { i }, !row.S.Off), true);
+            m.Items.Add(new ToolStripSeparator());
             add("Duplicate", () => DuplicateStep(i), cfg.Steps.Count < 500);
             add("Copy", () => CopySteps(new List<MacroStep> { cfg.Steps[i] }), true);
             add("Paste below", () => PasteSteps(i + 1, false), HasCodeOnClipboard());
@@ -2814,6 +2832,38 @@ namespace AC
             add("Delete", () => OnStepAction(row, "delete"), true);
             m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
             m.Show(row, MenuPoint(row));
+        }
+
+        /// <summary>Turns steps off (the run skips them, they stay in the list) or back on.</summary>
+        void SetStepsOff(List<int> which, bool off)
+        {
+            if (ClickEngine.IsRunning || recording || which.Count == 0) return;
+            var sel = stepList.Selected.ToList();
+            foreach (int k in which) if (k >= 0 && k < cfg.Steps.Count) cfg.Steps[k].Off = off;
+            RebuildSteps();
+            if (sel.Count > 1) stepList.SetSelection(sel);
+            cfg.Save();
+            StepsCommitted();
+            Flash(which.Count == 1 ? "Step " + (which[0] + 1) + (off ? " is off. The run skips it." : " is on again")
+                                   : which.Count + " steps " + (off ? "turned off" : "turned on"));
+        }
+
+        /// <summary>A short note on a step, shown above it (like "sell loop" or "open shop").</summary>
+        void EditStepNote(int i)
+        {
+            if (i < 0 || i >= cfg.Steps.Count || ClickEngine.IsRunning || recording) return;
+            var st = cfg.Steps[i];
+            string t = PromptForm.Ask(this, "Note for step " + (i + 1), "A short label, like Sell loop or Open shop. Empty removes it.", st.Note ?? "", true);
+            if (t == null) return;
+            t = t.Replace("\r", " ").Replace("\n", " ").Trim();
+            if (t.Length > Settings.NoteMax) t = t.Substring(0, Settings.NoteMax);
+            if (t == (st.Note ?? "")) return;
+            st.Note = t;
+            RebuildSteps();
+            stepList.ScrollTo(i);
+            cfg.Save();
+            StepsCommitted();
+            Flash(t.Length == 0 ? "Note removed" : "Step " + (i + 1) + ": \"" + t + "\"");
         }
 
         void PlayFromStep(int i)
@@ -2830,6 +2880,7 @@ namespace AC
         {
             if (i < 0 || i >= cfg.Steps.Count) return;
             testStepOverride = cfg.Steps[i].Clone();
+            testStepOverride.Off = false;   // testing a turned-off step still runs it once
             startedFromButton = true;
             Flash("Testing step " + (i + 1) + " once");
             StartClicking(1000);
@@ -3214,7 +3265,8 @@ namespace AC
                     for (int i = 0; i < steps.Count; i++)
                     {
                         var st = steps[i];
-                        string n = "Step " + (i + 1) + ": ";
+                        if (st.Off) continue;
+                        string n = "Step " + (i + 1) + (string.IsNullOrEmpty(st.Note) ? "" : " (" + st.Note + ")") + ": ";
                         Point? at = st.At ? new Point(st.X, st.Y) : (Point?)null;
                         string what;
                         int ms = 700;
@@ -3467,7 +3519,7 @@ namespace AC
             else if (ClickEngine.Paused) { text = "Paused \u00b7 " + Settings.KeyName(cfg.HkPause) + " resumes"; dot = Color.FromArgb(255, 196, 77); }
             else if (ClickEngine.BreakMsLeft >= 0) { text = "Short break \u00b7 back in " + Dur(ClickEngine.BreakMsLeft + 999); dot = Theme.Accent2; }
             else if (ClickEngine.TouchPaused) { text = "Paused \u00b7 you're using the mouse"; dot = Color.FromArgb(255, 196, 77); }
-            else if (MacroUi) text = RunLabel() + "Step " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + runStepCount + " \u00b7 round " + (ClickEngine.Rounds + 1);
+            else if (MacroUi) text = RunLabel() + "Step " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + runStepCount + RunNote(ClickEngine.CurrentPoint) + " \u00b7 round " + (ClickEngine.Rounds + 1);
             else if (seq) text = "Point " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + cfg.Points.Count + " \u00b7 " + count + " " + cap;
             else if (segMode.SelectedIndex == 3) text = "Finding images \u00b7 " + ClickEngine.Finds + " found";
             else text = "Clicking \u00b7 " + count + " " + cap;
@@ -4019,6 +4071,7 @@ namespace AC
                 return;
             }
             if (ours) return;   // keys typed into Autoclicker itself aren't part of the macro
+            if ((vk == 0x05 || vk == 0x06) && !cfg.RecordMouse) return;   // mouse side buttons count as mouse
             if (rec.Count >= 4000) { StopRecording(); return; }
             rec.Add(new MacroRecorder.Ev { Vk = vk, Down = down, T = t });
         }
@@ -4613,8 +4666,8 @@ namespace AC
             if (macro || testStep != null)
             {
                 RefreshTargets();
-                int noImg = macroSteps.FindIndex(st => st.NeedsImage && string.IsNullOrEmpty(st.Text));
-                int lost = macroSteps.FindIndex(st => st.NeedsImage && !string.IsNullOrEmpty(st.Text) && !targets.Any(t => t.Name == st.Text));
+                int noImg = macroSteps.FindIndex(st => !st.Off && st.NeedsImage && string.IsNullOrEmpty(st.Text));
+                int lost = macroSteps.FindIndex(st => !st.Off && st.NeedsImage && !string.IsNullOrEmpty(st.Text) && !targets.Any(t => t.Name == st.Text));
                 string imgProblem = noImg >= 0 ? "Step " + (noImg + 1) + " needs a picture"
                                   : lost >= 0 ? "Step " + (lost + 1) + ": the picture \"" + macroSteps[lost].Text + "\" isn't in your Images folder" : null;
                 if (imgProblem != null && testStep == null)
@@ -4628,8 +4681,8 @@ namespace AC
             if (macro && testStep == null)
             {
                 string problem = null;
-                int bad = macroSteps.FindIndex(st => (st.Kind == StepKind.Press || st.Kind == StepKind.Hold || st.Kind == StepKind.Down || st.Kind == StepKind.Up) && st.Vk <= 0);
-                int noSpot = macroSteps.FindIndex(st => st.NeedsSpot && !st.At);
+                int bad = macroSteps.FindIndex(st => !st.Off && (st.Kind == StepKind.Press || st.Kind == StepKind.Hold || st.Kind == StepKind.Down || st.Kind == StepKind.Up) && st.Vk <= 0);
+                int noSpot = macroSteps.FindIndex(st => !st.Off && st.NeedsSpot && !st.At);
                 if (macroSteps.Count == 0) problem = cfg.SlotNames[slot] + " has no steps yet (Macro tab)";
                 if (slot != cfg.CurSlot && (bad >= 0 || noSpot >= 0)) problem = cfg.SlotNames[slot] + ": " + (bad >= 0 ? "step " + (bad + 1) + " has no key yet" : "step " + (noSpot + 1) + " needs a spot");
                 else if (bad >= 0) problem = "Step " + (bad + 1) + " has no key yet";
@@ -4743,6 +4796,7 @@ namespace AC
                     : new[] { "Follow mouse", "Fixed spot", "Sequence", "Find image", "Macro" }[Math.Max(0, Math.Min(4, cfg.Mode))];
             runSlot = testStep != null ? cfg.CurSlot : macro ? slot : -1;
             runStepCount = job.Steps.Length;
+            runNotes = job.Steps.Select(x => x.Note ?? "").ToArray();
             lastFinds = 0;
             lastEnd = EndReason.User;
             everRan = true;
@@ -5033,7 +5087,7 @@ namespace AC
                 if (MacroUi)
                 {
                     int cp = Math.Max(0, ClickEngine.CurrentPoint);
-                    status = RunLabel() + "Step " + (cp + 1) + " of " + runStepCount + "  ·  round " + (ClickEngine.Rounds + 1);
+                    status = RunLabel() + "Step " + (cp + 1) + " of " + runStepCount + RunNote(cp) + "  ·  round " + (ClickEngine.Rounds + 1);
                 }
                 else if (seq)
                 {
