@@ -535,9 +535,11 @@ namespace AC
         /// <summary>A macro's name by its number (set by the main window), for "Run macro" steps.</summary>
         public static Func<int, string> SlotName = k => "Macro " + (k + 1);
         static readonly string[] BtnNames = { "Left", "Right", "Middle" };
-        static readonly string[] IconKinds = { "box", "up", "down", "more" };
+        static readonly string[] IconKinds = { "box", "more" };
         /// <summary>True when the list leaves room above each step for its note (some step has one).</summary>
         readonly bool band;
+        /// <summary>Width of the note tag on the right of the details (0: no note).</summary>
+        readonly float noteW;
 
         public event Action<StepRow, string> Act;
 
@@ -548,7 +550,9 @@ namespace AC
         {
             Index = index;
             S = s;
-            band = noteBand;
+            band = false;   // notes are a tag inside the row now (one-line rows)
+            if (!string.IsNullOrEmpty(s.Note))
+                noteW = Math.Min(Theme.SF(96), TextRenderer.MeasureText(s.Note, Theme.F(10.5f, true), Size.Empty, TextFormatFlags.NoPadding).Width + Theme.SF(14));
             AccessibleName = "Step " + (index + 1) + ": " + KindNames[(int)s.Kind] + (s.NeedsKey && s.Vk > 0 ? " " + MacroStep.KeyText(s.Vk, s.Mods) : "")
                 + (string.IsNullOrEmpty(s.Note) ? "" : ", note: " + s.Note) + (s.Off ? ", turned off" : "");
             AccessibleRole = AccessibleRole.ListItem;
@@ -695,8 +699,30 @@ namespace AC
 
         void Raise(string w) { var h = Act; if (h != null) h(this, w); }
 
-        const int IconCount = 4;
-        float DetailsEnd { get { return Width - Theme.SF(8) - IconCount * Theme.SF(23) - Theme.SF(6); } }
+        const int IconCount = 2;
+        float SwitchW { get { return Theme.SF(46); } }
+        float MenuW { get { return Theme.SF(34); } }
+        /// <summary>Right end of the step's own controls (the note tag, then the switch and menu columns, are after it).</summary>
+        float DetailsEnd { get { return ControlsEnd - (NoteFits ? noteW + Theme.SF(4) : 0f); } }
+        float ControlsEnd { get { return Width - SwitchW - MenuW - Theme.SF(6); } }
+        /// <summary>The least room each kind needs for its controls (unscaled), so a note tag only takes what's spare.</summary>
+        float MinEnd
+        {
+            get
+            {
+                switch (S.Kind)
+                {
+                    case StepKind.Counter: case StepKind.If: case StepKind.Wait: case StepKind.Scroll: case StepKind.WaitColor: return 330;
+                    case StepKind.ReadNumber: case StepKind.WaitImage: case StepKind.FindAny: case StepKind.Hold: case StepKind.Repeat: return 314;
+                    case StepKind.WaitWindow: return 270;
+                    case StepKind.Click: case StepKind.Drag: return 280;
+                }
+                return 220;
+            }
+        }
+        bool NoteFits { get { return noteW > 0 && ControlsEnd - noteW - Theme.SF(4) >= Theme.SF(MinEnd); } }
+        /// <summary>The note, as a tag after the details (click to edit).</summary>
+        RectangleF NoteTag { get { return NoteFits ? new RectangleF(ControlsEnd - noteW, Mid(Theme.SF(22)), noteW, Theme.SF(22)) : RectangleF.Empty; } }
         /// <summary>Top of the controls: below the note line when the list shows notes.</summary>
         float Top0 { get { return band ? Theme.SF(15) : 0f; } }
         /// <summary>A full-height strip of the controls area (for labels between controls).</summary>
@@ -707,8 +733,8 @@ namespace AC
         RectangleF KindPill { get { return new RectangleF(Theme.SF(38), PillY, Theme.SF(72), Theme.SF(28)); } }
         /// <summary>The note line above the controls (only with <see cref="band"/>).</summary>
         RectangleF NoteRect { get { return band ? new RectangleF(Theme.SF(38), Theme.SF(1), Math.Max(Theme.SF(40), DetailsEnd - Theme.SF(38)), Theme.SF(15)) : RectangleF.Empty; } }
-        /// <summary>Icons on the right: 0 on/off box, 1 up, 2 down, 3 more.</summary>
-        RectangleF Icon(int k) { float s = Theme.SF(22); return new RectangleF(Width - Theme.SF(6) - (IconCount - k) * Theme.SF(23), Mid(s), s, s); }
+        /// <summary>Full-height columns on the right (Fitts: big targets): 0 on/off switch, 1 the menu.</summary>
+        RectangleF Icon(int k) { return k == 0 ? new RectangleF(Width - MenuW - SwitchW, 0, SwitchW, Height) : new RectangleF(Width - MenuW, 0, MenuW, Height); }
 
         /// <summary>Left / Right (Click, Drag), Down / Up (Scroll), Becomes / Changes (Wait for color).</summary>
         RectangleF OptPill
@@ -867,19 +893,14 @@ namespace AC
             if (Icon(0).Contains(p)) return 8;
             if (CondPill.Contains(p)) return 11;
             if (RangeRect.Contains(p)) return 10;
-            for (int k = 1; k < IconCount; k++) if (Icon(k).Contains(p)) return 1 + k;
-            if (band && !string.IsNullOrEmpty(S.Note) && NoteRect.Contains(p)) return 9;
+            if (Icon(1).Contains(p)) return 4;
+            if (NoteTag.Contains(p)) return 9;
             return -1;
         }
 
-        static int IconZone(int k) { return k == 0 ? 8 : 1 + k; }
+        static int IconZone(int k) { return k == 0 ? 8 : 4; }
 
-        bool ZoneOn(int z)
-        {
-            if (z == 2) return Index > 0;
-            if (z == 3) return !isLast;
-            return z >= 0;
-        }
+        bool ZoneOn(int z) { return z >= 0; }
 
         protected override bool Hit(Point p) { int z = ZoneAt(p); return z >= 0 && ZoneOn(z); }
 
@@ -896,7 +917,7 @@ namespace AC
                 else if (z == 1 && S.Kind == StepKind.WaitColor) t = S.Button == 0 ? "Waits until the pixel becomes this color" : "Waits until the pixel is no longer this color";
                 else if (z == 0) t = "Change what this step does";
                 else if (z == 7) t = "Pick the picture (from your Images folder, or capture a new one)";
-                else if (z == 4) t = "More: note, play from here, test, duplicate, copy, paste, delete";
+                else if (z == 4) t = "More: note, play from here, test, move, duplicate, copy, paste, delete";
                 else if (z == 8) t = S.Off ? "Turned off: the run skips this step. Click to turn it on." : "On. Click to turn it off (the run skips it, it stays here).";
                 else if (z == 9) t = "Click to edit the note";
                 else if (z == 10) t = "Holds a random time in this range. Click to change.";
@@ -904,6 +925,7 @@ namespace AC
                 else if (z == 1 && S.Kind == StepKind.ReadNumber) t = "123: the first number it reads.  x/y %: \"45/150\" becomes 30 (percent), good for HP bars";
                 else if (z == 5 && S.Kind == StepKind.ReadNumber) t = "Drag a box around the number on screen";
                 else if (S.IsJump && !string.IsNullOrEmpty(S.Goto) && z < 0) t = "Goes to the step with the note \"" + S.Goto + "\", wherever it is";
+                else if (z < 0 && !string.IsNullOrEmpty(S.Note)) t = "Note: " + S.Note + (NoteFits ? "" : "  (the menu edits it)");
                 else if (z == 1 && S.Kind == StepKind.WaitImage) t = "Wait until it appears, appears and click it, or disappears";
                 else if (z == 1 && S.Kind == StepKind.If) t = "What to check: a picture on screen, or a pixel's color";
                 else if (z == 1 && S.Kind == StepKind.Counter) t = "When the count is reached: stop the run, or go to a step";
@@ -1121,6 +1143,25 @@ namespace AC
                 Color nc = zone == 9 && !Locked ? Theme.Text : S.Off && string.IsNullOrEmpty(S.Note) ? Theme.Faint : Theme.Accent2;
                 Theme.DrawText(g, nt, Theme.F(10f, true), Theme.Fade(nc, Alpha), nr, StringAlignment.Near);
             }
+            if (!string.IsNullOrEmpty(S.Note))
+            {
+                var tg = NoteTag;
+                if (!tg.IsEmpty)
+                {
+                    // the note as a tag after the details
+                    using (var b = new SolidBrush(Theme.Fade(Theme.Accent2, (zone == 9 && !Locked ? 0.24f : 0.13f) * Alpha))) g.FillRectangle(b, tg);
+                    using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Center })
+                    using (var b = new SolidBrush(Theme.Fade(Theme.Accent2, Alpha)))
+                        g.DrawString(S.Note, Theme.F(10.5f, true), b, tg, sf);
+                }
+                else
+                {
+                    // no room on this kind of step: a small corner flag (hover the row for the note)
+                    float f = Theme.SF(8);
+                    using (var b = new SolidBrush(Theme.Fade(Theme.Accent2, Alpha)))
+                        g.FillPolygon(b, new[] { new PointF(0, 0), new PointF(f, 0), new PointF(0, f) });
+                }
+            }
 
             var op = OptPill;
             if (!op.IsEmpty)
@@ -1224,35 +1265,38 @@ namespace AC
                 int z = IconZone(k);
                 bool en = ZoneOn(z) && !Locked;
                 bool hz = zone == z && en;
-                if (hz) using (var b = new SolidBrush(Theme.TrackHover)) Theme.FillDot(g, b, ir);
+                if (hz) using (var b = new SolidBrush(Theme.Fade(Theme.TrackHover, 0.7f))) g.FillRectangle(b, ir);
                 Color c = !en ? Theme.Fade(Theme.Faint, 0.5f) : hz ? Theme.Text : Theme.Muted;
-                if (k == 0) DrawOnBox(g, ir, en, hz);
-                else Glyphs.Draw(g, IconKinds[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(13), c);
+                if (k == 0) DrawOnSwitch(g, ir, en);
+                else
+                {
+                    using (var pen = new Pen(Theme.Fade(Theme.Line, Alpha), 1f)) g.DrawLine(pen, ir.X, ir.Y + Theme.SF(8), ir.X, ir.Bottom - Theme.SF(8));
+                    Glyphs.Draw(g, IconKinds[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(13), c);
+                }
             }
         }
 
-        /// <summary>The on/off checkbox: filled with a tick when the step runs, an empty box when it's skipped.</summary>
-        void DrawOnBox(Graphics g, RectangleF ir, bool en, bool hot)
+        /// <summary>The on/off switch: a small pill with a round knob (switches keep their original look).</summary>
+        void DrawOnSwitch(Graphics g, RectangleF col, bool en)
         {
-            float d = Theme.SF(13);
-            var r = new RectangleF(ir.X + (ir.Width - d) / 2f, ir.Y + (ir.Height - d) / 2f, d, d);
+            float w = Theme.SF(30), h = Theme.SF(18);
+            var sw = new RectangleF(col.X + (col.Width - w) / 2f, col.Y + (col.Height - h) / 2f, w, h);
+            float a = en ? Alpha : 0.5f;
+            bool sq = Theme.Square; Theme.Square = false;
             var old = g.SmoothingMode;
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            float a = en ? 1f : 0.5f;
-            using (var path = Theme.Round(r, Theme.SF(3)))
+            try
             {
-                if (!S.Off)
+                using (var path = Theme.Round(sw, h / 2f))
                 {
-                    using (var b = new SolidBrush(Theme.Fade(Theme.Accent2, a * (hot ? 1f : 0.85f)))) g.FillPath(b, path);
-                    using (var pen = new Pen(Theme.Fade(Color.White, a), Math.Max(1.4f, Theme.SF(1.6f))))
-                    {
-                        pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                        g.DrawLines(pen, new[] { new PointF(r.X + d * 0.24f, r.Y + d * 0.52f), new PointF(r.X + d * 0.43f, r.Y + d * 0.72f), new PointF(r.X + d * 0.78f, r.Y + d * 0.3f) });
-                    }
+                    if (S.Off) using (var b = new SolidBrush(Theme.Fade(Theme.SwitchOff, a))) g.FillPath(b, path);
+                    else using (var b = Theme.Grad(sw, false, a)) g.FillPath(b, path);
                 }
-                else using (var pen = new Pen(Theme.Fade(hot ? Theme.Text : Theme.Muted, a), Math.Max(1.2f, Theme.SF(1.3f)))) g.DrawPath(pen, path);
+                float k = Theme.SF(12);
+                using (var b = new SolidBrush(Theme.Fade(Color.White, a)))
+                    g.FillEllipse(b, S.Off ? sw.X + Theme.SF(3) : sw.Right - Theme.SF(3) - k, sw.Y + (h - k) / 2f, k, k);
             }
-            g.SmoothingMode = old;
+            finally { Theme.Square = sq; g.SmoothingMode = old; }
         }
     }
 }

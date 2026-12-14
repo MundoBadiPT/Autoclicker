@@ -213,7 +213,10 @@ namespace AC
         MiniForm mini;
         MouseHook mhook;
         ToggleSwitch tglRecMouse;
-        PillButton btnLogs, btnReport, btnUndo, btnShare, btnTiming;
+        PillButton btnLogs, btnReport, btnUndo, btnShare, btnTiming, btnRedo, btnTextView;
+        FlowGutter flowGutter;
+        Card cardPlay;
+        ScrollPanel keysScroll;
         bool wasPaused, whatsNewPending;
         Stepper stepSpeedM;
         ToggleSwitch tglAwayK, tglAway, tglOverlay;
@@ -585,9 +588,10 @@ namespace AC
             BuildClickPage(clickScroll.Content);
             BuildSequencePage(pages[TabSequence]);
             BuildImagePage(pages[TabImage]);
-            var keysScroll = At(pages[TabKeys], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
-            keysScroll.ContentHeight = 514;
+            keysScroll = At(pages[TabKeys], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
+            keysScroll.ContentHeight = 460;
             BuildKeysPage(keysScroll.Content);
+            LayoutKeysPage();
             BuildSessionsPage(pages[TabSessions]);
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
             setScroll.ContentHeight = 1812 + 168 + 36 * (Settings.SlotCount - 4) + 36 + 98 + 44;   // + session hotkey row, + Portable card, + Your theme row
@@ -2312,6 +2316,7 @@ namespace AC
         {
             if (startSummary == null || cardWin == null || segMode == null || stopAtBox == null) return;
             startSummary.Sentence = StartSentence();
+            RefreshMacroSummary();
             int m = segMode.SelectedIndex;
 
             string btn = new[] { "Left", "Right", "Middle" }[Math.Max(0, Math.Min(2, segButton.SelectedIndex))];
@@ -2567,7 +2572,30 @@ namespace AC
 
         void BuildKeysPage(Control pg)
         {
-            var card = At(pg, new Card { Title = "KEYBOARD & MOUSE MACRO" }, 0, 0, 472, 332, Theme.Bg);
+            // the macro and its steps fill the tab; the playback options fold away below
+            var card = At(pg, new Card { Title = "MACRO" }, 0, 0, 472, 408, Theme.Bg);
+
+            // tools, in one row of square buttons
+            btnUndo = card.Add(new PillButton { Icon = "undo" }, 100, 4, 36, 26);
+            btnUndo.Pressed += (s, e) => UndoSteps();
+            tips.SetToolTip(btnUndo, "Undo (Ctrl+Z)");
+            btnRedo = card.Add(new PillButton { Icon = "redo" }, 136, 4, 36, 26);
+            btnRedo.Pressed += (s, e) => RedoSteps();
+            tips.SetToolTip(btnRedo, "Redo (Ctrl+Y)");
+            btnTextView = card.Add(new PillButton { Text = "Text", Icon = "pencil" }, 178, 4, 64, 26);
+            btnTextView.Pressed += (s, e) => ShowTextView();
+            tips.SetToolTip(btnTextView, "Edit the macro as text, one step per line (Ctrl+T)");
+            btnDebug = card.Add(new PillButton { Text = "Debug", Icon = "eye" }, 242, 4, 72, 26);
+            btnDebug.Pressed += (s, e) => StartDebug();
+            tips.SetToolTip(btnDebug, "Play it step by step: Next runs one step and shows what it did and your variables");
+            btnTiming = card.Add(new PillButton { Text = "Timing", Icon = "chart" }, 314, 4, 76, 26);
+            btnTiming.Pressed += (s, e) => ShowTiming();
+            tips.SetToolTip(btnTiming, "How long each step took in the last run, slowest first");
+            btnShare = card.Add(new PillButton { Text = "Share", Icon = "share" }, 390, 4, 66, 26);
+            btnShare.Pressed += (s, e) => ShowShareMenu();
+            tips.SetToolTip(btnShare, "Copy this macro as a code, or paste one from a friend");
+            foreach (var b in new[] { btnUndo, btnRedo, btnTextView, btnDebug, btnTiming, btnShare }) b.FontPx = 11f;
+
             slotPicker = card.Add(new MacroPicker(), 16, 34, 298, 42);
             slotPicker.Pressed += (s, e) => ShowSlotPicker();
             tips.SetToolTip(slotPicker, "Pick which macro to edit and play. You have " + Settings.SlotCount + ".");
@@ -2577,55 +2605,47 @@ namespace AC
             btnSlotMenu = card.Add(new PillButton { Icon = "more" }, 416, 34, 40, 42);
             btnSlotMenu.Pressed += (s, e) => ShowSlotMenu();
             tips.SetToolTip(btnSlotMenu, "Rename this macro, give it a hotkey, copy or clear it");
-            keysInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 82, 100, 30);
-            btnUndo = card.Add(new PillButton { Text = "Undo", Icon = "undo" }, 120, 82, 66, 30);
-            btnUndo.FontPx = 11.5f;
-            btnUndo.Pressed += (s, e) => UndoSteps();
-            tips.SetToolTip(btnUndo, "Undo (Ctrl+Z). Redo: Ctrl+Y");
-            btnShare = card.Add(new PillButton { Text = "Share", Icon = "share" }, 376, 6, 80, 24);
-            btnShare.FontPx = 11f;
-            btnShare.Pressed += (s, e) => ShowShareMenu();
-            tips.SetToolTip(btnShare, "Copy this macro as a code, or paste one from a friend");
-            btnDebug = card.Add(new PillButton { Text = "Debug", Icon = "eye" }, 196, 6, 84, 24);
-            btnDebug.FontPx = 11f;
-            btnDebug.Pressed += (s, e) => StartDebug();
-            tips.SetToolTip(btnDebug, "Play it step by step: Next runs one step and shows what it did and your variables");
-            btnTiming = card.Add(new PillButton { Text = "Timing", Icon = "chart" }, 286, 6, 84, 24);
-            btnTiming.FontPx = 11f;
-            btnTiming.Pressed += (s, e) => ShowTiming();
-            tips.SetToolTip(btnTiming, "How long each step took in the last run, slowest first");
-            btnRecord = card.Add(new PillButton { Text = "Record", Icon = "record" }, 190, 82, 98, 30);
-            btnAddStep = card.Add(new PillButton { Text = "Add step", Icon = "plus", Primary = true }, 294, 82, 104, 30);
-            btnClearSteps = card.Add(new PillButton { Text = "Clear" }, 404, 82, 52, 30);
+
+            // what Start will do with it, then Record and Add step
+            keysInfo = card.Add(new TextLabel { TextFont = Theme.F(11.5f), Color = Theme.Muted, Wrap = true, Align = StringAlignment.Near }, 16, 82, 206, 34);
+            btnRecord = card.Add(new PillButton { Text = "Record", Icon = "record" }, 226, 82, 104, 34);
+            btnAddStep = card.Add(new PillButton { Text = "Add step", Icon = "plus", Primary = true }, 336, 82, 120, 34);
             tips.SetToolTip(btnRecord, "Records your keys (and mouse clicks, if that's on) with their real timing. Esc or your Start key stops.");
             tips.SetToolTip(btnAddStep, "Adds a step, then press the key for it");
 
-            float hx = 16;
-            card.Add(new TextLabel { Text = "#", TextFont = Theme.F(10.5f, true), Color = Theme.Faint, Align = StringAlignment.Center }, hx + 8, 122, 24, 16);
-            card.Add(new TextLabel { Text = "ACTION", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 40, 122, 70, 16);
-            card.Add(new TextLabel { Text = "KEY / DETAILS", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, hx + 118, 122, 140, 16);
-
+            // the steps, with arrows for loops and jumps on their left
+            flowGutter = card.Add(new FlowGutter { Steps = () => cfg.Steps }, 12, 124, 20, 276);
+            tips.SetToolTip(flowGutter, "Arrows show where Repeat (solid) and If, Counter or Find any (dashed) go");
             stepList = card.Add(new ScrollList
             {
                 RowH = Theme.S(42),
-                Gap = Theme.S(6),
+                Gap = Theme.S(4),
                 EmptyText = "No steps yet.\nPress Record and play in your game, or Add step.",
                 Reorderable = true
-            }, 16, 144, 440, 176);
+            }, 32, 124, 424, 276);
+            flowGutter.List = stepList;
+            stepList.Laid += (s, e) => flowGutter.Invalidate();
             stepList.Reordered += MoveSteps;
-            tips.SetToolTip(stepList, "Drag a step's number to move it. Ctrl or Shift click to pick several (Delete, Ctrl+C, Ctrl+D).");
+            tips.SetToolTip(stepList, "Drag a step's number to move it (or Alt+Up and Alt+Down). Ctrl or Shift click to pick several (Delete, Ctrl+C, Ctrl+D).");
 
-            var opt = At(pg, new Card { Title = "MACRO OPTIONS" }, 0, 342, 472, 114, Theme.Bg);
-            opt.Add(new TextLabel { Text = "Step gap (ms)" }, 16, 28, 104, 28);
-            stepGap = opt.Add(new Stepper(), 118, 28, 112, 28);
-            opt.Add(new TextLabel { Text = "Speed (\u00d7)" }, 248, 28, 82, 28);
-            stepSpeedM = opt.Add(new Stepper(), 330, 28, 126, 28);
-            opt.Add(new TextLabel { Text = "Record mouse too" }, 16, 58, 160, 26);
-            tglRecMouse = opt.Add(new ToggleSwitch(), 186, 59, 44, 24);
-            opt.Add(new TextLabel { Text = "Play with Start" }, 248, 58, 150, 26);
-            tglUseMacro = opt.Add(new ToggleSwitch(), 412, 59, 44, 24);
-            opt.Add(new TextLabel { Text = "Pause when another app is in front" }, 16, 84, 330, 26);
-            tglAwayK = opt.Add(new ToggleSwitch(), 412, 85, 44, 24);
+            var opt = cardPlay = At(pg, new Card { Title = "PLAYBACK", Foldable = true, OpenHeight = 140 }, 0, 416, 472, 140, Theme.Bg);
+            opt.Add(new TextLabel { Text = "Step gap (ms)" }, 16, 42, 104, 28);
+            stepGap = opt.Add(new Stepper(), 118, 42, 112, 28);
+            opt.Add(new TextLabel { Text = "Speed (\u00d7)" }, 248, 42, 82, 28);
+            stepSpeedM = opt.Add(new Stepper(), 330, 42, 126, 28);
+            opt.Add(new TextLabel { Text = "Record mouse too" }, 16, 74, 160, 30);
+            tglRecMouse = opt.Add(new ToggleSwitch(), 186, 77, 44, 24);
+            opt.Add(new TextLabel { Text = "Play with Start" }, 248, 74, 150, 30);
+            tglUseMacro = opt.Add(new ToggleSwitch(), 412, 77, 44, 24);
+            opt.Add(new TextLabel { Text = "Pause when another app is in front" }, 16, 104, 330, 30);
+            tglAwayK = opt.Add(new ToggleSwitch(), 412, 107, 44, 24);
+            cardPlay.Folded = (cfg.ClickFolds & 16) == 0;   // folded unless you opened it
+            cardPlay.FoldChanged += (s, e) =>
+            {
+                cfg.ClickFolds = cardPlay.Folded ? cfg.ClickFolds & ~16 : cfg.ClickFolds | 16;
+                cfg.Save();
+                LayoutKeysPage();
+            };
             stepSpeedM.Decimals = 2;
             stepSpeedM.SetRange(0.25, 4);
             stepSpeedM.StepFn = v => 0.25;
@@ -2645,9 +2665,55 @@ namespace AC
                 else if (!tglUseMacro.Checked && segMode.SelectedIndex == 4) segMode.SelectedIndex = lastNonMacro;
             };
 
+            stepGap.ValueChanged += (s, e) => RefreshMacroSummary();
+            stepSpeedM.ValueChanged += (s, e) => RefreshMacroSummary();
+            tglRecMouse.Changed += (s, e) => RefreshMacroSummary();
+            tglUseMacro.Changed += (s, e) => RefreshMacroSummary();
+
             btnRecord.Pressed += (s, e) => ToggleRecord();
             btnAddStep.Pressed += (s, e) => AddStep();
-            btnClearSteps.Pressed += (s, e) => ClearSteps();
+        }
+
+        /// <summary>Places the Playback card under the macro and sizes the page to them.</summary>
+        void LayoutKeysPage()
+        {
+            if (cardPlay == null || keysScroll == null) return;
+            var b = new Rectangle(cardPlay.Left, Theme.S(416), cardPlay.Width, Theme.S(cardPlay.WantHeight));
+            if (cardPlay.Bounds != b) cardPlay.Bounds = b;
+            keysScroll.ContentHeight = (int)(416 + cardPlay.WantHeight);
+        }
+
+        /// <summary>"13 steps, about 6.4 s a round, until you press F6", and the Playback card's summary.</summary>
+        void RefreshMacroSummary()
+        {
+            if (keysInfo == null || stepGap == null) return;
+            int n = cfg.Steps.Count, on = cfg.Steps.Count(x => !x.Off);
+            string t;
+            if (n == 0) t = "No steps yet. Record, or Add step.";
+            else
+            {
+                bool unsure;
+                double ms = MacroEstimate.RoundMs(cfg.Steps, stepGap.Value, stepSpeedM.Value, out unsure);
+                t = n + (n == 1 ? " step" : " steps") + (on < n ? " (" + (n - on) + " off)" : "")
+                  + ", " + (unsure ? "at least " : "about ") + MacroEstimate.Text(ms) + " a round";
+                if (segMode.SelectedIndex == 4)
+                {
+                    var stops = StopRules(true);
+                    t += stops.Count == 0 ? ", until you press " + Settings.KeyName(cfg.HkStart) : ", stops " + string.Join(" or ", stops);
+                }
+                else t += ". Turn on Play with Start to use it.";
+            }
+            if (keysInfo.Text != t) { keysInfo.Text = t; keysInfo.Invalidate(); }
+            if (cardPlay != null && tglRecMouse != null)
+            {
+                var parts = new List<string>();
+                parts.Add(stepGap.Value > 0 ? Num(stepGap.Value, "#,##0") + " ms gap" : "No gap");
+                parts.Add(Num(stepSpeedM.Value, "0.##") + "\u00d7 speed");
+                if (tglRecMouse.Checked) parts.Add("records mouse");
+                if (tglUseMacro.Checked) parts.Add("plays with Start");
+                string ps = string.Join("  \u00b7  ", parts);
+                if (cardPlay.Summary != ps) { cardPlay.Summary = ps; cardPlay.Invalidate(); }
+            }
         }
 
         void RebuildSteps()
@@ -2657,9 +2723,7 @@ namespace AC
             var rows = new List<Control>();
             MacroStep.ResolveJumps(cfg.Steps);   // jumps that name a step follow it to its new number
             MacroStep.BindJumps(cfg.Steps);
-            // a step with a note (or turned off) gives every row a line on top for it
-            bool band = cfg.Steps.Any(x => !string.IsNullOrEmpty(x.Note) || x.Off || x.Kind == StepKind.FindAny);
-            stepList.RowH = Theme.S(band ? 56 : 42);
+            bool band = false;   // one-line rows: notes are tags inside the row
             for (int i = 0; i < n; i++)
             {
                 var row = new StepRow(i, cfg.Steps[i], n, band);
@@ -2669,7 +2733,7 @@ namespace AC
             }
             stepList.SetRows(rows);
             lastActiveStep = -1;
-            keysInfo.Text = n == 0 ? "No steps yet" : n + (n == 1 ? " step" : " steps");
+            RefreshMacroSummary();
             SyncTextView();
             UpdateSlotBar();
             UpdateUndoButton();
@@ -2892,7 +2956,7 @@ namespace AC
 
         void ClearSteps()
         {
-            if (!clearStepsArmed)
+            if (btnClearSteps != null && !clearStepsArmed)
             {
                 clearStepsArmed = true;
                 btnClearSteps.Text = "Sure?";
@@ -2914,6 +2978,7 @@ namespace AC
         {
             clearStepsTimer.Stop();
             clearStepsArmed = false;
+            if (btnClearSteps == null) return;
             btnClearSteps.Text = "Clear";
             btnClearSteps.Danger = false;
             btnClearSteps.Invalidate();
@@ -2952,6 +3017,7 @@ namespace AC
         {
             if (btnUndo == null) return;
             btnUndo.Locked = undoStack.Count == 0 || ClickEngine.IsRunning || recording;
+            if (btnRedo != null) btnRedo.Locked = redoStack.Count == 0 || ClickEngine.IsRunning || recording;
         }
 
         void UndoSteps() { MoveHistory(undoStack, redoStack, "Undone"); }
@@ -2998,6 +3064,14 @@ namespace AC
                 if (keyData == Keys.Escape && stepList.SelectedCount > 0) { stepList.ClearSelection(); return true; }
                 if (keyData == (Keys.Control | Keys.C) && stepList.SelectedCount > 0) { CopySteps(stepList.Selected.Select(k => cfg.Steps[k]).ToList()); return true; }
                 if (keyData == (Keys.Control | Keys.D) && stepList.SelectedCount > 0) { DuplicateSelected(); return true; }
+                if ((keyData == (Keys.Alt | Keys.Up) || keyData == (Keys.Alt | Keys.Down)) && stepList.SelectedCount > 0)
+                {
+                    var pick = stepList.Selected.OrderBy(x => x).ToList();
+                    bool up = (keyData & Keys.KeyCode) == Keys.Up;
+                    int from = up ? pick[0] : pick[pick.Count - 1];
+                    if (up ? from > 0 : from < cfg.Steps.Count - 1) MoveSteps(from, from + (up ? -1 : 1));
+                    return true;
+                }
             }
             if (pages[TabKeys].Visible && !TypingInTextBox() && !ClickEngine.IsRunning && !recording)
             {
@@ -3073,6 +3147,8 @@ namespace AC
             }
             add(row.S.Off ? "Turn on" : "Turn off (skip it)", () => SetStepsOff(new List<int> { i }, !row.S.Off), true);
             m.Items.Add(new ToolStripSeparator());
+            add("Move up   (Alt+Up)", () => MoveSteps(i, i - 1), i > 0);
+            add("Move down   (Alt+Down)", () => MoveSteps(i, i + 1), i < cfg.Steps.Count - 1);
             add("Duplicate", () => DuplicateStep(i), cfg.Steps.Count < 500);
             add("Copy", () => CopySteps(new List<MacroStep> { cfg.Steps[i] }), true);
             add("Paste below", () => PasteSteps(i + 1, false), HasCodeOnClipboard());
@@ -5457,7 +5533,7 @@ namespace AC
                 int sn = cfg.Steps.Count;
                 btnRecord.Locked = run || (recording && recPoints);
                 btnAddStep.Locked = run || recording;
-                btnClearSteps.Locked = run || recording || sn == 0;
+                if (btnClearSteps != null) btnClearSteps.Locked = run || recording || sn == 0;
                 foreach (var r in stepList.Rows) ((SkControl)r).Locked = run || recording;
                 stepGap.Locked = run;
                 stepSpeedM.Locked = run;
