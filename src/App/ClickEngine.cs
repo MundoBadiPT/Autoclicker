@@ -60,9 +60,10 @@ namespace AC
         public Point FailsafeCorner;
         public bool TimeSteps;        // keep a per-step timing report (off for tests)
         public bool Debug;            // step by step: wait for Next before every step
+        public bool RapidGuard = true; // crash guard: at most 200 clicks/keys a second, no spinning steps, stop if Autoclicker freezes
     }
 
-    enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4, Picture = 5, GameClosed = 6, Counter = 7 }
+    enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4, Picture = 5, GameClosed = 6, Counter = 7, Frozen = 8 }
 
 #pragma warning disable 649, 169
     /// <summary>Sends mouse clicks on a background thread with precise timing.</summary>
@@ -278,9 +279,60 @@ namespace AC
             }
         }
 
+        // ---- crash guard: keeps very fast runs from flooding Windows with input or freezing Autoclicker ----
+        public const int GuardMinGapMs = 5;          // at most 200 presses a second (the Click tab's own limit)
+        const int GuardFreezeMs = 5000;              // the window hasn't answered this long while a run goes: stop
+        const int GuardStepWindowMs = 50, GuardStepsPerWindow = 100;   // at most 2000 macro steps a second
+        static volatile bool guardOn;
+        static volatile int uiBeat, throttledAt;
+        [ThreadStatic] static int guardCheck;
+        [ThreadStatic] static double lastPress;
+        static readonly Stopwatch paceSw = Stopwatch.StartNew();
+
+        /// <summary>Called by the window on every update: it is alive and answering.</summary>
+        public static void UiBeat() { uiBeat = Environment.TickCount; }
+
+        /// <summary>The crash guard slowed this run down in the last second (it asks for more than the safe speed).</summary>
+        public static bool GuardThrottling { get { return running && guardOn && Environment.TickCount - throttledAt < 1000; } }
+
+        /// <summary>Crash guard: presses (clicks and keys) at least 5 ms apart, so Windows and the game can keep up.</summary>
+        static void Pace()
+        {
+            if (!guardOn) return;
+            double due = lastPress + GuardMinGapMs;
+            double wait = due - paceSw.Elapsed.TotalMilliseconds;
+            if (wait > 0)
+            {
+                throttledAt = Environment.TickCount;
+                if (wait >= 2) Thread.Sleep((int)wait);
+                while (paceSw.Elapsed.TotalMilliseconds < due) Thread.SpinWait(50);
+            }
+            lastPress = paceSw.Elapsed.TotalMilliseconds;
+        }
+
+        /// <summary>
+        /// Crash guard: Autoclicker's own window stopped answering while this run kept going (flooded or stuck).
+        /// Stops the run, so the app can recover and you get your mouse back.
+        /// </summary>
+        static bool FrozenHit()
+        {
+            if (!guardOn) return false;
+            int now = Environment.TickCount;
+            int gap = now - guardCheck;
+            guardCheck = now;
+            if (gap > 1000) { uiBeat = now; return false; }   // the run itself was busy (a long step, the PC asleep): count again from now
+            if (now - uiBeat < GuardFreezeMs) return false;
+            End(EndReason.Frozen);
+            running = false;
+            return true;
+        }
+
         public static void Start(ClickJob job)
         {
             Stop();
+            guardOn = job.RapidGuard;
+            uiBeat = Environment.TickCount;
+            throttledAt = Environment.TickCount - 10000;
             Interlocked.Exchange(ref clicks, 0);
             Interlocked.Exchange(ref rounds, 0);
             Interlocked.Exchange(ref finds, 0);
@@ -882,10 +934,24 @@ namespace AC
                 }
                 int idx = Math.Max(0, Math.Min(n - 1, job.StartStep));
                 var roundSw = Stopwatch.StartNew();
+                int burst = 0;                      // steps in this short window (crash guard: no step spins the CPU)
+                var burstSw = Stopwatch.StartNew();
+                int errCount = 0, errSince = Environment.TickCount;   // steps that went wrong lately
                 while (running && !TimeUp())
                 {
                     PauseGate(releaseHeld, pressHeld);
                     if (!running) break;
+                    if (++burst > (guardOn ? GuardStepsPerWindow : 1000))
+                    {
+                        long el = burstSw.ElapsedMilliseconds;
+                        if (el < GuardStepWindowMs)
+                        {
+                            if (guardOn) throttledAt = Environment.TickCount;
+                            Thread.Sleep((int)(GuardStepWindowMs - el));   // give Windows, the game and Autoclicker's window a breath
+                        }
+                        burst = 0; burstSw.Restart();
+                    }
+                    else if (burstSw.ElapsedMilliseconds >= GuardStepWindowMs) { burst = 0; burstSw.Restart(); }
                     var st = steps[idx];
                     current = frames.Count == 0 ? idx : callAt;   // inside another macro: show the step that plays it
                     stepNote = null;
@@ -899,62 +965,76 @@ namespace AC
                     long t0 = runSw.ElapsedTicks;                 // the run's clock stops while paused
 
                     int jump = -1;
-                    if (st.Off) { }   // turned off: skip it
-                    else if (st.Kind == StepKind.RunMacro)
+                    try
                     {
-                        Interlocked.Increment(ref clicks);
-                        var sub = job.SlotSteps != null && st.Count >= 0 && st.Count < job.SlotSteps.Length ? job.SlotSteps[st.Count] : null;
-                        if (sub != null && sub.Length > 0 && frames.Count < MaxCallDepth)
+                        if (st.Off) { }   // turned off: skip it
+                        else if (st.Kind == StepKind.RunMacro)
                         {
-                            if (frames.Count == 0) callAt = idx;
-                            frames.Push(new Frame { Steps = steps, Return = idx + 1, Repeats = repeats, Counters = counters });
-                            if (timeTop && timeAt >= 0 && timeAt < tRuns.Length) tRuns[timeAt]++;   // its time is added up while the other macro plays
-                            if (debugOn && Mine) debugLast = StepName(idx, frames.Count - 1) + ": playing the other macro, its steps come next";
-                            steps = sub; n = sub.Length; repeats = new int[n]; counters = new int[n];
-                            idx = 0;
-                            if (++instant >= 50) { instant = 0; Thread.Sleep(5); }
-                            continue;
+                            Interlocked.Increment(ref clicks);
+                            var sub = job.SlotSteps != null && st.Count >= 0 && st.Count < job.SlotSteps.Length ? job.SlotSteps[st.Count] : null;
+                            if (sub != null && sub.Length > 0 && frames.Count < MaxCallDepth)
+                            {
+                                if (frames.Count == 0) callAt = idx;
+                                frames.Push(new Frame { Steps = steps, Return = idx + 1, Repeats = repeats, Counters = counters });
+                                if (timeTop && timeAt >= 0 && timeAt < tRuns.Length) tRuns[timeAt]++;   // its time is added up while the other macro plays
+                                if (debugOn && Mine) debugLast = StepName(idx, frames.Count - 1) + ": playing the other macro, its steps come next";
+                                steps = sub; n = sub.Length; repeats = new int[n]; counters = new int[n];
+                                idx = 0;
+                                if (++instant >= 50) { instant = 0; Thread.Sleep(5); }
+                                continue;
+                            }
+                        }
+                        else if (st.Kind == StepKind.FindAny)
+                        {
+                            Interlocked.Increment(ref clicks);
+                            int to = FindAnyPicture(st, job, releaseHeld, pressHeld);
+                            instant = 0;
+                            if (to > 0) jump = Math.Max(1, Math.Min(to, n)) - 1;
+                        }
+                        else if (st.Kind == StepKind.Repeat)
+                        {
+                            Interlocked.Increment(ref clicks);
+                            if (idx > 0 && repeats[idx] < Math.Max(1, st.Count) - 1)
+                            {
+                                repeats[idx]++;
+                                jump = Math.Max(1, Math.Min(st.Target, idx)) - 1;   // only backwards
+                            }
+                            else repeats[idx] = 0;
+                        }
+                        else if (st.Kind == StepKind.If)
+                        {
+                            Interlocked.Increment(ref clicks);
+                            if (IfTrue(st, job)) jump = Math.Max(1, Math.Min(st.Target, n)) - 1;
+                        }
+                        else if (st.Kind == StepKind.Counter)
+                        {
+                            Interlocked.Increment(ref clicks);
+                            counters[idx]++;
+                            counterNow = counters[idx]; counterGoal = Math.Max(1, st.Count);
+                            if (counters[idx] >= Math.Max(1, st.Count))
+                            {
+                                counters[idx] = 0;
+                                if (st.Button == 0) { if (debugOn && Mine) debugLast = StepName(idx, frames.Count) + ": reached " + Math.Max(1, st.Count) + ", the run stops"; End(EndReason.Counter); break; }   // reached: stop the run
+                                jump = Math.Max(1, Math.Min(st.Target, n)) - 1;                       // reached: go to a step
+                            }
+                        }
+                        else
+                        {
+                            RunStep(st, job, held, releaseHeld, pressHeld);
+                            Interlocked.Increment(ref clicks);   // counts steps done
+                            instant = 0;
                         }
                     }
-                    else if (st.Kind == StepKind.FindAny)
+                    catch (Exception ex)
                     {
-                        Interlocked.Increment(ref clicks);
-                        int to = FindAnyPicture(st, job, releaseHeld, pressHeld);
-                        instant = 0;
-                        if (to > 0) jump = Math.Max(1, Math.Min(to, n)) - 1;
-                    }
-                    else if (st.Kind == StepKind.Repeat)
-                    {
-                        Interlocked.Increment(ref clicks);
-                        if (idx > 0 && repeats[idx] < Math.Max(1, st.Count) - 1)
-                        {
-                            repeats[idx]++;
-                            jump = Math.Max(1, Math.Min(st.Target, idx)) - 1;   // only backwards
-                        }
-                        else repeats[idx] = 0;
-                    }
-                    else if (st.Kind == StepKind.If)
-                    {
-                        Interlocked.Increment(ref clicks);
-                        if (IfTrue(st, job)) jump = Math.Max(1, Math.Min(st.Target, n)) - 1;
-                    }
-                    else if (st.Kind == StepKind.Counter)
-                    {
-                        Interlocked.Increment(ref clicks);
-                        counters[idx]++;
-                        counterNow = counters[idx]; counterGoal = Math.Max(1, st.Count);
-                        if (counters[idx] >= Math.Max(1, st.Count))
-                        {
-                            counters[idx] = 0;
-                            if (st.Button == 0) { if (debugOn && Mine) debugLast = StepName(idx, frames.Count) + ": reached " + Math.Max(1, st.Count) + ", the run stops"; End(EndReason.Counter); break; }   // reached: stop the run
-                            jump = Math.Max(1, Math.Min(st.Target, n)) - 1;                       // reached: go to a step
-                        }
-                    }
-                    else
-                    {
-                        RunStep(st, job, held, releaseHeld, pressHeld);
-                        Interlocked.Increment(ref clicks);   // counts steps done
-                        instant = 0;
+                        // one step went wrong: note it, skip it and carry on. Several in a row stop the run.
+                        Log.Error(ex, "macro step " + (idx + 1) + " (" + st.Kind + ")");
+                        int nowE = Environment.TickCount;
+                        if (nowE - errSince > 5000) { errSince = nowE; errCount = 0; }
+                        if (++errCount >= 5) { End(EndReason.Error); break; }
+                        stepNote = "went wrong, skipped";
+                        jump = -1;
+                        Thread.Sleep(50);
                     }
                     if (debugOn && Mine) debugLast = StepName(idx, frames.Count) + ": " + Outcome(st, jump, (runSw.ElapsedTicks - t0) * 1000.0 / Stopwatch.Frequency, counters[idx]);
                     if (timeAt >= 0 && timeAt < tRuns.Length)
@@ -1307,7 +1387,7 @@ namespace AC
             var t = Stopwatch.StartNew();
             while (left > 0 && running)
             {
-                if (FailsafeHit() || GameClosedHit() || (hasDeadline && Environment.TickCount - deadline >= 0)) return;
+                if (FailsafeHit() || GameClosedHit() || FrozenHit() || (hasDeadline && Environment.TickCount - deadline >= 0)) return;
                 if (Held()) { PauseGate(beforePause, afterPause); t.Restart(); continue; }
                 Thread.Sleep(Math.Min(left, 25));
                 left -= (int)t.ElapsedMilliseconds;
@@ -1371,6 +1451,7 @@ namespace AC
         {
             ModKeys(mods, false);
             if (mods != 0) Thread.Sleep(15);
+            Pace();
             Key(vk, false);
             try { SleepI(holdMs, () => { Key(vk, true); if (mods != 0) ModKeys(mods, true); }, () => { if (mods != 0) ModKeys(mods, false); Key(vk, false); }); }
             finally
@@ -1433,6 +1514,7 @@ namespace AC
         {
             if (FailsafeHit()) return true;
             if (GameClosedHit()) return true;
+            if (FrozenHit()) return true;
             if (!hasDeadline || Environment.TickCount - deadline < 0) return false;
             End(EndReason.Timer);
             return true;
@@ -1587,6 +1669,7 @@ namespace AC
         {
             uint down, up;
             Buttons(button, out down, out up);
+            Pace();
             SendMouse(down, 0, 0);
             try
             {

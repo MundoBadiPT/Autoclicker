@@ -426,7 +426,7 @@ namespace AC
             }
             // the run ended: by you (stop the playlist), or by itself or its time (go on)
             if (lastEnd == EndReason.User && !playStopping) { StopPlaylist("Playlist stopped"); return; }
-            if (lastEnd == EndReason.Error || lastEnd == EndReason.Failsafe) { StopPlaylist("Playlist stopped: the run " + (lastEnd == EndReason.Error ? "hit an error" : "was stopped by the failsafe")); return; }
+            if (lastEnd == EndReason.Error || lastEnd == EndReason.Failsafe || lastEnd == EndReason.Frozen) { StopPlaylist("Playlist stopped: the run " + (lastEnd == EndReason.Error ? "hit an error" : lastEnd == EndReason.Frozen ? "was stopped by the crash guard" : "was stopped by the failsafe")); return; }
             playWaiting = true;
             playWaitUntil = now + (int)(cfg.PlayGapSec * 1000);
             RefreshPlaylist();

@@ -212,7 +212,7 @@ namespace AC
         IconButton btnMini, btnHelp;
         bool tutorialPending;
         PillButton btnPresets;
-        ToggleSwitch tglFailsafe;
+        ToggleSwitch tglFailsafe, tglRapidGuard;
         MiniForm mini;
         MouseHook mhook;
         ToggleSwitch tglRecMouse;
@@ -1079,7 +1079,7 @@ namespace AC
                 };
             }
 
-            var wr = At(pg, new Card { Title = "WHILE RUNNING" }, 0, 1102 + slotRows, 472, 302, Theme.Bg);
+            var wr = At(pg, new Card { Title = "WHILE RUNNING" }, 0, 1102 + slotRows, 472, 346, Theme.Bg);
             wr.Add(new InfoLabel { Title = "Pause when another app is in front", Sub = "Alt-tab away and it waits. Come back and it continues." }, 16, 34, 380, 40);
             tglAway = wr.Add(new ToggleSwitch(), 412, 42, 44, 24);
             wr.Add(new InfoLabel { Title = "Status badge on top of the game", Sub = "Shows the step, round or count while it runs." }, 16, 78, 380, 40);
@@ -1094,20 +1094,24 @@ namespace AC
             tglFailsafe = wr.Add(new ToggleSwitch(), 412, 174, 44, 24);
             tglFailsafe.Changed += (s, e) => { cfg.Failsafe = tglFailsafe.Checked; cfg.Save(); };
             tips.SetToolTip(tglFailsafe, "Works even if your hotkey stops responding. Keep your click spots away from that exact corner.");
-            wr.Add(new InfoLabel { Title = "Stop when the game closes", Sub = "If the game quits or crashes, the run stops too." }, 16, 210, 380, 40);
-            tglGameClosed = wr.Add(new ToggleSwitch(), 412, 218, 44, 24);
+            wr.Add(new InfoLabel { Title = "Crash guard for fast macros", Sub = "Caps speed at 200 clicks a second, stops if the app freezes." }, 16, 210, 380, 40);
+            tglRapidGuard = wr.Add(new ToggleSwitch(), 412, 218, 44, 24);
+            tglRapidGuard.Changed += (s, e) => { cfg.RapidGuard = tglRapidGuard.Checked; cfg.Save(); };
+            tips.SetToolTip(tglRapidGuard, "Keeps super fast macros from flooding Windows and freezing the app or the game. A step that goes wrong is skipped (5 in a row stop the run). Turn off only if you need more than 200 clicks a second.");
+            wr.Add(new InfoLabel { Title = "Stop when the game closes", Sub = "If the game quits or crashes, the run stops too." }, 16, 254, 380, 40);
+            tglGameClosed = wr.Add(new ToggleSwitch(), 412, 262, 44, 24);
             tglGameClosed.Changed += (s, e) => { cfg.StopGameClosed = tglGameClosed.Checked; cfg.Save(); };
             tips.SetToolTip(tglGameClosed, "Watches the window the run works in (the one in front once it starts).");
-            wr.Add(new InfoLabel { Title = "Pause when I use the mouse", Sub = "Move the mouse yourself and it waits. Let go and it goes on." }, 16, 254, 380, 40);
-            tglTouch = wr.Add(new ToggleSwitch(), 412, 262, 44, 24);
+            wr.Add(new InfoLabel { Title = "Pause when I use the mouse", Sub = "Move the mouse yourself and it waits. Let go and it goes on." }, 16, 298, 380, 40);
+            tglTouch = wr.Add(new ToggleSwitch(), 412, 306, 44, 24);
             tglTouch.Changed += (s, e) => { cfg.PauseOnTouch = tglTouch.Checked; cfg.Save(); };
             tips.SetToolTip(tglTouch, "Not used in Follow mouse mode, where you move the mouse on purpose.");
 
-            var auto = At(pg, new Card { Title = "SESSIONS" }, 0, 1416 + slotRows, 472, 86, Theme.Bg);
+            var auto = At(pg, new Card { Title = "SESSIONS" }, 0, 1460 + slotRows, 472, 86, Theme.Bg);
             auto.Add(new InfoLabel { Title = "Auto-load linked sessions", Sub = "Loads a session when its linked app comes to the front." }, 16, 34, 380, 40);
             tglAutoLoad = auto.Add(new ToggleSwitch(), 412, 42, 44, 24);
 
-            var data = At(pg, new Card { Title = "BACKUP" }, 0, 1514 + slotRows, 472, 86, Theme.Bg);
+            var data = At(pg, new Card { Title = "BACKUP" }, 0, 1558 + slotRows, 472, 86, Theme.Bg);
             data.Add(new InfoLabel { Title = "Back up everything", Sub = "Sessions, pictures and settings in one file." }, 16, 34, 240, 40);
             btnBackup = data.Add(new PillButton { Text = "Back up", Icon = "down" }, 258, 40, 96, 30);
             btnRestore = data.Add(new PillButton { Text = "Restore", Icon = "undo" }, 360, 40, 96, 30);
@@ -1117,8 +1121,8 @@ namespace AC
             tips.SetToolTip(btnBackup, "Saves a .zip you can keep, or move to another PC");
             tips.SetToolTip(btnRestore, "Loads a backup. Your current data is backed up first, just in case.");
 
-            BuildPortableCard(pg, 1612 + slotRows);
-            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1710 + slotRows, 472, 200, Theme.Bg);
+            BuildPortableCard(pg, 1656 + slotRows);
+            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1754 + slotRows, 472, 200, Theme.Bg);
             upd.Add(new InfoLabel { Title = "Check for updates", Sub = "Always asks first. Never stops a run." }, 16, 34, 200, 40);
             segUpdateEvery = upd.Add(new Segmented("30 min", "1 hour", "1 day", "Never") { FontPx = 11.5f }, 216, 38, 240, 32);
             segUpdateEvery.Changed += (s, e) =>
@@ -1429,6 +1433,7 @@ namespace AC
                 case EndReason.Picture: return "Picture";
                 case EndReason.GameClosed: return "Game quit";
                 case EndReason.Counter: return "Counter";
+                case EndReason.Frozen: return "Crash guard";
             }
             return r.ToString();
         }
@@ -1783,6 +1788,7 @@ namespace AC
             tglTouch.Checked = cfg.PauseOnTouch;
             tglAway.Checked = cfg.PauseAway;
             tglFailsafe.Checked = cfg.Failsafe;
+            tglRapidGuard.Checked = cfg.RapidGuard;
             tglAwayK.Checked = cfg.PauseAway;
             tglOverlay.Checked = cfg.Overlay;
             segOverlayPos.SelectedIndex = cfg.OverlayPos;
@@ -3233,14 +3239,13 @@ namespace AC
 
         // ----- pause while you use the mouse
 
-        MouseHook touchHook;
+        TouchWatch touchHook;
 
         void StartTouchWatch(bool on)
         {
             if (on && touchHook == null)
             {
-                touchHook = new MouseHook();
-                touchHook.Touched += ClickEngine.UserTouched;   // tiny and fast: just notes the time
+                touchHook = new TouchWatch(ClickEngine.UserTouched);   // its own thread: a busy window never holds up the mouse
                 if (!touchHook.Active) { touchHook.Dispose(); touchHook = null; }
             }
             else if (!on && touchHook != null) { touchHook.Dispose(); touchHook = null; }
@@ -4900,6 +4905,7 @@ namespace AC
                 StepArea = SystemInformation.VirtualScreen,
                 PauseAway = cfg.PauseAway,
                 Failsafe = cfg.Failsafe,
+                RapidGuard = cfg.RapidGuard,
                 FailsafeCorner = FailsafeCornerPoint(),
                 FocusHwnd = lastOtherFg,
                 FocusAlways = fromButton && Visible,
@@ -5142,6 +5148,7 @@ namespace AC
 
         void Tick()
         {
+            ClickEngine.UiBeat();   // crash guard: the window is alive
             CheckHookAlive();
             if (!keys.Active)
             {
@@ -5180,6 +5187,7 @@ namespace AC
                 if (lastEnd == EndReason.Failsafe) Log.Info("Stopped by the failsafe corner");
                 if (lastEnd == EndReason.GameClosed) Log.Info("Stopped: the game window closed");
                 if (lastEnd == EndReason.Picture) Log.Info("Stopped: the stop picture appeared");
+                if (lastEnd == EndReason.Frozen) Log.Info("Stopped by the crash guard: the window stopped responding for 5 s while the run went on");
                 Log.Info("Run ended: " + lastEnd + ", " + n + " actions, " + Dur((int)Math.Min(int.MaxValue, ClickEngine.RunMs)));
                 if (runIsTest && ClickEngine.VarsText.Length > 0) Flash("Test: " + ClickEngine.VarsText);
                 if (runMacro && !runIsTest && ClickEngine.LastTiming != null) { timingSlot = runSlot; timingName = runWhat; timingRounds = ClickEngine.Rounds; }
@@ -5196,8 +5204,9 @@ namespace AC
                 if (n > 0 || fnd > 0) cfg.StatRuns++;
                 cfg.Save();
                 if (lastEnd != EndReason.User && !Visible)
-                    TrayNote(lastEnd == EndReason.Error || lastEnd == EndReason.Failsafe ? AppInfo.Name + " stopped" : AppInfo.Name + " finished",
+                    TrayNote(lastEnd == EndReason.Error || lastEnd == EndReason.Failsafe || lastEnd == EndReason.Frozen ? AppInfo.Name + " stopped" : AppInfo.Name + " finished",
                         lastEnd == EndReason.Failsafe ? "The failsafe stopped it (mouse in the corner)."
+                        : lastEnd == EndReason.Frozen ? "The crash guard stopped it: the app stopped responding."
                         : lastEnd == EndReason.Error ? "Something went wrong. Settings > Open logs has the details."
                         : lastEnd == EndReason.Timer ? "The timer ended the run."
                         : lastEnd == EndReason.GameClosed ? "The game closed, so it stopped."
@@ -5300,7 +5309,9 @@ namespace AC
             else if (lastEnd == EndReason.Picture) status = "Stopped: your stop picture appeared.";
             else if (lastEnd == EndReason.Counter) status = "Done! The counter reached its number.";
             else if (lastEnd == EndReason.Error) { status = "Stopped by an error. Settings > Open logs"; sc = Theme.Danger1; }
+            else if (lastEnd == EndReason.Frozen) { status = "Crash guard: the app froze, so the run stopped."; sc = Color.FromArgb(255, 196, 77); }
             else status = "Stopped. Press Start or " + startKey + " to go again.";
+            if (running && wait == 0 && ClickEngine.GuardThrottling && !ClickEngine.Paused) status += "  ·  safe speed cap";
             if (statusLbl.Text != status || statusLbl.Color != sc)
             {
                 statusLbl.Color = sc;
