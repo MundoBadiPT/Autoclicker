@@ -113,15 +113,7 @@ namespace AC
         void SessionRenamed(string from, string to)
         {
             if (sdInfo != null && SameName(sdInfo.Name, from)) sdPath = Settings.SessionPath(to);
-        }
-
-        bool DeleteSessionFile(SessionInfo info)
-        {
-            if (ChoiceForm.Ask(this, "Delete \"" + info.Name + "\"?", "It can't be brought back.", -1, "Delete", "Cancel") != 0) return false;
-            try { File.Delete(info.Path); }
-            catch (Exception ex) { Flash("Couldn't delete: " + ex.Message); return false; }
-            Flash("Deleted \"" + info.Name + "\"");
-            return true;
+            PlaylistRenamed(from, to);
         }
 
         void SaveDetailNotes()

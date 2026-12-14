@@ -245,6 +245,37 @@ namespace AC
         }
     }
 
+    /// <summary>One entry of the playlist: a session, run for some minutes (0 = until it stops by itself).</summary>
+    class PlayItem
+    {
+        public string Name = "";
+        public double Minutes;
+
+        public static List<PlayItem> ParseAll(string v)
+        {
+            var list = new List<PlayItem>();
+            foreach (var part in (v ?? "").Split('|'))
+            {
+                var f = part.Split(':');
+                if (f.Length < 2) continue;
+                try
+                {
+                    string name = Encoding.UTF8.GetString(Convert.FromBase64String(f[0]));
+                    double m;
+                    double.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out m);
+                    if (name.Length > 0) list.Add(new PlayItem { Name = name, Minutes = Math.Max(0, Math.Min(1440, m)) });
+                }
+                catch { }
+            }
+            return list.Take(30).ToList();
+        }
+
+        public static string SaveAll(List<PlayItem> items)
+        {
+            return string.Join("|", items.Select(i => Convert.ToBase64String(Encoding.UTF8.GetBytes(i.Name)) + ":" + i.Minutes.ToString(CultureInfo.InvariantCulture)));
+        }
+    }
+
     class SessionInfo
     {
         public string Name, Path, Summary, Notes = "";
@@ -352,6 +383,9 @@ namespace AC
         public int SesSort;                       // Sessions list order: 0 recent, 1 A to Z, 2 most used
         public bool SesAutoSave;                  // keep the loaded session saved as you change things
         public string CurSession = "";            // the session loaded or saved last (shown in "Now using")
+        public List<PlayItem> Playlist = new List<PlayItem>();   // sessions run one after another
+        public double PlayGapSec = 5;             // wait between them
+        public double PlayRounds = 1;             // times through the list (0 = until you stop it)
         public bool BreakOn;                      // human breaks
         public double BreakEveryMin = 60, BreakForMin = 3;
         public bool FollowWin;                    // spots follow the game window
@@ -411,6 +445,8 @@ namespace AC
             get { return AppInfo.DataDir; }
         }
         public static string SessionsDir { get { return Path.Combine(Folder, "Sessions"); } }
+        /// <summary>Deleted sessions wait here for 30 days (a folder old versions don't look in).</summary>
+        public static string BinDir { get { return Path.Combine(SessionsDir, "Recently deleted"); } }
         static string FilePath { get { return Path.Combine(Folder, "settings.ini"); } }
 
         public static Settings Load() { return LoadFrom(FilePath); }
@@ -496,6 +532,9 @@ namespace AC
                     case "sesSort": if (isInt) SesSort = Math.Max(0, Math.Min(2, n)); break;
                     case "sesAutoSave": SesAutoSave = v == "1"; break;
                     case "curSession": CurSession = v; break;
+                    case "playlist": Playlist = PlayItem.ParseAll(v); break;
+                    case "playGap": if (isDbl) PlayGapSec = Math.Max(0, Math.Min(3600, d)); break;
+                    case "playRounds": if (isDbl) PlayRounds = Math.Max(0, Math.Min(999, Math.Round(d))); break;
                     case "stopImgOn": StopImgOn = v == "1"; break;
                     case "stopImg": StopImg = v; break;
                     case "updateEvery": if (isInt) { UpdateEvery = Math.Max(0, Math.Min(3, n)); sawUpdateEvery = true; } break;
@@ -846,7 +885,7 @@ namespace AC
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "failsafe=" + (Failsafe ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
-                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
+                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + SavedThemeIdx, "useOwnTheme=" + (ThemeIdx == Theme.CustomIndex ? 1 : 0),
                     "ownTheme=" + (OwnTheme == null ? "" : OwnTheme.Code), "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
