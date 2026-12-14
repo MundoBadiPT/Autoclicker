@@ -7,7 +7,8 @@ namespace AC
 {
     /// <summary>
     /// Global low-level keyboard hook: sees every key press anywhere (even very short ones),
-    /// without blocking the key for other apps.
+    /// without blocking the key for other apps. The mouse side buttons (Mouse 4 / Mouse 5) are
+    /// reported as keys too (0x05 / 0x06), so they work as hotkeys.
     /// It runs on its own thread, so a busy main window can never make Windows drop it.
     /// </summary>
     sealed class KeyHook : IDisposable
@@ -24,7 +25,9 @@ namespace AC
         [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
 
         readonly LowLevelKeyboardProc proc; // kept alive so the GC can't collect it
+        readonly LowLevelKeyboardProc mproc;
         volatile IntPtr hook = IntPtr.Zero;
+        volatile IntPtr mhook = IntPtr.Zero;   // mouse side buttons
         volatile uint threadId;
         Thread thread;
         readonly object gate = new object();
@@ -43,6 +46,7 @@ namespace AC
         public KeyHook()
         {
             proc = Callback;
+            mproc = MouseCallback;
             Install();
         }
 
@@ -67,6 +71,11 @@ namespace AC
                 threadId = GetCurrentThreadId();
                 try { hook = SetWindowsHookEx(13 /* WH_KEYBOARD_LL */, proc, GetModuleHandle(null), 0); }
                 catch { hook = IntPtr.Zero; }
+                if (hook != IntPtr.Zero)
+                {
+                    try { mhook = SetWindowsHookEx(14 /* WH_MOUSE_LL */, mproc, GetModuleHandle(null), 0); }
+                    catch { mhook = IntPtr.Zero; }
+                }
                 lastEvent = Environment.TickCount;
                 ready.Set();
                 if (hook == IntPtr.Zero) return;
@@ -75,6 +84,7 @@ namespace AC
             catch { }
             finally
             {
+                if (mhook != IntPtr.Zero) { try { UnhookWindowsHookEx(mhook); } catch { } mhook = IntPtr.Zero; }
                 if (hook != IntPtr.Zero) { try { UnhookWindowsHookEx(hook); } catch { } hook = IntPtr.Zero; }
                 Marshal.FreeHGlobal(msg);
                 try { ready.Set(); } catch { }
@@ -115,27 +125,59 @@ namespace AC
                     lastEvent = now;
                     if (extra != OwnMarker)
                     {
-                        if (msg == 0x100 || msg == 0x104)        // key down (ignore auto-repeat)
-                        {
-                            int seen;
-                            bool fresh = down.Add(vk);
-                            // Auto-repeat sends a new "down" every ~30 ms while a key is held. A key we think is
-                            // still down but haven't heard from for a second lost its "up" (lock screen, UAC,
-                            // another app's hook): count this as a new press instead of ignoring it.
-                            if (!fresh && lastSeen.TryGetValue(vk, out seen) && now - seen > 1000) fresh = true;
-                            lastSeen[vk] = now;
-                            if (fresh) { var h = KeyPressed; if (h != null) h(vk); }
-                        }
-                        else if (msg == 0x101 || msg == 0x105)   // key up
-                        {
-                            lastSeen.Remove(vk);
-                            if (down.Remove(vk)) { var h = KeyReleased; if (h != null) h(vk); }
-                        }
+                        if (msg == 0x100 || msg == 0x104) KeyEvent(vk, true, now);        // key down
+                        else if (msg == 0x101 || msg == 0x105) KeyEvent(vk, false, now);  // key up
                     }
                 }
                 catch { }
             }
             return CallNextHookEx(hook, nCode, wParam, lParam);
+        }
+
+        void KeyEvent(int vk, bool isDown, int now)
+        {
+            if (isDown)   // ignore auto-repeat
+            {
+                int seen;
+                bool fresh = down.Add(vk);
+                // Auto-repeat sends a new "down" every ~30 ms while a key is held. A key we think is
+                // still down but haven't heard from for a second lost its "up" (lock screen, UAC,
+                // another app's hook): count this as a new press instead of ignoring it.
+                if (!fresh && lastSeen.TryGetValue(vk, out seen) && now - seen > 1000) fresh = true;
+                lastSeen[vk] = now;
+                if (fresh) { var h = KeyPressed; if (h != null) h(vk); }
+            }
+            else
+            {
+                lastSeen.Remove(vk);
+                if (down.Remove(vk)) { var h = KeyReleased; if (h != null) h(vk); }
+            }
+        }
+
+        /// <summary>Mouse side buttons only: Mouse 4 (XBUTTON1) and Mouse 5 (XBUTTON2) become keys 0x05 / 0x06.</summary>
+        IntPtr MouseCallback(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0)
+            {
+                try
+                {
+                    int msg = wParam.ToInt32();
+                    if (msg == 0x20B || msg == 0x20C)   // WM_XBUTTONDOWN / WM_XBUTTONUP
+                    {
+                        int data = Marshal.ReadInt32(lParam, 8);
+                        IntPtr extra = Marshal.ReadIntPtr(lParam, IntPtr.Size == 8 ? 24 : 20);
+                        int xb = (data >> 16) & 0xFFFF;
+                        if (extra != OwnMarker && (xb == 1 || xb == 2))
+                        {
+                            int now = Environment.TickCount;
+                            lastEvent = now;
+                            KeyEvent(xb == 1 ? 0x05 : 0x06, msg == 0x20B, now);
+                        }
+                    }
+                }
+                catch { }
+            }
+            return CallNextHookEx(mhook, nCode, wParam, lParam);
         }
 
         public void Dispose()
@@ -193,7 +235,8 @@ namespace AC
                     if (th != null && extra != KeyHook.OwnMarker && (flags & 1) == 0)   // 1 = injected by a program
                     {
                         int m = wParam.ToInt32();
-                        if (m == 0x200)
+                        if (m == 0x20B || m == 0x20C) { }   // side buttons are hotkeys, not "using the mouse"
+                        else if (m == 0x200)
                         {
                             // ignore tiny sensor jitter: count it as you using the mouse after a few pixels
                             if (lastX == int.MinValue) { lastX = x; lastY = y; }
