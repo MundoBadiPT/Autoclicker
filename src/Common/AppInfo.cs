@@ -2,8 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 
-[assembly: System.Reflection.AssemblyVersion("1.12.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.12.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.13.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.13.0.0")]
 
 namespace AC
 {
@@ -12,7 +12,7 @@ namespace AC
         public const string Name = "Autoclicker";
         public const string Author = "MundoBadi";
         public const string Title = Name + " by " + Author;
-        public const string Version = "1.12.0";
+        public const string Version = "1.13.0";
         public const string Repo = "MundoBadiPT/Autoclicker";
         public const string RepoUrl = "https://github.com/" + Repo;
 
