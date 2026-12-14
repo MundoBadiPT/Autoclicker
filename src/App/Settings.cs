@@ -377,6 +377,9 @@ namespace AC
         public int UiScale;                       // 0 normal, 1 large, 2 larger
         public bool PauseOnTouch = true;          // pause while you use the mouse yourself
         public int HkRecord;                      // quick-record hotkey (0 = none)
+        public int HkPicture;                     // capture a picture around the mouse (0 = none)
+        public int PicBox = 1;                    // its box: 0 small, 1 medium, 2 large
+        public static readonly int[] PicBoxPx = { 48, 96, 160 };
         public int HkSession;                     // load the next saved session (0 = none)
         public string SkipVersion = "";
         public long StatClicks, StatMs, StatFinds, StatRuns;
@@ -563,6 +566,8 @@ namespace AC
                     case "scheduleDays": if (isInt) ScheduleDays = Math.Max(0, Math.Min(2, n)); break;
                     case "pauseOnTouch": PauseOnTouch = v == "1"; break;
                     case "hkRecord": if (isInt) HkRecord = n; break;
+                    case "hkPicture": if (isInt) HkPicture = n; break;
+                    case "picBox": if (isInt) PicBox = Math.Max(0, Math.Min(2, n)); break;
                     case "hkSession": if (isInt) HkSession = n; break;
                     case "humanPct": if (isDbl && d >= 0) HumanPct = d; break;
                     case "humanPx": if (isDbl && d >= 0) HumanPx = d; break;
@@ -824,7 +829,7 @@ namespace AC
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "failsafe=" + (Failsafe ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
-                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
+                    "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + SavedThemeIdx, "useOwnTheme=" + (ThemeIdx == Theme.CustomIndex ? 1 : 0),
                     "ownTheme=" + (OwnTheme == null ? "" : OwnTheme.Code), "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,

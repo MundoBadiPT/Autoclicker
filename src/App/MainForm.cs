@@ -352,7 +352,7 @@ namespace AC
                 if (stepCap != null) { BeginInvoke(new Action(() => StepCapKey(vk, true))); return; }
                 if (picKeyCap != null) { BeginInvoke(new Action(() => { var c = picKeyCap; if (c != null) c(vk); })); return; }
                 if (capturing != null) { BeginInvoke(new Action(() => FinishCapture(vk))); return; }
-                if (vk != cfg.HkStart && vk != cfg.HkFixed && vk != cfg.HkAdd && vk != cfg.HkPause && vk != cfg.HkRecord && vk != cfg.HkSession && Array.IndexOf(cfg.SlotKeys, vk) < 0) return;
+                if (vk != cfg.HkStart && vk != cfg.HkFixed && vk != cfg.HkAdd && vk != cfg.HkPause && vk != cfg.HkRecord && vk != cfg.HkSession && vk != cfg.HkPicture && Array.IndexOf(cfg.SlotKeys, vk) < 0) return;
                 BeginInvoke(new Action(() => OnHotkey(vk)));
             };
             keys.KeyReleased += vk =>
@@ -1303,6 +1303,7 @@ namespace AC
         IEnumerable<KeyCapture> AllKeyCaptures()
         {
             yield return kcStart; yield return kcFixed; yield return kcAdd; yield return kcPause; yield return kcRecord; yield return kcSession;
+            if (kcPic != null) yield return kcPic;
             foreach (var k in kcSlot) yield return k;
         }
 
@@ -1628,6 +1629,7 @@ namespace AC
             hotkeys.Invalidate();
             startBtn.KeyLabel = a;
             if (kcStart != null) { kcStart.Key = cfg.HkStart; kcFixed.Key = cfg.HkFixed; kcAdd.Key = cfg.HkAdd; kcPause.Key = cfg.HkPause; kcRecord.Key = cfg.HkRecord; kcSession.Key = cfg.HkSession; }
+            if (kcPic != null) { kcPic.Key = cfg.HkPicture; RefreshImgMoreSummary(); }
             for (int k = 0; k < Settings.SlotCount; k++)
             {
                 if (kcSlot[k] != null) kcSlot[k].Key = cfg.SlotKeys[k];
@@ -1661,11 +1663,13 @@ namespace AC
                 if (kc != kcPause && cfg.HkPause == vk) cfg.HkPause = 0;
                 if (kc != kcRecord && cfg.HkRecord == vk) cfg.HkRecord = 0;
                 if (kc != kcSession && cfg.HkSession == vk) cfg.HkSession = 0;
+                if (kc != kcPic && cfg.HkPicture == vk) cfg.HkPicture = 0;
                 for (int k = 0; k < Settings.SlotCount; k++) if (k != slotIdx && cfg.SlotKeys[k] == vk) cfg.SlotKeys[k] = 0;
             }
             if (slotIdx >= 0) cfg.SlotKeys[slotIdx] = vk;
             else if (kc == kcRecord) cfg.HkRecord = vk;
             else if (kc == kcSession) cfg.HkSession = vk;
+            else if (kc == kcPic) cfg.HkPicture = vk;
             else if (kc == kcStart) cfg.HkStart = vk;
             else if (kc == kcFixed) cfg.HkFixed = vk;
             else if (kc == kcPause) cfg.HkPause = vk;
@@ -5437,6 +5441,10 @@ namespace AC
             {
                 QuickRecord();
             }
+            else if (vk == cfg.HkPicture && vk != 0)
+            {
+                QuickPicture();
+            }
             else if (vk == cfg.HkSession)
             {
                 if (run) Flash("Stop the run first, then switch sessions");
@@ -5673,6 +5681,7 @@ namespace AC
                 lastActiveStep = activeStep;
             }
             UpdateMacroLive(running, wait);
+            UpdateImageLive(running);
 
             UpdateOverlay(running, wait, count, cap, seq);
             UpdateDebug(running);

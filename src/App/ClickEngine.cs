@@ -249,6 +249,18 @@ namespace AC
         {
             lock (statLock) { name = lastFound; pos = lastPos; scanMs = lastScanMs; }
         }
+        static readonly Dictionary<string, int> findCount = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, int> findTick = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>This run (or the last one): how often each picture was found, and when last (Environment.TickCount).</summary>
+        public static Dictionary<string, int[]> FindCounts()
+        {
+            lock (statLock) return findCount.ToDictionary(kv => kv.Key, kv => new[] { kv.Value, findTick[kv.Key] }, StringComparer.OrdinalIgnoreCase);
+        }
+        static void CountFind(Template t)
+        {
+            if (t == null) return;
+            lock (statLock) { int c; findCount.TryGetValue(t.Name, out c); findCount[t.Name] = c + 1; findTick[t.Name] = Environment.TickCount; }
+        }
         /// <summary>The app's own window: matches inside it are ignored.</summary>
         public static Rectangle Exclude
         {
@@ -505,7 +517,7 @@ namespace AC
 
         static void FindLoop(ClickJob job)
         {
-            lock (statLock) { lastFound = null; lastScanMs = 0; }
+            lock (statLock) { lastFound = null; lastScanMs = 0; findCount.Clear(); findTick.Clear(); }
             double interval = Math.Max(1.0, job.IntervalMs);
             Point lastClick = new Point(-99999, -99999);
             bool holding = false;
@@ -574,6 +586,7 @@ namespace AC
                             if (!same)
                             {
                                 Interlocked.Increment(ref finds);
+                                CountFind(which);
                                 var o = optOf(which);
                                 ClickTarget(Jitter(hit), job, o);
                                 if (o.CooldownMs > 0) cooled[which] = Environment.TickCount + o.CooldownMs;
@@ -587,7 +600,7 @@ namespace AC
                         else
                         {
                             // keep clicking at the chosen speed, re-checking the screen every ~250 ms
-                            if (!seen) { seen = true; Interlocked.Increment(ref finds); }
+                            if (!seen) { seen = true; Interlocked.Increment(ref finds); CountFind(which); }
                             if (job.ReturnMouse && !returnTo.HasValue) { Point o; if (GetCursorPos(out o)) returnTo = o; }
                             var at = Jitter(hit);
                             var ko = optOf(which);

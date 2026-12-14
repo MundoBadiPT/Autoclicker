@@ -94,7 +94,7 @@ namespace AC
             tglReturn.Changed += (s, e) => cfg.ImgReturn = tglReturn.Checked;
 
             // ---- more (folded away)
-            cardImgMore = At(page, new Card { Title = "MORE OPTIONS", Foldable = true, OpenHeight = 126 }, 0, ImgWhereY + ImgWhereH + 12, 472, 126, Theme.Bg);
+            cardImgMore = At(page, new Card { Title = "MORE OPTIONS", Foldable = true, OpenHeight = 204 }, 0, ImgWhereY + ImgWhereH + 12, 472, 204, Theme.Bg);
             cardImgMore.Add(new TextLabel { Text = "Look at the screen" }, 16, 40, 200, 32);
             segScan = cardImgMore.Add(new Segmented("Fast", "Normal", "Light"), 236, 40, 220, 32);
             tips.SetToolTip(segScan, "Fast: looks again right away (more CPU).  Normal: about 15 times a second.  Light: 4 times a second, easy on your PC.");
@@ -105,6 +105,7 @@ namespace AC
             tips.SetToolTip(stepImgAfter, "With Click once: rest this long after each click before looking again");
             segScan.Changed += (s, e) => { cfg.ImgScan = segScan.SelectedIndex; RefreshImgMoreSummary(); };
             stepImgAfter.ValueChanged += (s, e) => { cfg.ImgAfterMs = (int)stepImgAfter.Value; RefreshImgMoreSummary(); };
+            BuildImageLiveRows(cardImgMore);
             cardImgMore.Folded = (cfg.ClickFolds & 32) == 0;   // folded unless you opened it
             cardImgMore.FoldChanged += (s, e) =>
             {
@@ -253,8 +254,9 @@ namespace AC
         void RefreshImgMoreSummary()
         {
             if (cardImgMore == null) return;
-            string scan = new[] { "Looks fast", "Looks about 15 times a second", "Looks 4 times a second" }[Math.Max(0, Math.Min(2, cfg.ImgScan))];
-            cardImgMore.Summary = scan + (cfg.ImgAfterMs > 0 ? " · waits " + (cfg.ImgAfterMs < 1000 ? cfg.ImgAfterMs + " ms" : (cfg.ImgAfterMs / 1000.0).ToString("0.##") + " s") + " after a click" : " · no wait after a click");
+            string scan = new[] { "Fast looks", "Normal looks", "Light looks" }[Math.Max(0, Math.Min(2, cfg.ImgScan))];
+            cardImgMore.Summary = scan + (cfg.ImgAfterMs > 0 ? " · wait " + (cfg.ImgAfterMs < 1000 ? cfg.ImgAfterMs + " ms" : (cfg.ImgAfterMs / 1000.0).ToString("0.##") + " s") : " · no wait")
+                                + (cfg.HkPicture != 0 ? " · key " + Settings.KeyName(cfg.HkPicture) : "");
             cardImgMore.Invalidate();
         }
 
