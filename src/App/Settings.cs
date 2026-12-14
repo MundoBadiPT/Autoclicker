@@ -201,10 +201,36 @@ namespace AC
             var s = new Settings();
             try
             {
+                // a file emptied by a crash or power cut: use the copy kept by the last good save
+                if (!HasContent(path) && HasContent(path + ".bak")) { Log.Info("Loaded the backup of " + Path.GetFileName(path)); path += ".bak"; }
                 if (File.Exists(path)) { s.Parse(File.ReadAllLines(path, Encoding.UTF8)); s.Loaded = true; }
             }
             catch { }
             return s;
+        }
+
+        static bool HasContent(string path)
+        {
+            try { return File.Exists(path) && File.ReadAllText(path, Encoding.UTF8).IndexOf('=') >= 0; }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Writes the whole file or nothing: the lines go to a temporary file first, which then replaces the old one.
+        /// A crash or power cut in the middle can't leave a half-written or empty file. With <paramref name="keepBackup"/>,
+        /// the previous version stays next to it as .bak.
+        /// </summary>
+        public static void SafeWrite(string path, IEnumerable<string> lines, bool keepBackup = false)
+        {
+            string tmp = path + ".tmp";
+            File.WriteAllLines(tmp, lines, Encoding.UTF8);
+            if (!File.Exists(path)) { File.Move(tmp, path); return; }
+            try { File.Replace(tmp, path, keepBackup ? path + ".bak" : null, true); }
+            catch (IOException)
+            {
+                File.Copy(tmp, path, true);   // some drives don't support Replace
+                File.Delete(tmp);
+            }
         }
 
         /// <summary>A setup from text lines (used for the built-in starter sessions).</summary>
@@ -529,7 +555,7 @@ namespace AC
                     "statClicks=" + StatClicks, "statMs=" + StatMs, "statFinds=" + StatFinds, "statRuns=" + StatRuns,
                     "statSince=" + StatSince
                 });
-                File.WriteAllLines(FilePath, lines, Encoding.UTF8);
+                SafeWrite(FilePath, lines, true);
             }
             catch { }
         }
@@ -558,7 +584,7 @@ namespace AC
             if (old != null && old.ScheduleAt.Length > 0)
                 lines.AddRange(new[] { "scheduleOn=" + (old.ScheduleOn ? 1 : 0), "scheduleAt=" + old.ScheduleAt, "scheduleDays=" + old.ScheduleDays });
             if (!string.IsNullOrEmpty(app)) lines.Add("autoApp=" + app);
-            File.WriteAllLines(path, lines, Encoding.UTF8);
+            SafeWrite(path, lines);
         }
 
         static string ReadAutoApp(string path)
@@ -579,7 +605,7 @@ namespace AC
         {
             var lines = File.ReadAllLines(path, Encoding.UTF8).Where(l => !l.StartsWith("scheduleOn=") && !l.StartsWith("scheduleAt=") && !l.StartsWith("scheduleDays=")).ToList();
             if (!string.IsNullOrEmpty(at)) lines.AddRange(new[] { "scheduleOn=" + (on ? 1 : 0), "scheduleAt=" + at, "scheduleDays=" + days });
-            File.WriteAllLines(path, lines, Encoding.UTF8);
+            SafeWrite(path, lines);
         }
 
         /// <summary>Writes a session's notes (empty = none).</summary>
@@ -589,7 +615,7 @@ namespace AC
             if (notes.Length > 200) notes = notes.Substring(0, 200);
             var lines = File.ReadAllLines(path, Encoding.UTF8).Where(l => !l.StartsWith("notes=")).ToList();
             if (notes.Length > 0) lines.Add("notes=" + notes);
-            File.WriteAllLines(path, lines, Encoding.UTF8);
+            SafeWrite(path, lines);
         }
 
         public static void SetAutoApp(string path, string app)
@@ -600,7 +626,7 @@ namespace AC
                         SetAutoApp(other.Path, null);
             var lines = File.ReadAllLines(path, Encoding.UTF8).Where(l => !l.StartsWith("autoApp=")).ToList();
             if (!string.IsNullOrEmpty(app)) lines.Add("autoApp=" + app);
-            File.WriteAllLines(path, lines, Encoding.UTF8);
+            SafeWrite(path, lines);
         }
 
         // ---------------- Export / import (one file, images included) ----------------
@@ -658,7 +684,7 @@ namespace AC
             string name = baseName;
             for (int i = 2; File.Exists(SessionPath(name)); i++) name = baseName + " (" + i + ")";
             Directory.CreateDirectory(SessionsDir);
-            File.WriteAllLines(SessionPath(name), setup, Encoding.UTF8);
+            SafeWrite(SessionPath(name), setup);
             return name;
         }
 

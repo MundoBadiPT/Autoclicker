@@ -43,7 +43,7 @@ namespace AC
                     if (fi.Length > 160 * 1024)
                     {
                         var lines = File.ReadAllLines(FilePath, Encoding.UTF8).Where(l => l.Length > 0).ToList();
-                        if (lines.Count > Keep) File.WriteAllLines(FilePath, lines.Skip(lines.Count - Keep), Encoding.UTF8);
+                        if (lines.Count > Keep) Settings.SafeWrite(FilePath, lines.Skip(lines.Count - Keep));
                     }
                 }
                 catch (Exception ex) { Log.Error(ex, "history"); }
