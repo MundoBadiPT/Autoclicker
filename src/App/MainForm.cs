@@ -41,6 +41,9 @@ namespace AC
 
         /// <summary>Content height in unscaled pixels.</summary>
         public float ContentHeight { set { contentH = Theme.S(value); PlaceContent(); } }
+        /// <summary>Content width in unscaled pixels (the tabs' pages are 472).</summary>
+        public float ContentWidth { set { contentW = value; PlaceContent(); } }
+        float contentW = 472;
 
         int BarW { get { return Theme.S(6); } }
         int MaxScroll { get { return Math.Max(0, contentH - Height); } }
@@ -48,7 +51,7 @@ namespace AC
         void PlaceContent()
         {
             scroll = Math.Max(0, Math.Min(MaxScroll, scroll));
-            Content.SetBounds(0, -scroll, Theme.S(472), Math.Max(contentH, Height));
+            Content.SetBounds(0, -scroll, Theme.S(contentW), Math.Max(contentH, Height));
             Invalidate();
         }
 
@@ -1725,6 +1728,7 @@ namespace AC
             if (i == TabSessions) RefreshSessions();
             if (i == TabImage) RefreshTargets();
             if (i == TabStats) { UpdateStats(ClickEngine.IsRunning); RefreshHistory(); }
+            if (Tour.Current == null) MaybeInvite(i);
         }
 
         void SetTopMost(bool v)
@@ -3526,6 +3530,7 @@ namespace AC
             cfg.Save();
             UpdateHotkeyLabels();
             UpdateSlotBar();
+            newSlotCount++;
             Flash("\"" + name + "\" is ready. Press Record or Add step.");
         }
 
@@ -4028,11 +4033,20 @@ namespace AC
         void ShowTutorial()
         {
             tutorialPending = false;
-            if (updateOpen) return;
+            if (updateOpen || Tour.Current != null) return;
             cfg.Save();
             updateOpen = true;
-            try { using (var f = new HelpForm()) f.ShowDialog(this); }
+            int pick = -1;
+            try
+            {
+                using (var f = new HelpForm(cfg.Tours, pages[TabImage].Visible ? TourImage : TourMacro))
+                {
+                    f.ShowDialog(this);
+                    pick = f.Picked;
+                }
+            }
             finally { updateOpen = false; }
+            if (pick >= 0) BeginInvoke(new Action(() => StartTour(pick)));
         }
 
         void ShowWhatsNew()
@@ -5197,6 +5211,7 @@ namespace AC
             if (running && dry != null) dry.Stop();
             if (tutorialPending && !running && !recording && !updateOpen && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowTutorial();
+            ShowInviteIfDue(running);
             if (whatsNewPending && !running && !recording && !updateOpen && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowWhatsNew();
             if (updateWaiting && !running && !recording && stepCap == null && capturing == null

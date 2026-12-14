@@ -1,14 +1,19 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace AC
 {
-    /// <summary>A small scrollable tutorial: what each part of the window does.</summary>
+    /// <summary>
+    /// The help hub: two hands-on tours (Macro, Image) as big tiles on top, and a short guide to every other part below.
+    /// <see cref="Picked"/> says which tour to start when it closes (-1: none).
+    /// </summary>
     class HelpForm : Form
     {
-        const int W = 540, H = 560;
+        const int W = 580, H = 620;
         readonly Bitmap icon;
+        public int Picked = -1;
 
         struct Sec { public string Glyph, Title; public string[] Lines; }
         static readonly Sec[] Sections =
@@ -16,51 +21,41 @@ namespace AC
             new Sec { Glyph = "eye", Title = "Stay safe", Lines = new[] {
                 "Emergency stop: push the mouse into the top-left corner of your main screen.",
                 "Online games can ban autoclickers. Check each game's rules first.",
-                "For Roblox, stay at 20 clicks per second or less. Recommended (Speed card) has presets." } },
+                "For Roblox, stay at 20 clicks a second or less. The Speed card has presets." } },
             new Sec { Glyph = "target", Title = "The big round button", Lines = new[] {
                 "Starts and stops. Press it, or F6 from anywhere, even inside a game.",
-                "It counts down first so your first click doesn't land on this window." } },
+                "It counts down first, so your first click doesn't land on this window." } },
             new Sec { Glyph = "keyboard", Title = "Hotkeys (left side)", Lines = new[] {
-                "F6 start / stop, F9 pause / resume, F7 set the fixed spot, F8 add a point.",
+                "F6 start / stop, F9 pause / resume, F7 set the fixed spot, F8 add a point. Change them in Settings.",
                 "They work even while your game is the active window.",
-                "In the app: Ctrl+1 to Ctrl+7 switch tabs, Ctrl+S saves, Ctrl+F searches settings, F1 opens this.",
-                "Tab moves between buttons, Enter or Space presses them, arrows change a choice." } },
+                "In the app: Ctrl+1 to Ctrl+7 switch tabs, Ctrl+S saves the session, F1 opens this." } },
             new Sec { Glyph = "crosshair", Title = "Click tab", Lines = new[] {
-                "Pick what to do: Follow mouse, Fixed spot, Sequence, Find image, or Macro.",
-                "Set speed, mouse button, double-click, hold, a timer, and Humanize for random timing.",
-                "Spots pins your click spots on screen. Dry run shows them in order without clicking.",
-                "Stop when it sees: ends the run when a picture shows up, like a full inventory.",
-                "Spots follow the game window: Link your game and spots move when its window moves.",
-                "Take short breaks (Humanize): rests a few minutes about every hour, like a person." } },
+                "What to click: the cursor, a fixed spot, a sequence of points, a picture, or a macro.",
+                "Speed: tap 1 to 100 clicks a second, or turn on Random for a range.",
+                "The line at the top says exactly what Start will do.",
+                "Fold-away cards: Click style, Start & stop (timer, limit, stop when a picture shows), Humanize, Game window.",
+                "Spots pins your click spots on screen. Dry run shows them in order without clicking." } },
             new Sec { Glyph = "list", Title = "Sequence tab", Lines = new[] {
-                "A list of spots clicked in order. Add one with F8 over a spot.",
-                "Drag a number to move a point. Ctrl or Shift click to pick several, then Delete.",
-                "Give each point its own extra wait." } },
+                "Spots clicked in order. Add one with F8 over a spot, or record your clicks.",
+                "Each point has its own button, click style, times and wait. Double-click a name to rename it.",
+                "Drag a number to move a point. The map shows where they are; click it for the big map." } },
             new Sec { Glyph = "image", Title = "Image tab", Lines = new[] {
-                "Finds a picture on your screen and clicks it. Capture drags a box around it.",
-                "Organize pictures into folders. The ... menu hides, moves or deletes one.",
-                "The On switch picks which to search; Match controls how exact it must be." } },
+                "Finds pictures on your screen and clicks them. Take the Image tour above to learn it hands-on." } },
             new Sec { Glyph = "record", Title = "Macro tab", Lines = new[] {
-                "Keyboard and mouse macros. Record your inputs, or add steps by hand:",
-                "press, hold, type, wait, click, move, scroll, drag, repeat, if, counter, wait for image.",
-                "4 macros per session (Farm, Sell...). The ... button renames them and gives each a hotkey.",
-                "Drag a step's number to move it. Ctrl or Shift click picks several: Delete, Ctrl+C, Ctrl+D.",
-                "Share copies the macro as a code you can paste to a friend." } },
+                "Keyboard and mouse macros, " + Settings.SlotCount + " per session. Take the Macro tour above to build your first one." } },
             new Sec { Glyph = "bookmark", Title = "Sessions tab", Lines = new[] {
-                "Save a whole setup and load it later. Export or import to share it.",
-                "Auto-load makes a session open when its game comes to the front.",
-                "The ... button adds notes or a schedule (start by itself at 03:00, say).",
-                "Starters: ready-made setups to begin with. Adjust one, then save it as yours." } },
+                "A session saves your whole setup. Click a row to load it; the bar on top shows unsaved changes.",
+                "Star, sort, search, and filter by game. The ··· button opens a session's page: notes, schedule, auto-load and stats.",
+                "Playlist runs sessions one after another. Deleted sessions wait 30 days in Recently deleted.",
+                "Starters: ready-made setups to begin with." } },
             new Sec { Glyph = "gear", Title = "Settings", Lines = new[] {
-                "Themes, light mode by Windows or by daytime, bigger text, sounds and your hotkeys.",
-                "Auto-pause, pause when you use the mouse, stop when the game closes, the status badge,",
-                "a key to record a new macro from anywhere, backups, updates and Report a bug." } },
+                "Themes (or make your own), light mode by Windows or by time of day, bigger text, sounds and hotkeys.",
+                "Auto-pause, stop when the game closes, the status badge, backups, portable mode, updates and Report a bug." } },
             new Sec { Glyph = "chart", Title = "Stats tab", Lines = new[] {
-                "Your totals, plus a dashboard of every run: runs per day, hours you play, how runs end, and a trend.",
-                "Session buttons filter it like slicers. Hover a chart for exact numbers. Table view sorts and exports." } },
+                "Your totals and every run: runs per day, the hours you play, how runs end, and a trend.",
+                "Session buttons filter it. Hover a chart for exact numbers. Table view sorts and exports." } },
             new Sec { Glyph = "eye", Title = "Runs in the tray", Lines = new[] {
-                "Closing the window keeps it running with your hotkeys.",
-                "The tray icon, by the Windows clock, reopens it or quits." } },
+                "Closing the window keeps it running with your hotkeys. The tray icon by the clock reopens it or quits." } },
         };
 
         protected override void Dispose(bool disposing)
@@ -69,7 +64,9 @@ namespace AC
             base.Dispose(disposing);
         }
 
-        public HelpForm()
+        /// <param name="tours">Settings.Tours (which tours you finished)</param>
+        /// <param name="suggest">The tour for the tab you're on (it gets the bright Start)</param>
+        public HelpForm(int tours, int suggest)
         {
             Text = AppInfo.Name + " tutorial";
             Icon = Theme.AppIcon();
@@ -87,20 +84,39 @@ namespace AC
             close.Pressed += (s, e) => Close();
             Controls.Add(close);
 
+            // the two tours: big tiles, first thing you see (Fitts: large, together, near the top)
+            var macro = new TourTile
+            {
+                Glyph = "keyboard", Title = "Macro tour", Sub = "Build a practice macro: add steps, loop them, record and play.",
+                Meta = "Hands-on  ·  about 3 min", Done = (tours & 4) != 0, Bright = suggest == 0
+            };
+            macro.Bounds = new Rectangle(Theme.S(24), Theme.S(84), Theme.S(260), Theme.S(140));
+            macro.Pressed += (s, e) => { Picked = 0; Close(); };
+            Controls.Add(macro);
+            var image = new TourTile
+            {
+                Glyph = "image", Title = "Image tour", Sub = "Capture a picture, test it, and choose where and how it clicks.",
+                Meta = "Hands-on  ·  about 3 min", Done = (tours & 8) != 0, Bright = suggest == 1
+            };
+            image.Bounds = new Rectangle(Theme.S(W - 24 - 260), Theme.S(84), Theme.S(260), Theme.S(140));
+            image.Pressed += (s, e) => { Picked = 1; Close(); };
+            Controls.Add(image);
+
             var panel = new ScrollPanel();
-            panel.Bounds = new Rectangle(Theme.S(24), Theme.S(58), Theme.S(472) + Theme.S(8), Theme.S(H - 58 - 60));
+            panel.Bounds = new Rectangle(Theme.S(24), Theme.S(270), Theme.S(W - 48) + Theme.S(8), Theme.S(H - 270 - 64));
             Controls.Add(panel);
 
             var body = new SecView();
-            body.Bounds = new Rectangle(0, 0, Theme.S(472), 10);
+            body.Bounds = new Rectangle(0, 0, Theme.S(W - 48), 10);
             int total = body.Measure();
             panel.Content.Controls.Add(body);
-            body.Width = Theme.S(472);
+            body.Width = Theme.S(W - 48);
             body.Height = total;
+            panel.ContentWidth = W - 48;
             panel.ContentHeight = total / Theme.Scale;
 
-            var ok = new PillButton { Text = "Got it", Primary = true, FontPx = 13.5f };
-            ok.Bounds = new Rectangle(Theme.S(W / 2 - 80), Theme.S(H - 48), Theme.S(160), Theme.S(38));
+            var ok = new PillButton { Text = "Got it", Primary = suggest < 0, FontPx = 13.5f };
+            ok.Bounds = new Rectangle(Theme.S(W / 2 - 90), Theme.S(H - 52), Theme.S(180), Theme.S(40));
             ok.BackColor = Theme.Bg;
             ok.Pressed += (s, e) => Close();
             Controls.Add(ok);
@@ -110,6 +126,12 @@ namespace AC
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle); }
         protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) Native.DragWindow(Handle); base.OnMouseDown(e); }
 
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape) { Close(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -117,10 +139,52 @@ namespace AC
             g.DrawImage(icon, Theme.S(22), Theme.S(12));
             Theme.DrawText(g, "How " + AppInfo.Name + " works", Theme.F(16f, true), Theme.Text,
                 new RectangleF(Theme.SF(60), Theme.SF(14), Theme.SF(W - 110), Theme.SF(26)), StringAlignment.Near);
+            Theme.DrawText(g, "LEARN BY DOING", Theme.F(10.5f, true), Theme.Muted,
+                new RectangleF(Theme.SF(24), Theme.SF(58), Theme.SF(200), Theme.SF(20)), StringAlignment.Near);
+            Theme.DrawText(g, "The tour lights up each part of the real window. You try it, it checks.", Theme.F(11.5f), Theme.Faint,
+                new RectangleF(Theme.SF(150), Theme.SF(58), Theme.SF(W - 174), Theme.SF(20)), StringAlignment.Far);
+            Theme.DrawText(g, "EVERYTHING ELSE, IN SHORT", Theme.F(10.5f, true), Theme.Muted,
+                new RectangleF(Theme.SF(24), Theme.SF(242), Theme.SF(300), Theme.SF(20)), StringAlignment.Near);
             using (var pen = new Pen(Theme.CardBorder, 1f)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
         }
 
-        /// <summary>Paints all the tutorial sections stacked vertically.</summary>
+        /// <summary>A big square tile that starts a tour.</summary>
+        class TourTile : SkControl
+        {
+            public string Glyph, Title, Sub, Meta;
+            public bool Done, Bright;
+
+            public TourTile() { BackColor = Theme.Bg; }
+
+            protected override void Draw(Graphics g)
+            {
+                var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+                using (var b = new SolidBrush(hover ? Theme.RaisedHover : Theme.Card)) g.FillRectangle(b, r);
+                using (var pen = new Pen(hover || Bright ? Theme.Fade(Theme.Accent2, hover ? 1f : 0.6f) : Theme.CardBorder, Theme.SF(hover ? 2f : 1f)))
+                    g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+
+                float p = Theme.SF(16);
+                var ico = new RectangleF(p, p, Theme.SF(36), Theme.SF(36));
+                using (var b = new LinearGradientBrush(ico, Theme.Accent1, Theme.Accent2, 35f)) g.FillRectangle(b, ico);
+                Glyphs.Draw(g, Glyph, ico.X + ico.Width / 2f, ico.Y + ico.Height / 2f, Theme.SF(18), Color.White);
+                Theme.DrawText(g, Title, Theme.F(15.5f, true), Theme.Text,
+                    new RectangleF(ico.Right + Theme.SF(12), p - Theme.SF(1), Width - ico.Right - p * 2, Theme.SF(22)), StringAlignment.Near);
+                Theme.DrawText(g, Done ? "✓ Done. Take it again any time." : Meta, Theme.F(10.5f, Done), Done ? Theme.Good : Theme.Faint,
+                    new RectangleF(ico.Right + Theme.SF(12), p + Theme.SF(20), Width - ico.Right - p * 2, Theme.SF(18)), StringAlignment.Near);
+                Theme.DrawText(g, Sub, Theme.F(12f), Theme.Muted,
+                    new RectangleF(p, Theme.SF(62), Width - p * 2, Theme.SF(36)), StringAlignment.Near, StringAlignment.Near, true);
+
+                // the start strip across the bottom: the whole tile is the button, this just says so
+                var bar = new RectangleF(p, Height - p - Theme.SF(28), Width - p * 2, Theme.SF(28));
+                if (Bright || hover) using (var b = Theme.Grad(bar, false)) g.FillRectangle(b, bar);
+                else using (var b = new SolidBrush(Theme.Chip)) g.FillRectangle(b, bar);
+                Theme.DrawText(g, Done ? "Take it again" : "Start the tour", Theme.F(12.5f, true), Bright || hover ? Color.White : Theme.Text,
+                    new RectangleF(bar.X, bar.Y, bar.Width, bar.Height));
+                Glyphs.Draw(g, "right", bar.Right - Theme.SF(18), bar.Y + bar.Height / 2f, Theme.SF(12), Bright || hover ? Color.White : Theme.Text);
+            }
+        }
+
+        /// <summary>Paints all the short guide's sections stacked vertically.</summary>
         class SecView : Control
         {
             public SecView() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true); BackColor = Theme.Bg; }
@@ -161,7 +225,7 @@ namespace AC
                 foreach (var s in Sections)
                 {
                     var ico = new RectangleF(0, y + Theme.SF(1), icoD, icoD);
-                    using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(ico, Theme.Accent1, Theme.Accent2, 35f)) g.FillEllipse(b, ico);
+                    using (var b = new LinearGradientBrush(ico, Theme.Accent1, Theme.Accent2, 35f)) g.FillEllipse(b, ico);
                     Glyphs.Draw(g, s.Glyph, ico.X + icoD / 2f, ico.Y + icoD / 2f, Theme.SF(14), Color.White);
                     Theme.DrawText(g, s.Title, Theme.F(13.5f, true), Theme.Text,
                         new RectangleF(TextX, y, Width - TextX, Theme.SF(24)), StringAlignment.Near);
