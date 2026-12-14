@@ -121,7 +121,7 @@ namespace AC
         }
     }
 
-    class MainForm : Form
+    partial class MainForm : Form
     {
         readonly Settings cfg;
         readonly Bitmap titleIcon;
@@ -291,6 +291,8 @@ namespace AC
         {
             startHidden = startInTray;
             cfg = Settings.Load();
+            ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links
+            HandleCreated += (s, e) => BeginInvoke(new Action(ProcessImports));
             Theme.UseTheme(cfg.ThemeIdx);
             Theme.UseAccent(cfg.Accent);
             StepRow.ImageThumb = name => { var t = targets.FirstOrDefault(x => x.Name == name); return t != null ? t.Thumb : null; };
@@ -5348,6 +5350,7 @@ namespace AC
             if (wasRunning && !running)
             {
                 StartTouchWatch(false);
+                if (importAfterRun) { importAfterRun = false; BeginInvoke(new Action(ProcessImports)); }
                 if (deferredSetup != null && !deferredOnClose) BeginInvoke(new Action(InstallDeferred));
                 lastEnd = ClickEngine.LastEnd;
                 if (!everRan) everRan = true;
