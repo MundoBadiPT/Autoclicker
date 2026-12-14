@@ -717,8 +717,9 @@ namespace AC
                 }
                 else if (glass)
                 {
-                    using (var b = new SolidBrush(hover && !Locked ? Theme.ChipHover : Theme.Chip)) g.FillPath(b, path);
-                    using (var pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, path);
+                    bool hot = hover && !Locked;
+                    Theme.FillGlassHover(g, path, hot);
+                    using (var pen = new Pen(hot ? Theme.Fade(Theme.Accent1, 0.55f) : Theme.Line, 1f)) g.DrawPath(pen, path);
                 }
                 else
                 {
@@ -759,8 +760,10 @@ namespace AC
             {
                 var hr = new RectangleF(Theme.SF(4), Theme.SF(5), Width - Theme.SF(8), Height - Theme.SF(10));
                 using (var p = Theme.Round(hr, Theme.SF(8)))
-                using (var b = new SolidBrush(close ? Color.FromArgb(232, 17, 35) : Theme.ChipHover))
-                    g.FillPath(b, p);
+                {
+                    if (close) using (var b = new SolidBrush(Color.FromArgb(232, 17, 35))) g.FillPath(b, p);
+                    else Theme.FillGlassHover(g, p, true);
+                }
             }
             else if (hover)
                 using (var b = new SolidBrush(close ? Color.FromArgb(232, 17, 35) : Theme.TrackHover))

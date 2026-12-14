@@ -754,8 +754,9 @@ namespace AC
             bool glass = Backdrop.Active(this);
             using (var p = Theme.Round(r, r.Height / 2f))
             {
-                using (var b = new SolidBrush(hover ? (glass ? Theme.ChipHover : Theme.TrackHover) : (glass ? Theme.Chip : Theme.Track))) g.FillPath(b, p);
-                using (var pen = new Pen(glass ? Theme.Line : Theme.CardBorder, 1f)) g.DrawPath(pen, p);
+                if (glass) Theme.FillGlassHover(g, p, hover);
+                else using (var b = new SolidBrush(hover ? Theme.TrackHover : Theme.Track)) g.FillPath(b, p);
+                using (var pen = new Pen(glass ? (hover ? Theme.Fade(Theme.Accent1, 0.55f) : Theme.Line) : Theme.CardBorder, 1f)) g.DrawPath(pen, p);
             }
             float d = Theme.SF(10), cy = r.Y + r.Height / 2f, x = r.X + Theme.SF(9);
             using (var b = new SolidBrush(Theme.Accent1)) g.FillEllipse(b, x, cy - d / 2f, d, d);
