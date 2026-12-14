@@ -194,14 +194,22 @@ namespace AC
             using (var b = new SolidBrush(zone == 3 && !Locked ? Theme.TrackHover : Theme.Track)) g.FillRectangle(b, tc);
             Theme.DrawText(g, "×" + P.Times, Theme.F(11.5f, true), F(P.Times > 1 ? Theme.Accent2 : Theme.Muted), tc);
 
-            // on / off: a small square switch
+            // on / off: a small switch with the original pill look (the whole column stays the hit area)
             var oc = Col(4);
             var sw = new RectangleF(oc.X + (oc.Width - Theme.SF(30)) / 2f, cy - Theme.SF(9), Theme.SF(30), Theme.SF(18));
-            if (P.Off) using (var b = new SolidBrush(Theme.Fade(Theme.SwitchOff, Alpha))) g.FillRectangle(b, sw);
-            else using (var b = Theme.Grad(sw, false, Alpha)) g.FillRectangle(b, sw);
-            float k = Theme.SF(12);
-            using (var b = new SolidBrush(Theme.Fade(Color.White, Alpha)))
-                g.FillRectangle(b, P.Off ? sw.X + Theme.SF(3) : sw.Right - Theme.SF(3) - k, cy - k / 2f, k, k);
+            bool sq = Theme.Square; Theme.Square = false;
+            try
+            {
+                using (var path = Theme.Round(sw, sw.Height / 2f))
+                {
+                    if (P.Off) using (var b = new SolidBrush(Theme.Fade(Theme.SwitchOff, Alpha))) g.FillPath(b, path);
+                    else using (var b = Theme.Grad(sw, false, Alpha)) g.FillPath(b, path);
+                }
+                float k = Theme.SF(12);
+                using (var b = new SolidBrush(Theme.Fade(Color.White, Alpha)))
+                    g.FillEllipse(b, P.Off ? sw.X + Theme.SF(3) : sw.Right - Theme.SF(3) - k, cy - k / 2f, k, k);
+            }
+            finally { Theme.Square = sq; }
 
             // menu
             var mc = Col(5);

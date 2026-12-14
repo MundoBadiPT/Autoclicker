@@ -607,6 +607,9 @@ namespace AC
             }
         }
 
+        // switches keep their original pill and round knob (Rafael's call); the whole row stays the hit area
+        protected override bool SquareShapes { get { return false; } }
+
         protected override void OnPress(Point p) { Checked = !Checked; AccessibilityNotifyClients(AccessibleEvents.StateChange, -1); }
 
         protected override AccessibleObject CreateAccessibilityInstance() { return new SwitchAcc(this); }
