@@ -21,8 +21,11 @@ namespace AC
     /// <summary>The AI settings, kept in their own file (ai.ini) so macros, sessions and share codes never carry them.</summary>
     class AiConfig
     {
-        public const int ProviderClaude = 0, ProviderLocal = 1, ProviderOff = 2;
-        public int Provider = ProviderClaude;
+        // Local is the default: free, on this PC, and no account or key is linked to the app.
+        // Paste = no AI in the app: Build and Fix copy a request for any AI chat, and read the answer pasted back.
+        // Claude = the user's own Claude API key (optional, never needed).
+        public const int ProviderClaude = 0, ProviderLocal = 1, ProviderOff = 2, ProviderPaste = 3;
+        public int Provider = ProviderLocal;
         public int Model = 1;                       // index into AiModels.All (1 = Sonnet 5.5)
         string keyBlob = "";                        // the API key, encrypted with Windows DPAPI for this Windows user
         public string LocalUrl = "http://localhost:11434";
@@ -90,12 +93,16 @@ namespace AC
 
         public AiModels.Info ModelInfo { get { return AiModels.All[Math.Max(0, Math.Min(AiModels.All.Length - 1, Model))]; } }
 
+        /// <summary>The AI can play live (Pilot and Rescue need it; copy and paste can't).</summary>
+        public bool CanPlay { get { return Provider == ProviderLocal || Provider == ProviderClaude; } }
+
         /// <summary>Why AI can't run right now ("" = ready).</summary>
         public string Problem
         {
             get
             {
                 if (Provider == ProviderOff) return "AI is off. Turn it on in AI settings.";
+                if (Provider == ProviderPaste) return "";
                 if (Provider == ProviderClaude && ApiKey.Length == 0) return HasKey ? "Your API key can't be read on this PC. Paste it again in AI settings." : "Paste your Claude API key in AI settings first.";
                 if (Provider == ProviderLocal && (LocalUrl.Trim().Length == 0 || LocalModel.Trim().Length == 0)) return "Set the local AI address and model in AI settings.";
                 if (Provider == ProviderClaude && MonthLeft <= 0) return "This month's AI spend limit ($" + MonthCap.ToString("0.00", Inv) + ") is used up. Raise it in AI settings.";
@@ -145,7 +152,7 @@ namespace AC
                     int i; double d;
                     switch (k)
                     {
-                        case "provider": if (int.TryParse(v, out i)) c.Provider = Math.Max(0, Math.Min(2, i)); break;
+                        case "provider": if (int.TryParse(v, out i)) c.Provider = Math.Max(0, Math.Min(3, i)); break;
                         case "model": if (int.TryParse(v, out i)) c.Model = Math.Max(0, Math.Min(AiModels.All.Length - 1, i)); break;
                         case "key": c.keyBlob = v.Trim(); break;
                         case "localUrl": c.LocalUrl = v.Trim(); break;

@@ -23,6 +23,24 @@ namespace AC
                 pen.LineJoin = LineJoin.Round;
                 switch (kind)
                 {
+                    case "spark":   // the AI: a four-point star and a small one
+                    {
+                        float r = h * 0.95f, k = r * 0.28f;
+                        float x0 = cx - h * 0.12f, y0 = cy + h * 0.1f;
+                        var pts = new[]
+                        {
+                            new PointF(x0, y0 - r), new PointF(x0 + k, y0 - k), new PointF(x0 + r, y0), new PointF(x0 + k, y0 + k),
+                            new PointF(x0, y0 + r), new PointF(x0 - k, y0 + k), new PointF(x0 - r, y0), new PointF(x0 - k, y0 - k)
+                        };
+                        g.FillPolygon(br, pts);
+                        float sx = cx + h * 0.62f, sy = cy - h * 0.62f, sr = h * 0.34f, sk = sr * 0.3f;
+                        g.FillPolygon(br, new[]
+                        {
+                            new PointF(sx, sy - sr), new PointF(sx + sk, sy - sk), new PointF(sx + sr, sy), new PointF(sx + sk, sy + sk),
+                            new PointF(sx, sy + sr), new PointF(sx - sk, sy + sk), new PointF(sx - sr, sy), new PointF(sx - sk, sy - sk)
+                        });
+                        break;
+                    }
                     case "target":
                         g.DrawEllipse(pen, cx - h * 0.82f, cy - h * 0.82f, h * 1.64f, h * 1.64f);
                         g.FillEllipse(br, cx - h * 0.3f, cy - h * 0.3f, h * 0.6f, h * 0.6f);

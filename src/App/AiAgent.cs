@@ -550,8 +550,47 @@ namespace AC
             }
             else blocks.Add(AiChat.Text("No screenshot this time."));
             b.Chat.User(blocks);
-            b.Call(cfg, alive);
+            if (cfg.Provider != AiConfig.ProviderPaste) b.Call(cfg, alive);
             return b;
+        }
+
+        /// <summary>
+        /// Copy and paste mode: the whole request as one text, for any AI chat (claude.ai or another).
+        /// The screenshot goes separately (see <see cref="Shot"/>).
+        /// </summary>
+        public string PasteText()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine(Chat.System);
+            foreach (var m in Chat.Messages)
+            {
+                object content;
+                if (!m.TryGetValue("content", out content)) continue;
+                var list = content as System.Collections.IEnumerable;
+                if (content is string) { sb.AppendLine(); sb.AppendLine((string)content); continue; }
+                if (list == null) continue;
+                foreach (var o in list)
+                {
+                    var blk = o as Dictionary<string, object>;
+                    if (blk == null) continue;
+                    object t;
+                    if (blk.TryGetValue("type", out t) && (t as string) == "text" && blk.TryGetValue("text", out t)) { sb.AppendLine(); sb.AppendLine(t as string); }
+                    else if ((t as string) == "image") { sb.AppendLine(); sb.AppendLine("(I'm pasting the screenshot with this message.)"); }
+                }
+            }
+            sb.AppendLine();
+            sb.AppendLine("Answer with only one JSON object in a code block, like:");
+            sb.AppendLine("```json");
+            sb.AppendLine("{\"explain\": \"...\", \"script\": \"line 1\\nline 2\", \"pictures\": [{\"name\": \"Sell button\", \"x\": 10, \"y\": 20, \"width\": 80, \"height\": 30}]}");
+            sb.AppendLine("```");
+            return sb.ToString();
+        }
+
+        /// <summary>Copy and paste mode: reads the answer the user pasted back from the chat.</summary>
+        public void Pasted(string answer)
+        {
+            Error = null;
+            ReadAnswer(answer ?? "");
         }
 
         /// <summary>Asks again, telling the AI what was wrong with its last answer.</summary>
@@ -569,15 +608,36 @@ namespace AC
             Cost += reply.Cost;
             if (cfg.Provider == AiConfig.ProviderClaude) cfg.AddCost(reply.Cost);
             Chat.Assistant(reply.Assistant ?? new List<object> { AiChat.Text(reply.Text) });
+            ReadAnswer(reply.Text);
+        }
+
+        /// <summary>Takes the AI's answer: JSON {explain, script, pictures}, or (pasted from a chat) just the macro text.</summary>
+        void ReadAnswer(string answer)
+        {
             Dictionary<string, object> d = null;
+            string t = answer.Trim();
             try
             {
-                string t = reply.Text.Trim();
                 int a = t.IndexOf('{'), z = t.LastIndexOf('}');
                 if (a >= 0 && z > a) d = AiClient.Json.DeserializeObject(t.Substring(a, z - a + 1)) as Dictionary<string, object>;
             }
             catch { }
-            if (d == null) { Error = "The AI's answer wasn't in the expected form. Try again."; return; }
+            if (d == null)
+            {
+                // a chat may answer with the macro alone, maybe in a code block
+                string body = t;
+                int f = body.IndexOf("```", StringComparison.Ordinal);
+                if (f >= 0)
+                {
+                    int nl = body.IndexOf('\n', f);
+                    int end = nl < 0 ? -1 : body.IndexOf("```", nl, StringComparison.Ordinal);
+                    if (nl >= 0) body = end > nl ? body.Substring(nl + 1, end - nl - 1) : body.Substring(nl + 1);
+                }
+                List<MacroStep> probe; int pl; string pe;
+                if (body.Trim().Length == 0 || !MacroScript.TryParse(body, out probe, out pl, out pe) && f < 0)
+                { Error = "The AI's answer wasn't in the expected form. Try again."; return; }
+                d = new Dictionary<string, object> { { "explain", "" }, { "script", body.Trim() } };
+            }
             object v;
             Explain = d.TryGetValue("explain", out v) && v != null ? v.ToString() : "";
             Script = d.TryGetValue("script", out v) && v != null ? v.ToString() : "";
