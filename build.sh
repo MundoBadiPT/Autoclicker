@@ -14,8 +14,11 @@ mcs $REFS -target:winexe -platform:anycpu -optimize+ -unsafe -nowarn:414 \
   -resource:res/found.wav,found.wav -resource:res/done.wav,done.wav $NOTES \
   -r:$API/Microsoft.VisualBasic.dll -r:$API/System.Web.Extensions.dll \
   -r:$API/System.IO.Compression.dll -r:$API/System.IO.Compression.FileSystem.dll -out:out/Autoclicker.exe src/Common/*.cs src/App/*.cs
+# optional code signing (CI sets SIGN when the signing secrets exist): sign the app before the installer embeds it
+[ -n "${SIGN:-}" ] && "$SIGN" out/Autoclicker.exe
 mcs $REFS -target:winexe -platform:anycpu -optimize+ -unsafe \
   -win32res:res/setup.res -resource:res/app.ico,app.ico -resource:res/app.png,app.png \
   -resource:out/Autoclicker.exe,Autoclicker.exe \
   "-out:out/Autoclicker Setup.exe" src/Common/*.cs src/Setup/*.cs
+[ -n "${SIGN:-}" ] && "$SIGN" "out/Autoclicker Setup.exe"
 ls -la out
