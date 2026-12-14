@@ -565,9 +565,9 @@ namespace AC
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
             setScroll.ContentHeight = 1812;
             BuildSettingsPage(setScroll.Content);
-            var statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
-            statScroll.ContentHeight = 840;
+            statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             BuildStatsPage(statScroll.Content);
+            LayoutHistory();
             UpdateHotkeyLabels();
             tabs.AccessibleName = "Tabs";
             segMode.AccessibleName = "What to click";
@@ -1427,6 +1427,47 @@ namespace AC
 
         TableView histTable;
         TextBox histFilter;
+        InputBox histFilterBox;
+        Card histCard, statFoot;
+        ScrollPanel statScroll;
+        Segmented segHistView;
+        ChipBar histChips;
+        ChartView[] histCharts;
+
+        static string FormatMinutes(double m)
+        {
+            if (m < 1 && m > 0) return (int)Math.Round(m * 60) + "s";
+            if (m < 60) return ((int)Math.Round(m)) + "m";
+            return (m / 60).ToString(m < 600 ? "0.#" : "0", CultureInfo.CurrentCulture) + "h";
+        }
+
+        /// <summary>Charts view: slicers + 4 charts. Table view: filter box + table. The card grows to fit.</summary>
+        void LayoutHistory()
+        {
+            if (histCard == null) return;
+            bool charts = segHistView.SelectedIndex == 0;
+            int chipsH = Math.Max(26, (int)Math.Ceiling(histChips.Needed / Theme.Scale));
+            histChips.Height = Theme.S(chipsH);
+            int y = 78 + chipsH + 12;
+            foreach (var c in histCharts) c.Visible = charts;
+            histFilterBox.Visible = histTable.Visible = !charts;
+            Action<Control, int, int> at = (c, top, h) => c.SetBounds(c.Left, Theme.S(top), c.Width, Theme.S(h));
+            if (charts)
+            {
+                int[] hs = { 210, 210, 236, 210 };
+                for (int i = 0; i < histCharts.Length; i++) { at(histCharts[i], y, hs[i]); y += hs[i] + 10; }
+            }
+            else
+            {
+                at(histFilterBox, y, 32); y += 40;
+                at(histTable, y, 290); y += 300;
+            }
+            at(lblHistCount, y, 30); at(btnHistExport, y, 30); at(btnHistClear, y, 30);
+            y += 42;
+            at(histCard, 340, y);
+            at(statFoot, 340 + y + 12, 68);
+            statScroll.ContentHeight = 340 + y + 12 + 68;
+        }
         Segmented segHistRange;
         TextLabel lblHistCount;
         PillButton btnHistExport, btnHistClear;
@@ -1440,17 +1481,88 @@ namespace AC
         {
             if (histTable == null || tabs.SelectedIndex != TabStats) return;   // only kept up to date while you look at it
             if (histAll == null) histAll = History.Load();
-            string q = (histFilter.Text ?? "").Trim();
-            DateTime from = segHistRange.SelectedIndex == 1 ? DateTime.Today : segHistRange.SelectedIndex == 2 ? DateTime.Today.AddDays(-6) : DateTime.MinValue;
-            var rows = histAll.Where(r => r.When >= from && (q.Length == 0
+            // session slicer items: most played first
+            histChips.SetItems(histAll.GroupBy(r => SessionLabel(r)).OrderByDescending(gr => gr.Sum(r => r.Ms)).Select(gr => gr.Key).Take(12));
+            bool charts = segHistView.SelectedIndex == 0;
+            string q = charts ? "" : (histFilter.Text ?? "").Trim();
+            int range = segHistRange.SelectedIndex;
+            DateTime from = range == 0 ? DateTime.Today : range == 1 ? DateTime.Today.AddDays(-6) : range == 2 ? DateTime.Today.AddDays(-29) : DateTime.MinValue;
+            var picked = histChips.Picked;
+            var rows = histAll.Where(r => r.When >= from && (picked.Count == 0 || picked.Contains(SessionLabel(r))) && (q.Length == 0
                 || r.Session.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                 || r.What.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                 || r.Ended.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)).Cast<object>().ToList();
-            histTable.SetRows(rows);
+            if (charts) FillCharts(rows.Cast<RunRecord>().ToList(), range, from);
+            else histTable.SetRows(rows);
             long ms = rows.Sum(o => ((RunRecord)o).Ms);
             lblHistCount.Text = rows.Count + (rows.Count == 1 ? " run" : " runs") + (rows.Count > 0 ? ", " + Dur(ms) : "");
             lblHistCount.Invalidate();
             btnHistExport.Locked = rows.Count == 0;
+        }
+
+        static string SessionLabel(RunRecord r) { return r.Session.Length == 0 ? "Unsaved" : r.Session; }
+
+        /// <summary>It stopped by itself (limit, timer, counter, stop picture) or was stopped early (you, failsafe, error, game quit).</summary>
+        static bool FinishedByItself(RunRecord r) { return r.Ended == "Limit" || r.Ended == "Timer" || r.Ended == "Counter" || r.Ended == "Picture"; }
+
+        static readonly Color ChartOrange = Color.FromArgb(255, 150, 60);
+
+        void FillCharts(List<RunRecord> rows, int range, DateTime from)
+        {
+            var cc = CultureInfo.CurrentCulture;
+            Color main = Theme.Accent2;
+            // time buckets: hours for Today, days for 7 / 30 days, days or weeks for All
+            DateTime start, end = DateTime.Now;
+            int unit;   // 0 hour, 1 day, 2 week
+            if (range == 0) { start = DateTime.Today; unit = 0; }
+            else if (range != 3) { start = from; unit = 1; }
+            else
+            {
+                start = rows.Count > 0 ? rows.Min(r => r.When).Date : DateTime.Today.AddDays(-6);
+                unit = (DateTime.Today - start).TotalDays > 60 ? 2 : 1;
+                if (unit == 2) start = start.AddDays(-(((int)start.DayOfWeek + 6) % 7));   // weeks start on Monday
+                if ((DateTime.Today - start).TotalDays < 6) start = DateTime.Today.AddDays(-6);
+            }
+            Func<DateTime, int> bucket = d => unit == 0 ? d.Hour : unit == 1 ? (int)(d.Date - start).TotalDays : (int)((d.Date - start).TotalDays / 7);
+            int n = unit == 0 ? 24 : bucket(end) + 1;
+            n = Math.Max(1, Math.Min(400, n));
+            var cats = new string[n];
+            for (int i = 0; i < n; i++)
+                cats[i] = unit == 0 ? i.ToString(cc) : (unit == 1 ? start.AddDays(i) : start.AddDays(i * 7)).ToString(n <= 8 ? "d MMM" : "d/M", cc);
+
+            var self = new double[n]; var early = new double[n]; var mins = new double[n];
+            var byHour = new double[24];
+            foreach (var r in rows)
+            {
+                int b = bucket(r.When);
+                if (b >= 0 && b < n)
+                {
+                    if (FinishedByItself(r)) self[b]++; else early[b]++;
+                    mins[b] += r.Ms / 60000.0;
+                }
+                byHour[r.When.Hour] += r.Ms / 60000.0;
+            }
+            string per = unit == 0 ? "hour" : unit == 1 ? "day" : "week";
+            histCharts[0].Title = "Runs per " + per;
+            histCharts[0].SetData(cats, new[]
+            {
+                new ChartView.Series { Name = "Finished by itself", Color = main, Values = self },
+                new ChartView.Series { Name = "Stopped early", Color = ChartOrange, Values = early },
+            });
+            var hours = Enumerable.Range(0, 24).Select(h => h.ToString(cc)).ToArray();
+            histCharts[1].SetData(hours, new[] { new ChartView.Series { Name = "Time played", Color = main, Values = byHour } });
+
+            // by session, or by macro / mode when one session is picked
+            bool bySession = histChips.Picked.Count != 1;
+            histCharts[2].Title = bySession ? "How runs end, by session" : "How runs end, by macro or mode";
+            var groups = rows.GroupBy(r => bySession ? SessionLabel(r) : r.What).OrderByDescending(gr => gr.Count()).Take(8).ToList();
+            histCharts[2].SetData(groups.Select(gr => gr.Key).ToArray(), new[]
+            {
+                new ChartView.Series { Name = "Finished by itself", Color = main, Values = groups.Select(gr => (double)gr.Count(FinishedByItself)).ToArray() },
+                new ChartView.Series { Name = "Stopped early", Color = ChartOrange, Values = groups.Select(gr => (double)gr.Count(r => !FinishedByItself(r))).ToArray() },
+            });
+            histCharts[3].Title = "Time played per " + per + " (with trend)";
+            histCharts[3].SetData(cats, new[] { new ChartView.Series { Name = "Time played", Color = main, Values = mins } });
         }
 
         static string EndText(EndReason r)
@@ -1526,13 +1638,28 @@ namespace AC
             tAllAvg = all.Add(new StatTile { Label = "actions per run" }, 166, 114, 140, 70);
             tSince = all.Add(new StatTile { Label = "counting since" }, 316, 114, 140, 70);
 
-            var hist = At(pg, new Card { Title = "RUN HISTORY" }, 0, 340, 472, 420, Theme.Bg);
-            var hf = hist.Add(new InputBox { Placeholder = "Filter: session, macro, how it ended..." }, 16, 36, 240, 32);
+            var hist = histCard = At(pg, new Card { Title = "RUN HISTORY" }, 0, 340, 472, 420, Theme.Bg);
+            segHistView = hist.Add(new Segmented("Charts", "Table") { FontPx = 11.5f }, 16, 36, 150, 32);
+            segHistView.Changed += (s, e) => { LayoutHistory(); RefreshHistory(); };
+            segHistRange = hist.Add(new Segmented("Today", "7 days", "30 days", "All") { FontPx = 11.5f }, 196, 36, 260, 32);
+            segHistRange.SelectedIndex = 1;
+            segHistRange.Changed += (s, e) => RefreshHistory();
+            histChips = hist.Add(new ChipBar(), 16, 78, 440, 28);
+            histChips.Changed += (s, e) => RefreshHistory();
+            histChips.HeightChanged += (s, e) => LayoutHistory();
+            tips.SetToolTip(histChips, "Pick one or more sessions to compare (like a slicer). All shows everything.");
+            histCharts = new[]
+            {
+                hist.Add(new ChartView { Title = "Runs over time", Kind = ChartView.Kinds.Line }, 16, 120, 440, 210),
+                hist.Add(new ChartView { Title = "Time played by hour of day", Kind = ChartView.Kinds.Bars, Format = FormatMinutes }, 16, 340, 440, 210),
+                hist.Add(new ChartView { Title = "How runs end, by session", Kind = ChartView.Kinds.Stacked }, 16, 560, 440, 230),
+                hist.Add(new ChartView { Title = "Time played per day", Kind = ChartView.Kinds.Bars, Trend = true, Format = FormatMinutes }, 16, 800, 440, 210),
+            };
+            var hf = hist.Add(new InputBox { Placeholder = "Filter: session, macro, how it ended..." }, 16, 120, 440, 32);
+            histFilterBox = hf;
             histFilter = hf.Box;
             histFilter.TextChanged += (s, e) => RefreshHistory();
-            segHistRange = hist.Add(new Segmented("All", "Today", "7 days") { FontPx = 11.5f }, 264, 36, 192, 32);
-            segHistRange.Changed += (s, e) => RefreshHistory();
-            histTable = hist.Add(new TableView { EmptyText = "No runs yet. Every run you do shows up here." }, 16, 78, 440, 290);
+            histTable = hist.Add(new TableView { EmptyText = "No runs yet. Every run you do shows up here." }, 16, 160, 440, 290);
             var cc = CultureInfo.CurrentCulture;
             histTable.Columns.Add(new TableView.Column { Title = "Started", Weight = 1.15f, Text = o => ((RunRecord)o).When.ToString("d MMM HH:mm", cc), Key = o => ((RunRecord)o).When });
             histTable.Columns.Add(new TableView.Column { Title = "Session", Weight = 1.05f, Text = o => ((RunRecord)o).Session.Length == 0 ? "-" : ((RunRecord)o).Session, Key = o => ((RunRecord)o).Session });
@@ -1549,7 +1676,7 @@ namespace AC
             btnHistExport.Pressed += (s, e) => ExportHistory();
             btnHistClear.Pressed += (s, e) => ClearHistory();
 
-            var foot = At(pg, new Card { Title = "" }, 0, 772, 472, 68, Theme.Bg);
+            var foot = statFoot = At(pg, new Card { Title = "" }, 0, 772, 472, 68, Theme.Bg);
             foot.Add(new TextLabel { Text = "Stats are kept on this PC only.", TextFont = Theme.F(12f), Color = Theme.Muted }, 16, 18, 280, 32);
             btnResetStats = foot.Add(new PillButton { Text = "Reset stats" }, 326, 18, 130, 32);
             btnResetStats.Pressed += (s, e) => ResetStats();

@@ -56,8 +56,8 @@ namespace AC
                 "Auto-pause, pause when you use the mouse, stop when the game closes, the status badge,",
                 "a key to record a new macro from anywhere, backups, updates and Report a bug." } },
             new Sec { Glyph = "chart", Title = "Stats tab", Lines = new[] {
-                "Your totals, plus a history of every run: when, which session, how long, how it ended.",
-                "Click a column title to sort, type to filter, and Export saves it for Excel." } },
+                "Your totals, plus a dashboard of every run: runs per day, hours you play, how runs end, and a trend.",
+                "Session buttons filter it like slicers. Hover a chart for exact numbers. Table view sorts and exports." } },
             new Sec { Glyph = "eye", Title = "Runs in the tray", Lines = new[] {
                 "Closing the window keeps it running with your hotkeys.",
                 "The tray icon, by the Windows clock, reopens it or quits." } },
