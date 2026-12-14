@@ -583,7 +583,7 @@ namespace AC
             BuildKeysPage(keysScroll.Content);
             BuildSessionsPage(pages[TabSessions]);
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
-            setScroll.ContentHeight = 1812 + 84 + 36 * (Settings.SlotCount - 4);
+            setScroll.ContentHeight = 1812 + 168 + 36 * (Settings.SlotCount - 4);
             BuildSettingsPage(setScroll.Content);
             statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             BuildStatsPage(statScroll.Content);
@@ -1191,7 +1191,7 @@ namespace AC
             setSearch.TextChanged += (s, e) => SearchSettings(false);
             setSearch.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; SearchSettings(true); } };
             tips.SetToolTip(sb, "Type to jump to a setting. Enter goes to the next match.");
-            const float lookExtra = 84;   // the theme picker has two rows
+            const float lookExtra = 168;   // the theme picker has three rows
             var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 258 + lookExtra, Theme.Bg);
             themePick = look.Add(new ThemePicker(), 16, 36, 440, 78 + lookExtra);
             themePick.SelectedIndex = cfg.ThemeIdx;
@@ -1346,7 +1346,7 @@ namespace AC
             tglSoundDone.Changed += (s, e) => { cfg.SoundDone = tglSoundDone.Checked; cfg.Save(); if (tglSoundDone.Checked && !applying) PlaySound(sndDone); };
             tglAutoLoad.Changed += (s, e) => { cfg.AutoLoad = tglAutoLoad.Checked; cfg.Save(); };
 
-            // everything below the Look card moves down to make room for its second row of themes
+            // everything below the Look card moves down to make room for its extra rows of themes
             foreach (Control c in pg.Controls) if (c != look) c.Top += Theme.S(lookExtra);
         }
 
