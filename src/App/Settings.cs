@@ -245,6 +245,12 @@ namespace AC
         public List<string> ImgEnabled = new List<string>();    // names turned ON (new per-session model)
         public bool ImgEnabledSet;                              // true once ImgEnabled is authoritative
         public string ImgGroup = "";                            // selected folder view ("" = All)
+        /// <summary>Where Find image looks: "all", "box" (ImgArea), "window" (the window in front) or "screen:N" (Windows' screen number).</summary>
+        public string ImgLook = "";
+        public List<string> ImgOrder = new List<string>();      // picture names in search order (the first found wins); others follow
+        public int ImgScan = 1;                                  // how often to look: 0 fast, 1 normal, 2 light
+        public int ImgAfterMs;                                   // wait after clicking a found picture (Click once)
+        public static readonly int[] ImgScanMs = { 15, 60, 250 };
 
         public bool IsImgOn(string name) { return ImgEnabledSet ? ImgEnabled.Contains(name) : !ImgDisabled.Contains(name); }
 
@@ -455,6 +461,10 @@ namespace AC
                     case "imgOn": ImgEnabled = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList(); ImgEnabledSet = true; break;
                     case "imgGroup": ImgGroup = v; break;
                     case "imgEnSet": ImgEnabledSet = v == "1"; break;
+                    case "imgLook": ImgLook = v; break;
+                    case "imgOrder": ImgOrder = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList(); break;
+                    case "imgScan": if (isInt) ImgScan = Math.Max(0, Math.Min(2, n)); break;
+                    case "imgAfter": if (isInt) ImgAfterMs = Math.Max(0, Math.Min(600000, n)); break;
                     case "x": if (isInt) X = n; break;
                     case "y": if (isInt) Y = n; break;
                     case "unit": if (isInt) Unit = n == 1 ? 1 : 0; break;
@@ -517,7 +527,7 @@ namespace AC
                     case "statRuns": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatRuns = l; break; }
                     case "statSince": StatSince = v; break;
                     case "onTop": OnTop = v == "1"; break;
-                    case "clickFolds": if (isInt) ClickFolds = n & 15; break;
+                    case "clickFolds": if (isInt) ClickFolds = n & 0xFFFF; break;
                     case "background": Background = v == "1"; break;
                     case "hideWhileClicking": HideWhileClicking = v == "1"; break;
                     case "trayTip": TrayTipShown = v == "1"; break;
@@ -718,6 +728,7 @@ namespace AC
                 "imgArea=" + ImgArea.X + "," + ImgArea.Y + "," + ImgArea.Width + "," + ImgArea.Height,
                 "imgOn=" + string.Join("|", ImgEnabled), "imgEnSet=" + (ImgEnabledSet ? 1 : 0),
                 "imgGroup=" + ImgGroup, "imgOff=" + string.Join("|", ImgDisabled),
+                "imgLook=" + ImgLook, "imgOrder=" + string.Join("|", ImgOrder), "imgScan=" + ImgScan, "imgAfter=" + ImgAfterMs,
                 "holdOn=" + (HoldOn ? 1 : 0), "holdSec=" + HoldSec.ToString(Inv),
                 "startDelay=" + StartDelaySec.ToString(Inv),
                 "runForOn=" + (RunForOn ? 1 : 0), "runForMin=" + RunForMin.ToString(Inv),
@@ -931,6 +942,7 @@ namespace AC
             ImgLevel = s.ImgLevel; ImgOnce = s.ImgOnce; ImgReturn = s.ImgReturn;
             ImgUseArea = s.ImgUseArea; ImgArea = s.ImgArea;
             ImgDisabled = s.ImgDisabled.ToList(); ImgEnabled = s.ImgEnabled.ToList(); ImgEnabledSet = s.ImgEnabledSet; ImgGroup = s.ImgGroup;
+            ImgLook = s.ImgLook; ImgOrder = s.ImgOrder.ToList(); ImgScan = s.ImgScan; ImgAfterMs = s.ImgAfterMs;
             HoldOn = s.HoldOn; HoldSec = s.HoldSec; StartDelaySec = s.StartDelaySec;
             RunForOn = s.RunForOn; RunForMin = s.RunForMin; StopAtOn = s.StopAtOn; StopAt = s.StopAt;
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx;

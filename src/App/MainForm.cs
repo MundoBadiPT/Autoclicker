@@ -251,9 +251,8 @@ namespace AC
 
         // Image tab
         TextLabel imgInfo;
-        PillButton btnCapture, btnFolder, btnArea, btnGroup;
-        ScrollList targetList;
-        Segmented segLevel, segOnce, segArea;
+        PillButton btnCapture, btnArea;
+        Segmented segLevel, segOnce;
         ToggleSwitch tglReturn;
         List<Template> targets = new List<Template>();
         FileSystemWatcher watcher;
@@ -638,7 +637,7 @@ namespace AC
             btnSpots.FontPx = 11f;
             btnSpots.Pressed += (s, e) => { showSpots = !showSpots; btnSpots.Primary = showSpots; btnSpots.Invalidate(); UpdateSpotPins(); Flash(showSpots ? "Showing your spots on screen. Click Spots again to hide them." : "Spots hidden"); };
             tips.SetToolTip(btnSpots, "Pins your fixed spot, sequence points and macro spots on screen while you edit. Hidden during runs.");
-            segMode.Changed += (s, e) => { UpdatePositionUi(); UpdateLocks(); UpdateLimitLabel(); UpdateSpeedHint(); };
+            segMode.Changed += (s, e) => { UpdatePositionUi(); UpdateLocks(); UpdateLimitLabel(); UpdateSpeedHint(); RefreshImgSummary(); };
             actionBtn.Pressed += (s, e) =>
             {
                 if (segMode.SelectedIndex == 2) SelectTab(TabSequence);
@@ -825,101 +824,10 @@ namespace AC
             stopAtBox.Box.TextChanged += (s, e) => RefreshClickSummary();
         }
 
-        void BuildImagePage(Page pg)
-        {
-            var card = At(pg, new Card { Title = "IMAGES TO FIND" }, 0, 0, 472, 208, Theme.Bg);
-            imgInfo = card.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted }, 16, 34, 110, 30);
-            btnGroup = card.Add(new PillButton { Text = "All folders", Icon = "folder" }, 128, 34, 150, 30);
-            btnGroup.FontPx = 11.5f;
-            btnCapture = card.Add(new PillButton { Text = "Capture", Icon = "crosshair", Primary = true }, 284, 34, 172, 30);
-            btnFolder = card.Add(new PillButton { Text = "Open folder", Icon = "folder" }, 0, 0, 1, 1); btnFolder.Visible = false;
-            targetList = card.Add(new ScrollList
-            {
-                RowH = Theme.S(52),
-                Gap = Theme.S(6),
-                EmptyText = "Nothing to find yet.\nPress Capture and drag a box around it, or put screenshots in the folder."
-            }, 16, 74, 440, 122);
-            tips.SetToolTip(btnCapture, "Drag a box around what to find, or click once to pick a single color");
-            tips.SetToolTip(btnGroup, "Show one folder, or Hidden. Capturing puts the picture in the folder you're viewing.");
-            btnCapture.Pressed += (s, e) => CaptureTarget();
-            btnGroup.Pressed += (s, e) => ShowGroupMenu();
-
-            var search = At(pg, new Card { Title = "HOW TO SEARCH" }, 0, 220, 472, 188, Theme.Bg);
-            search.Add(new TextLabel { Text = "Match" }, 16, 36, 200, 30);
-            segLevel = search.Add(new Segmented("Exact", "Close", "Loose"), 236, 36, 220, 30);
-            search.Add(new TextLabel { Text = "When found" }, 16, 72, 200, 30);
-            segOnce = search.Add(new Segmented("Click once", "Keep clicking"), 236, 72, 220, 30);
-            search.Add(new TextLabel { Text = "Look in" }, 16, 108, 200, 30);
-            segArea = search.Add(new Segmented("Whole screen", "Area") { Weights = new[] { 1.4f, 0.6f } }, 236, 108, 172, 30);
-            btnArea = search.Add(new PillButton { Icon = "crosshair" }, 414, 108, 42, 30);
-            search.Add(new TextLabel { Text = "Put mouse back after clicking" }, 16, 144, 300, 30);
-            tglReturn = search.Add(new ToggleSwitch(), 412, 147, 44, 24);
-
-            tips.SetToolTip(segLevel, "Exact: same pixels.  Close: small color changes are OK.  Loose: allows more differences.");
-            tips.SetToolTip(segOnce, "Click once: one click each time it appears.  Keep clicking: clicks at your speed while it's visible.");
-            tips.SetToolTip(btnArea, "Choose the part of the screen to search (faster)");
-            tips.SetToolTip(tglReturn, "Your mouse jumps to the target, clicks, and comes straight back");
-
-            segArea.Changed += (s, e) =>
-            {
-                if (segArea.SelectedIndex == 1 && cfg.ImgArea.IsEmpty) PickSearchArea();
-                cfg.ImgUseArea = segArea.SelectedIndex == 1 && !cfg.ImgArea.IsEmpty;
-                RefreshTargets();
-            };
-            btnArea.Pressed += (s, e) => PickSearchArea();
-            segLevel.Changed += (s, e) => cfg.ImgLevel = segLevel.SelectedIndex;
-            segOnce.Changed += (s, e) => cfg.ImgOnce = segOnce.SelectedIndex == 0;
-            tglReturn.Changed += (s, e) => cfg.ImgReturn = tglReturn.Checked;
-
-            try
-            {
-                Directory.CreateDirectory(Template.Folder);
-                watcher = new FileSystemWatcher(Template.Folder)
-                {
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
-                    SynchronizingObject = this
-                };
-                FileSystemEventHandler h = (s, e) => { watchTimer.Stop(); watchTimer.Start(); };
-                watcher.Created += h; watcher.Deleted += h; watcher.Changed += h;
-                watcher.Renamed += (s, e) => { watchTimer.Stop(); watchTimer.Start(); };
-                watcher.EnableRaisingEvents = true;
-            }
-            catch { }
-            watchTimer.Tick += (s, e) => { watchTimer.Stop(); if (!ClickEngine.IsRunning) RefreshTargets(); };
-        }
-
-        Rectangle SearchArea()
-        {
-            return cfg.ImgUseArea && !cfg.ImgArea.IsEmpty ? cfg.ImgArea : SystemInformation.VirtualScreen;
-        }
-
         bool Fits(Template t)
         {
             var a = SearchArea();
             return t.W <= a.Width && t.H <= a.Height;
-        }
-
-        void RefreshTargets()
-        {
-            if (targetList == null) return;
-            var old = targets;
-            targets = Template.LoadAll(old);   // unchanged pictures are reused, not read from disk again
-            cfg.MigrateImgEnabled(targets.Select(t => t.Name));
-            if (cfg.ImgGroup.Length > 0 && cfg.ImgGroup != Template.HiddenGroup && !targets.Any(t => t.Group == cfg.ImgGroup))
-                cfg.ImgGroup = "";   // the folder we were viewing is gone
-            var rows = new List<Control>();
-            foreach (var t in targets)
-            {
-                if (!InView(t)) continue;
-                var row = new TargetRow(t, cfg.IsImgOn(t.Name), !Fits(t));
-                row.Locked = ClickEngine.IsRunning;
-                row.Act += OnTargetAction;
-                rows.Add(row);
-            }
-            targetList.SetRows(rows);
-            var kept = new HashSet<Template>(targets);
-            foreach (var o in old) if (o.Thumb != null && !kept.Contains(o)) o.Thumb.Dispose();
-            UpdateImgInfo();
         }
 
         bool InView(Template t)
@@ -933,61 +841,6 @@ namespace AC
         bool ActiveForSearch(Template t) { return cfg.IsImgOn(t.Name) && t.Group != Template.HiddenGroup && Fits(t); }
 
         int ActiveTargetCount() { return targets.Count(ActiveForSearch); }
-
-        void UpdateImgInfo()
-        {
-            int on = ActiveTargetCount();
-            imgInfo.Text = targets.Count == 0 ? "No images yet" : on + (on == 1 ? " on" : " on") + " of " + targets.Count(t => t.Group != Template.HiddenGroup);
-            if (btnGroup != null)
-            {
-                string g = cfg.ImgGroup ?? "";
-                btnGroup.Text = g.Length == 0 ? "All folders" : g == Template.HiddenGroup ? "Hidden" : g;
-                btnGroup.Icon = g == Template.HiddenGroup ? "eye" : "folder";
-                btnGroup.Invalidate();
-            }
-            UpdatePositionUi();
-        }
-
-        void OnTargetAction(TargetRow row, string what)
-        {
-            var t = row.T;
-            if (what == "toggle")
-            {
-                cfg.SetImgOn(t.Name, row.On.Checked);
-                row.Invalidate();
-                UpdateImgInfo();
-                cfg.Save();
-            }
-            else if (what == "menu") ShowTargetMenu(row);
-            else if (what == "test")
-            {
-                try
-                {
-                    using (var f = new ImageFinder())
-                    {
-                        Point c; Template w;
-                        if (f.Find(new List<Template> { t }, SearchArea(), segLevel.SelectedIndex, Visible ? Bounds : Rectangle.Empty, out c, out w))
-                        {
-                            Marker.Ping(c);
-                            Flash("Found \"" + t.Name + "\" at " + c.X + ", " + c.Y);
-                        }
-                        else Flash("\"" + t.Name + "\" isn't on screen right now");
-                    }
-                }
-                catch (Exception ex) { Flash("Couldn't look at the screen: " + ex.Message); }
-            }
-            else if (what == "delete")
-            {
-                try
-                {
-                    Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(t.Path,
-                        Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-                }
-                catch { try { File.Delete(t.Path); } catch { } }
-                RefreshTargets();
-                Flash("Moved \"" + t.Name + "\" to the Recycle Bin");
-            }
-        }
 
         string CaptureTarget(bool forStep = false)
         {
@@ -1029,30 +882,6 @@ namespace AC
             finally { crop.Dispose(); }
         }
 
-        void PickSearchArea()
-        {
-            if (ClickEngine.IsRunning) return;
-            Bitmap c2 = null;
-            Rectangle? r = WithWindowHidden(() =>
-            {
-                Bitmap c;
-                var rr = PickOverlay.PickRegion("Drag a box over the part of the screen to search.     Esc to cancel", false, out c);
-                c2 = c;
-                return rr;
-            });
-            if (c2 != null) c2.Dispose();
-            if (r.HasValue)
-            {
-                cfg.ImgArea = r.Value;
-                cfg.ImgUseArea = true;
-                if (segArea.SelectedIndex != 1) segArea.SelectedIndex = 1;
-                Flash("Search area set: " + r.Value.Width + " × " + r.Value.Height);
-            }
-            else if (cfg.ImgArea.IsEmpty && segArea.SelectedIndex == 1) segArea.SelectedIndex = 0;
-            RefreshTargets();
-            CollectSettings(); cfg.Save();
-        }
-
         // ----- image folders / groups
 
         /// <summary>Where a row's menu opens: at the mouse, or under the row when opened from the keyboard.</summary>
@@ -1077,7 +906,7 @@ namespace AC
             m.Items.Add(it);
         }
 
-        void ShowGroupMenu()
+        void ShowGroupMenu(Control at, Point p)
         {
             if (ClickEngine.IsRunning) return;
             var groups = Template.Groups();
@@ -1095,7 +924,7 @@ namespace AC
             AddItem(m, "New folder...", () => NewFolder(null));
             AddItem(m, "Open images folder", OpenImagesFolder);
             m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
-            m.Show(btnGroup, new Point(0, btnGroup.Height));
+            m.Show(at, p);
         }
 
         void SelectGroup(string g)
@@ -1103,41 +932,6 @@ namespace AC
             cfg.ImgGroup = g ?? "";
             cfg.Save();
             RefreshTargets();
-        }
-
-        void ShowTargetMenu(TargetRow row)
-        {
-            if (ClickEngine.IsRunning) return;
-            var t = row.T;
-            bool hidden = t.Group == Template.HiddenGroup;
-            var m = DarkMenu();
-            AddItem(m, hidden ? "Unhide (back to All)" : "Hide (keep the file)", () => { MoveTarget(t, hidden ? "" : Template.HiddenGroup); Flash(hidden ? "\"" + t.Name + "\" is back" : "\"" + t.Name + "\" hidden. Find it under the Hidden folder."); });
-            var move = new ToolStripMenuItem("Move to folder") { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
-            var dd = move.DropDown as ToolStripDropDownMenu;
-            move.DropDown.Renderer = new Tray.DarkRenderer();
-            move.DropDown.Font = Theme.F(12.5f);
-            if (dd != null) dd.ShowImageMargin = false;
-            Action<string, string, bool> addMove = (label, group, enabled) =>
-            {
-                var it = new ToolStripMenuItem(label) { Enabled = enabled, Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
-                it.Click += (s, e) => BeginInvoke(new Action(() => MoveTarget(t, group)));
-                move.DropDown.Items.Add(it);
-            };
-            addMove("Root (All)", "", t.Group.Length != 0);
-            foreach (var g in Template.Groups())
-            {
-                if (g == Template.HiddenGroup) continue;
-                addMove(g, g, t.Group != g);
-            }
-            move.DropDown.Items.Add(new ToolStripSeparator());
-            var nf = new ToolStripMenuItem("New folder...") { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
-            nf.Click += (s, e) => BeginInvoke(new Action(() => NewFolder(t)));
-            move.DropDown.Items.Add(nf);
-            m.Items.Add(move);
-            m.Items.Add(new ToolStripSeparator());
-            AddItem(m, "Delete", () => OnTargetAction(row, "delete"));
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
-            m.Show(row, MenuPoint(row));
         }
 
         static string CleanFolderName(string n)
@@ -2043,8 +1837,7 @@ namespace AC
             tglLimit.Checked = cfg.LimitOn;
             segLevel.SelectedIndex = cfg.ImgLevel;
             segOnce.SelectedIndex = cfg.ImgOnce ? 0 : 1;
-            bool useArea = cfg.ImgUseArea && !cfg.ImgArea.IsEmpty;
-            if (segArea.SelectedIndex != (useArea ? 1 : 0)) segArea.SelectedIndex = useArea ? 1 : 0;
+            SyncImageUi();
             tglReturn.Checked = cfg.ImgReturn;
             stepHold.Value = cfg.HoldSec;
             tglHold.Checked = cfg.HoldOn;
@@ -2099,7 +1892,9 @@ namespace AC
             cfg.ImgLevel = segLevel.SelectedIndex;
             cfg.ImgOnce = segOnce.SelectedIndex == 0;
             cfg.ImgReturn = tglReturn.Checked;
-            cfg.ImgUseArea = segArea.SelectedIndex == 1 && !cfg.ImgArea.IsEmpty;
+            cfg.ImgUseArea = LookKey() == "box";
+            stepImgAfter.Commit();
+            cfg.ImgAfterMs = (int)stepImgAfter.Value;
             foreach (var st in new[] { stepHold, stepDelay, stepRunFor, stepHumanPct, stepHumanPx }) st.Commit();
             cfg.HoldOn = tglHold.Checked;
             cfg.HoldSec = stepHold.Value;
@@ -3045,6 +2840,7 @@ namespace AC
                 if (k == Keys.S && !ClickEngine.IsRunning) { QuickSave(); return true; }
                 if (k == Keys.T && pages[TabKeys].Visible && capturing == null && stepCap == null) { ShowTextView(); return true; }
                 if (k == Keys.F && pages[TabKeys].Visible && capturing == null && stepCap == null) { OpenFind(); return true; }
+                if (k == Keys.V && pages[TabImage].Visible && capturing == null && stepCap == null && !(ActiveControl is TextBoxBase)) { PastePicture(); return true; }
                 if (k == Keys.F && capturing == null && stepCap == null) { SelectTab(TabSettings); setSearch.Focus(); setSearch.SelectAll(); return true; }
             }
             if (keyData == Keys.F1 && capturing == null && stepCap == null && !recording) { ShowTutorial(); return true; }
@@ -5459,6 +5255,9 @@ namespace AC
                 Once = cfg.ImgOnce,
                 ReturnMouse = cfg.ImgReturn,
                 Area = SearchArea(),
+                AreaWindow = LookKey() == "window",
+                ScanMs = Settings.ImgScanMs[Math.Max(0, Math.Min(2, cfg.ImgScan))],
+                AfterClickMs = cfg.ImgAfterMs,
                 HoldClickMs = cfg.HoldOn ? (int)Math.Round(cfg.HoldSec * 1000) : 0,
                 JitterPct = cfg.HumanOn ? (int)cfg.HumanPct : 0,
                 JitterPx = cfg.HumanOn ? (int)cfg.HumanPx : 0,
@@ -5515,7 +5314,7 @@ namespace AC
 
         void UpdateLocks()
         {
-            if (pointList == null || sessionList == null || targetList == null) return;
+            if (pointList == null || sessionList == null || tileGrid == null) return;
             bool run = ClickEngine.IsRunning;
             bool seq = segMode.SelectedIndex == 2;
             int n = cfg.Points.Count;
@@ -5565,9 +5364,12 @@ namespace AC
             btnArea.Locked = run;
             segLevel.Locked = run;
             segOnce.Locked = run;
-            segArea.Locked = run;
+            segLook.Locked = run;
+            screenMap.Locked = run;
+            folderChips.Locked = run;
+            foreach (var b in new SkControl[] { btnPaste, btnImportPic, btnTestAll, segScan, stepImgAfter }) b.Locked = run;
             tglReturn.Locked = run;
-            foreach (var r in targetList.Rows) ((SkControl)r).Locked = run;
+            tileGrid.Locked = run;
             if (tglHold == null) return;
             tglHold.Locked = run;
             stepHold.Locked = run || !tglHold.Checked;

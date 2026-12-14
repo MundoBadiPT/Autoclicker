@@ -18,7 +18,8 @@ namespace AC
         public int OpaqueCount;
         public bool IsColor;      // 1x1 image = "find this color"
         public int Color;
-        public Bitmap Thumb;      // for the list
+        public Bitmap Thumb;      // for lists and pickers
+        public Bitmap Big;        // for the Image tab's picture grid (never larger than the picture itself)
         public DateTime Stamp;    // file time and size when loaded: unchanged files aren't loaded again
         public long Len;
         public struct Anchor { public int Dx, Dy, C; }
@@ -111,7 +112,8 @@ namespace AC
                         System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + y * data.Stride, t.Px, y * t.W, t.W);
                     bmp.UnlockBits(data);
                     t.Prepare();
-                    t.Thumb = MakeThumb(bmp, Theme.S(36));
+                    t.Thumb = MakeThumb(bmp, Theme.S(36), Theme.S(36));
+                    if (!t.IsColor) t.Big = MakeThumb(bmp, Math.Min(bmp.Width, Theme.S(124)), Math.Min(bmp.Height, Theme.S(52)), true);
                     return t;
                 }
             }
@@ -182,18 +184,26 @@ namespace AC
             Anchors = list.ToArray();
         }
 
-        static Bitmap MakeThumb(Bitmap src, int size)
+        /// <summary>The picture scaled to fit w × h. fit: the bitmap is only as big as the scaled picture.</summary>
+        static Bitmap MakeThumb(Bitmap src, int bw, int bh, bool fit = false)
         {
-            var b = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            if (fit)
+            {
+                float k = Math.Min(bw / (float)src.Width, bh / (float)src.Height);
+                bw = Math.Max(1, (int)Math.Round(src.Width * k));
+                bh = Math.Max(1, (int)Math.Round(src.Height * k));
+            }
+            int size = Math.Min(bw, bh);
+            var b = new Bitmap(bw, bh, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(b))
             {
                 g.InterpolationMode = (src.Width < size && src.Height < size)
                     ? System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor
                     : System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
                 g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-                float s = Math.Min(size / (float)src.Width, size / (float)src.Height);
+                float s = Math.Min(bw / (float)src.Width, bh / (float)src.Height);
                 float w = src.Width * s, h = src.Height * s;
-                g.DrawImage(src, (size - w) / 2f, (size - h) / 2f, w, h);
+                g.DrawImage(src, (bw - w) / 2f, (bh - h) / 2f, w, h);
             }
             return b;
         }
@@ -211,6 +221,9 @@ namespace AC
     {
         Bitmap buf;
         bool[] seen;
+
+        /// <summary>After a find: how many of the picture's pixels matched there, in percent.</summary>
+        public int LastScore;
 
         // tolerance per color channel, and how many pixels may differ
         public static readonly int[] Tol = { 12, 28, 46 };
@@ -249,6 +262,7 @@ namespace AC
                         : FindImage(scr, area.Width, area.Height, stride, t, tol, miss, ex, out p);
                     if (ok)
                     {
+                        LastScore = t.IsColor ? 100 : Score(scr, stride, p.X - t.W / 2, p.Y - t.H / 2, t, tol);
                         center = new Point(p.X + area.X, p.Y + area.Y);
                         which = t;
                         return true;
@@ -260,6 +274,15 @@ namespace AC
         }
 
         public static bool SameColor(int a, int b, int tol) { return Near(a, b, tol); }
+
+        static unsafe int Score(int* scr, int stride, int x, int y, Template t, int tol)
+        {
+            if (t.OpaqueCount == 0) return 0;
+            int ok = 0;
+            for (int i = 0; i < t.Px.Length; i++)
+                if (t.Opaque[i] && Near(scr[(y + i / t.W) * stride + x + i % t.W], t.Px[i], tol)) ok++;
+            return (int)Math.Round(100.0 * ok / t.OpaqueCount);
+        }
 
         static bool Near(int a, int b, int tol)
         {

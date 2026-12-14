@@ -30,6 +30,9 @@ namespace AC
         public bool Once = true;
         public bool ReturnMouse = true;
         public Rectangle Area;
+        public bool AreaWindow;       // find image: look inside the window in front (its area is read on every look)
+        public int ScanMs = 60;       // find image: look again about this often when nothing is found
+        public int AfterClickMs;      // find image, click once: rest this long after each click
         // quality of life
         public int HoldClickMs;       // > 0: hold each click this long (hold-click mode)
         public int JitterPct;         // humanize: +/- this % on every wait
@@ -90,6 +93,10 @@ namespace AC
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [StructLayout(LayoutKind.Sequential)] struct RECTC { public int L, T, R, B; }
+        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECTC r);
+        [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Point p);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -501,6 +508,8 @@ namespace AC
             double interval = Math.Max(1.0, job.IntervalMs);
             Point lastClick = new Point(-99999, -99999);
             bool holding = false;
+            Rectangle lastWin = Rectangle.Empty;
+            int scanMs = Math.Max(5, job.ScanMs);
             Point? returnTo = null;   // keep-clicking: where the mouse was before we started on a target
             try
             {
@@ -514,7 +523,13 @@ namespace AC
                         Point hit; Template which;
                         var sw = Stopwatch.StartNew();
                         bool found;
-                        try { found = finder.Find(job.Targets, job.Area, job.MatchLevel, Exclude, out hit, out which); }
+                        var area = job.Area;
+                        if (job.AreaWindow)
+                        {
+                            area = FrontWindowArea(ref lastWin);
+                            if (area.IsEmpty) { Thread.Sleep(200); continue; }   // nothing in front (desktop, a minimized game)
+                        }
+                        try { found = finder.Find(job.Targets, area, job.MatchLevel, Exclude, out hit, out which); }
                         catch { Thread.Sleep(400); continue; } // screen locked, UAC prompt, etc.
                         int ms = (int)sw.ElapsedMilliseconds;
                         lock (statLock) { lastScanMs = ms; lastFound = found ? which.Name : null; if (found) lastPos = hit; }
@@ -524,7 +539,7 @@ namespace AC
                             holding = false;
                             seen = false;
                             if (returnTo.HasValue) { MoveReal(returnTo.Value.X, returnTo.Value.Y); returnTo = null; }
-                            Thread.Sleep(Math.Max(10, 60 - ms));
+                            Thread.Sleep(Math.Max(5, scanMs - ms));
                             continue;
                         }
 
@@ -539,6 +554,7 @@ namespace AC
                                 lastClick = hit; holding = true;
                                 long c = Interlocked.Increment(ref clicks);
                                 if (job.MaxClicks > 0 && c >= job.MaxClicks) { End(EndReason.Limit); return; }
+                                if (job.AfterClickMs > 0) SleepI(Vary(job.AfterClickMs));
                             }
                             Thread.Sleep(Math.Max(10, (int)Math.Min(interval, 150)));
                         }
@@ -576,6 +592,27 @@ namespace AC
             {
                 if (returnTo.HasValue) { Thread.Sleep(AfterMs); MoveReal(returnTo.Value.X, returnTo.Value.Y); }
             }
+        }
+
+        /// <summary>The client area of the window in front, on screen. Autoclicker's own window keeps the last one.</summary>
+        static Rectangle FrontWindowArea(ref Rectangle last)
+        {
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero) return last;
+                uint pid; GetWindowThreadProcessId(fg, out pid);
+                if (pid == myPid) return last;
+                RECTC r;
+                if (IsIconic(fg) || !GetClientRect(fg, out r)) return Rectangle.Empty;
+                var p = new Point(0, 0);
+                if (!ClientToScreen(fg, ref p)) return Rectangle.Empty;
+                var a = Rectangle.Intersect(new Rectangle(p.X, p.Y, r.R - r.L, r.B - r.T), System.Windows.Forms.SystemInformation.VirtualScreen);
+                if (a.Width < 8 || a.Height < 8) return Rectangle.Empty;
+                last = a;
+                return a;
+            }
+            catch { return last; }
         }
 
         /// <summary>One careful click on a found image: activate its window, glide there, press, release, (go back).</summary>
