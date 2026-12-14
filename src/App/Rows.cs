@@ -218,15 +218,19 @@ namespace AC
     }
 
     /// <summary>A saved session: name, summary, Load, auto-load link, export, delete (click twice to confirm).</summary>
+    /// <summary>
+    /// One saved session: a colored icon for its kind of run, its name (starred ones get a star) and key facts,
+    /// and how much you use it. The whole row loads it; on hover, square buttons for details and the star.
+    /// </summary>
     class SessionRow : SkControl
     {
         public readonly SessionInfo Info;
-        int zone = -1;      // 0 load, 1 more (notes, schedule, export), 2 link, 3 delete
-        bool confirm;
-        readonly Timer revert = new Timer { Interval = 3000 };
+        /// <summary>"24 runs · 6h 40m" (from the run history).</summary>
+        public string Stat = "";
+        /// <summary>It's the session you're using now (outlined).</summary>
+        public bool Current;
+        int zone = -1;      // 0 load (the row), 1 details / menu, 2 star
         readonly ToolTip tip = new ToolTip();
-        static readonly string[] Icons = { "more", "link", "trash" };
-        const int NIcons = 3;
 
         public event Action<SessionRow, string> Act;
 
@@ -237,34 +241,31 @@ namespace AC
         {
             AccessibleRole = AccessibleRole.ListItem;
             Info = info;
-            revert.Tick += (s, e) => { revert.Stop(); confirm = false; Invalidate(); };
             string t = (info.Notes ?? "") + (info.ScheduleAt.Length > 0 ? (info.Notes.Length > 0 ? "\n" : "") + "Starts by itself: " + ScheduleForm.Describe(info.ScheduleOn, info.ScheduleAt, info.ScheduleDays) : "");
-            if (t.Length > 0) tip.SetToolTip(this, t);
-            AccessibleName = info.Name;
-            AccessibleDescription = info.Summary;
+            tip.SetToolTip(this, t.Length > 0 ? t + "\n\nClick to load. Right-click for more." : "Click to load. Right-click for more.");
+            AccessibleName = info.Name + (info.Fav ? ", starred" : "");
+            AccessibleDescription = info.Facts;
         }
 
-        // rows are rebuilt often: release the tooltip window and timer, or each rebuild would leak them
+        // rows are rebuilt often: release the tooltip window, or each rebuild would leak it
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { tip.RemoveAll(); tip.Dispose(); revert.Dispose(); }
+            if (disposing) { tip.RemoveAll(); tip.Dispose(); }
             base.Dispose(disposing);
         }
 
-        RectangleF IconR(int k)   // k: 0 more, 1 link, 2 delete
+        RectangleF IconR(int k)   // k: 0 details, 1 star (square, full height of the row minus a small margin)
         {
-            float s = Theme.SF(28);
-            return new RectangleF(Width - Theme.SF(8) - (NIcons - k) * Theme.SF(30), (Height - s) / 2f, s, s);
+            float s = Height - Theme.SF(8);
+            return new RectangleF(Width - Theme.SF(4) - (2 - k) * (s + Theme.SF(4)), Theme.SF(4), s, s);
         }
-        RectangleF LoadR { get { return new RectangleF(IconR(0).X - Theme.SF(8) - Theme.SF(70), (Height - Theme.SF(32)) / 2f, Theme.SF(70), Theme.SF(32)); } }
 
         int ZoneAt(Point p)
         {
-            if (LoadR.Contains(p)) return 0;
-            for (int k = 0; k < NIcons; k++) if (IconR(k).Contains(p)) return 1 + k;
-            return -1;
+            if (!ClientRectangle.Contains(p)) return -1;
+            for (int k = 0; k < 2; k++) if (IconR(k).Contains(p)) return 1 + k;
+            return 0;
         }
-        protected override bool Hit(Point p) { return ZoneAt(p) >= 0; }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
@@ -286,56 +287,67 @@ namespace AC
         protected override void OnPress(Point p)
         {
             int z = ZoneAt(p);
-            if (z == 3 || (z == 0 && confirm))
-            {
-                if (!confirm) { confirm = true; revert.Start(); Invalidate(); return; }
-                revert.Stop();
-                Raise("delete");
-                return;
-            }
             if (z == 0) Raise("load");
-            else if (z == 1) Raise("menu");
-            else if (z == 2) Raise("link");
+            else if (z == 1) Raise("details");
+            else if (z == 2) Raise("fav");
         }
 
         protected override void Draw(Graphics g)
         {
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
-            using (var path = Theme.Round(r, Theme.SF(10)))
-            using (var b = new SolidBrush(zone >= 0 ? RowColors.RaisedHover : RowColors.Raised))
-                g.FillPath(b, path);
+            bool hot = zone >= 0 && !Locked;
+            using (var path = Theme.Round(r, 0))
+            {
+                if (Backdrop.Active(this)) Theme.FillGlassHover(g, path, zone == 0 && !Locked, Alpha);
+                else using (var b = new SolidBrush(zone == 0 && !Locked ? RowColors.RaisedHover : RowColors.Raised)) g.FillPath(b, path);
+                Color edge = Current ? Theme.Fade(Theme.Accent2, 0.75f * Alpha) : hot ? Theme.Fade(Theme.Accent1, 0.6f * Alpha) : Theme.Fade(Theme.Text, 0.08f * Alpha);
+                using (var pen = new Pen(edge, Current ? Theme.SF(1.5f) : 1f)) g.DrawPath(pen, path);
+            }
+
+            // kind icon: a tinted square in the kind's own color
+            float ts = Height - Theme.SF(12);
+            var tr = new RectangleF(Theme.SF(6), (Height - ts) / 2f, ts, ts);
+            Color kc = SessionText.KindColor(Info.Mode);
+            using (var b = new SolidBrush(Color.FromArgb((int)(55 * Alpha), kc))) g.FillRectangle(b, tr);
+            Glyphs.Draw(g, SessionText.KindGlyph(Info.Mode), tr.X + tr.Width / 2f, tr.Y + tr.Height / 2f, ts * 0.55f, Theme.Fade(kc, Alpha));
+
+            float x0 = tr.Right + Theme.SF(10);
+            float right = hot ? IconR(0).X - Theme.SF(6) : Width - Theme.SF(10);
+            float statW = 0;
+            if (!hot && Stat.Length > 0)
+            {
+                statW = Math.Min(Theme.SF(120), g.MeasureString(Stat, Theme.F(10.5f)).Width + Theme.SF(4));
+                Theme.DrawText(g, Stat, Theme.F(10.5f), Theme.Fade(Theme.Faint, Alpha), new RectangleF(right - statW, 0, statW, Height), StringAlignment.Far);
+                right -= statW + Theme.SF(8);
+            }
+            var nf = Theme.F(12.5f, true);
+            float nameW = Math.Min(right - x0, g.MeasureString(Info.Name, nf).Width + Theme.SF(2));
+            Theme.DrawText(g, Info.Name, nf, Theme.Fade(Theme.Text, Alpha),
+                new RectangleF(x0, Theme.SF(2), nameW, Height / 2f), StringAlignment.Near, StringAlignment.Far);
+            if (Info.Fav && x0 + nameW + Theme.SF(16) < right)
+                Glyphs.Draw(g, "starfill", x0 + nameW + Theme.SF(9), Height / 2f - Theme.SF(6), Theme.SF(11), Theme.Fade(Color.FromArgb(252, 211, 77), Alpha));
 
             bool linked = !string.IsNullOrEmpty(Info.AutoApp);
-            float textW = LoadR.X - Theme.SF(20);
-            Theme.DrawText(g, Info.Name, Theme.F(13.5f, true), Theme.Text,
-                new RectangleF(Theme.SF(14), Theme.SF(7), textW, Height / 2f - Theme.SF(5)), StringAlignment.Near, StringAlignment.Far);
-            bool hasNotes = !string.IsNullOrEmpty(Info.Notes);
             bool sched = Info.ScheduleOn && Info.ScheduleAt.Length > 0;
-            string rest = hasNotes ? Info.Notes : Info.Summary;
-            string sub = confirm ? "Click Delete again to remove it"
-                       : sched ? ScheduleForm.Describe(true, Info.ScheduleAt, Info.ScheduleDays) + "  \u00b7  " + rest
-                       : linked ? "Auto-loads with " + Info.AutoApp + "  \u00b7  " + rest
-                       : rest;
-            Theme.DrawText(g, sub, Theme.F(11.5f), confirm ? Theme.Danger1 : linked || sched ? Theme.Accent2 : hasNotes ? Theme.Text : Theme.Muted,
-                new RectangleF(Theme.SF(14), Height / 2f + Theme.SF(1), textW, Height / 2f - Theme.SF(6)), StringAlignment.Near, StringAlignment.Near);
+            string extra = sched ? ScheduleForm.Describe(true, Info.ScheduleAt, Info.ScheduleDays) : Info.Tag.Length > 0 ? Info.Tag : linked ? "Auto-loads with " + Info.AutoApp : "";
+            string sub = extra.Length > 0 ? extra + "  \u00b7  " + Info.Facts : Info.Facts;
+            Theme.DrawText(g, sub, Theme.F(10.5f), Theme.Fade(extra.Length > 0 ? Theme.Accent2 : Theme.Muted, Alpha),
+                new RectangleF(x0, Height / 2f, Math.Max(1f, right - x0), Height / 2f - Theme.SF(2)), StringAlignment.Near, StringAlignment.Near);
 
-            var lr = LoadR;
-            using (var path = Theme.Round(lr, Theme.SF(9)))
-            {
-                using (var b = Theme.Grad(lr, confirm, Alpha)) g.FillPath(b, path);
-                if (zone == 0 && !Locked) using (var b = new SolidBrush(Color.FromArgb(28, 255, 255, 255))) g.FillPath(b, path);
-            }
-            Theme.DrawText(g, confirm ? "Delete" : "Load", Theme.F(12.5f, true), Theme.Fade(Color.White, Alpha), lr);
-
-            for (int k = 0; k < NIcons; k++)
+            if (!hot) return;
+            for (int k = 0; k < 2; k++)
             {
                 var ir = IconR(k);
-                bool hz = zone == k + 1 && !Locked;
-                if (hz) using (var b = new SolidBrush(k == 2 ? Color.FromArgb(70, Theme.Danger1) : Theme.TrackHover)) Theme.FillDot(g, b, ir);
-                Color c = k == 2 ? ((hz || confirm) ? Theme.Danger1 : Theme.Muted)
-                        : (k == 1 && linked) || (k == 0 && (hasNotes || sched)) ? Theme.Accent2
-                        : hz ? Theme.Text : Theme.Muted;
-                Glyphs.Draw(g, Icons[k], ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(15), Theme.Fade(c, Alpha));
+                bool hz = zone == k + 1;
+                using (var p = new System.Drawing.Drawing2D.GraphicsPath())
+                {
+                    p.AddRectangle(ir);
+                    Theme.FillGlassHover(g, p, hz, Alpha);
+                    using (var pen = new Pen(Theme.Fade(Theme.Text, (hz ? 0.3f : 0.14f) * Alpha), 1f)) g.DrawPath(pen, p);
+                }
+                if (k == 0) Glyphs.Draw(g, "more", ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(15), Theme.Fade(hz ? Theme.Text : Theme.Muted, Alpha));
+                else Glyphs.Draw(g, Info.Fav ? "starfill" : "star", ir.X + ir.Width / 2f, ir.Y + ir.Height / 2f, Theme.SF(14),
+                    Theme.Fade(Info.Fav ? Color.FromArgb(252, 211, 77) : hz ? Theme.Text : Theme.Muted, Alpha));
             }
         }
     }

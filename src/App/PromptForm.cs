@@ -70,3 +70,76 @@ namespace AC
         }
     }
 }
+
+namespace AC
+{
+    /// <summary>A small themed question with up to three big square buttons. Returns the picked button, or -1 (Esc / closed).</summary>
+    class ChoiceForm : Form
+    {
+        int picked = -1;
+        const int W = 420;
+
+        ChoiceForm(string title, string text, string[] buttons, int primary)
+        {
+            Text = title;
+            Icon = Theme.AppIcon();
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterParent;
+            AutoScaleMode = AutoScaleMode.None;
+            BackColor = Theme.Bg;
+            DoubleBuffered = true;
+            KeyPreview = true;
+            int textH = 0;
+            if (!string.IsNullOrEmpty(text))
+                using (var g = CreateGraphics())
+                    textH = (int)Math.Ceiling(g.MeasureString(text, Theme.F(12.5f), Theme.S(W - 48)).Height / Theme.Scale) + 4;
+            int h = 22 + 26 + (textH > 0 ? 8 + textH : 0) + 18 + 40 + 22;
+            ClientSize = new Size(Theme.S(W), Theme.S(h));
+
+            var t = new TextLabel { TextFont = Theme.F(14.5f, true), Text = title, Align = StringAlignment.Near, Wrap = true };
+            t.Bounds = new Rectangle(Theme.S(24), Theme.S(22), Theme.S(W - 48), Theme.S(26));
+            t.BackColor = Theme.Bg; Controls.Add(t);
+            if (textH > 0)
+            {
+                var b = new TextLabel { TextFont = Theme.F(12.5f), Text = text, Color = Theme.Muted, Align = StringAlignment.Near, Wrap = true };
+                b.Bounds = new Rectangle(Theme.S(24), Theme.S(56), Theme.S(W - 48), Theme.S(textH));
+                b.BackColor = Theme.Bg; Controls.Add(b);
+            }
+            // equal widths: the main choice first and biggest target, Cancel last
+            float gap = 8, bw = (W - 48 - gap * (buttons.Length - 1)) / buttons.Length;
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                int k = i;
+                var pb = new PillButton { Text = buttons[i], Primary = i == primary, FontPx = 12.5f };
+                pb.Bounds = new Rectangle(Theme.S(24 + i * (bw + gap)), Theme.S(h - 22 - 40), Theme.S(bw), Theme.S(40));
+                pb.BackColor = Theme.Bg; Controls.Add(pb);
+                pb.Pressed += (s, e) => { picked = k; DialogResult = DialogResult.OK; Close(); };
+            }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) { picked = -1; DialogResult = DialogResult.Cancel; Close(); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnShown(EventArgs e) { base.OnShown(e); TopMost = true; Activate(); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) Native.DragWindow(Handle); base.OnMouseDown(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Theme.Hi(e.Graphics);
+            using (var pen = new Pen(Theme.CardBorder, 1f)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        }
+
+        public static int Ask(IWin32Window owner, string title, string text, int primary, params string[] buttons)
+        {
+            using (var f = new ChoiceForm(title, text, buttons, primary))
+            {
+                if (owner != null) f.ShowDialog(owner); else { f.StartPosition = FormStartPosition.CenterScreen; f.ShowDialog(); }
+                return f.picked;
+            }
+        }
+    }
+}
