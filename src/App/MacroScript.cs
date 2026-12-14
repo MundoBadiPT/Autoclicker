@@ -560,7 +560,7 @@ namespace AC
 
         static Dictionary<string, int> keyNames;
 
-        static int KeyByName(string name)
+        internal static int KeyByName(string name)
         {
             if (keyNames == null)
             {

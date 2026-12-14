@@ -344,6 +344,7 @@ namespace AC
                 if (stepCap != null) { BeginInvoke(new Action(() => StepCapKey(vk, true))); return; }
                 if (picKeyCap != null) { BeginInvoke(new Action(() => { var c = picKeyCap; if (c != null) c(vk); })); return; }
                 if (capturing != null) { BeginInvoke(new Action(() => FinishCapture(vk))); return; }
+                if (vk == 0x1B && (runAi || AiRun.Active != null)) { BeginInvoke(new Action(() => { if (ClickEngine.IsRunning && (runAi || AiRun.Active != null)) ClickEngine.Stop(); })); return; }   // Esc stops the AI
                 if (vk != cfg.HkStart && vk != cfg.HkFixed && vk != cfg.HkAdd && vk != cfg.HkPause && vk != cfg.HkRecord && vk != cfg.HkSession && vk != cfg.HkPicture && Array.IndexOf(cfg.SlotKeys, vk) < 0) return;
                 BeginInvoke(new Action(() => OnHotkey(vk)));
             };
@@ -2367,7 +2368,10 @@ namespace AC
             tips.SetToolTip(btnShare, "Copy this macro as a code, or paste one from a friend");
             foreach (var b in new[] { btnUndo, btnRedo, btnFind, btnTextView, btnDebug, btnTiming, btnShare }) b.FontPx = 11f;
 
-            slotPicker = card.Add(new MacroPicker(), 16, 34, 298, 42);
+            slotPicker = card.Add(new MacroPicker(), 16, 34, 228, 42);
+            btnAi = card.Add(new PillButton { Text = "AI", Icon = "spark" }, 250, 34, 64, 42);
+            btnAi.Pressed += (s, e) => ShowAi(0);
+            tips.SetToolTip(btnAi, "AI: describe a macro and it writes the steps, let it play to a goal, or ask it to fix this macro");
             slotPicker.Pressed += (s, e) => ShowSlotPicker();
             tips.SetToolTip(slotPicker, "Pick which macro to edit and play. You have " + Settings.SlotCount + ".");
             btnNewSlot = card.Add(new PillButton { Text = "New", Icon = "plus" }, 320, 34, 90, 42);
@@ -3877,6 +3881,7 @@ namespace AC
             else if (ClickEngine.BreakMsLeft >= 0) { text = "Short break \u00b7 back in " + Dur(ClickEngine.BreakMsLeft + 999); dot = Theme.Accent2; }
             else if (ClickEngine.TouchPaused) { text = "Paused \u00b7 you're using the mouse"; dot = Color.FromArgb(255, 196, 77); }
             else if (ClickEngine.DebugWaiting) { text = "Step by step \u00b7 " + Settings.KeyName(cfg.HkPause) + " runs step " + (ClickEngine.DebugIndex + 1); dot = Theme.Accent2; }
+            else if (AiStatusText() != null) { text = AiStatusText(); dot = Theme.Accent2; }
             else if (MacroUi) text = RunLabel() + "Step " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + runStepCount + RunNote(ClickEngine.CurrentPoint) + " \u00b7 round " + (ClickEngine.Rounds + 1);
             else if (seq) text = "Point " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + cfg.Points.Count + " \u00b7 " + count + " " + cap;
             else if (segMode.SelectedIndex == 3) text = "Finding images \u00b7 " + ClickEngine.Finds + " found";
@@ -4912,7 +4917,9 @@ namespace AC
                 PauseOnTouch = cfg.PauseOnTouch && testStep == null && !debug   // step by step: you use the mouse to press Next
             };
             if (job.Debug) { job.BreakEveryMs = 0; job.BreakForMs = 0; }
+            if (macro && testStep == null && !debug) job.RescueFor = AiRescueFactory(slot, stepImages);
             StartTouchWatch(job.PauseOnTouch && job.Mode != 0);
+            runAi = false;
             runMacro = job.Mode == 4;
             runStarted = DateTime.Now;
             runIsTest = testStep != null;
@@ -5158,6 +5165,7 @@ namespace AC
             if (wasRunning && !running)
             {
                 StartTouchWatch(false);
+                if (runAi) { runAi = false; if (aiForm != null && !aiForm.IsDisposed) aiForm.RunEnded(); }
                 if (importAfterRun) { importAfterRun = false; BeginInvoke(new Action(ProcessImports)); }
                 if (deferredSetup != null && !deferredOnClose) BeginInvoke(new Action(InstallDeferred));
                 lastEnd = ClickEngine.LastEnd;
@@ -5250,7 +5258,9 @@ namespace AC
             else if (running)
             {
                 sc = Theme.Good;
-                if (MacroUi)
+                string aiTxt = AiStatusText();
+                if (aiTxt != null) { status = aiTxt; sc = Theme.Accent2; }
+                else if (MacroUi)
                 {
                     int cp = Math.Max(0, ClickEngine.CurrentPoint);
                     status = RunLabel() + "Step " + (cp + 1) + " of " + runStepCount + RunNote(cp) + "  ·  round " + (ClickEngine.Rounds + 1)
@@ -5321,7 +5331,8 @@ namespace AC
             {
                 bool pz = running && (ClickEngine.Paused || ClickEngine.AwayPaused || ClickEngine.TouchPaused || ClickEngine.BreakMsLeft >= 0);
                 string mStatus = status;
-                if (running && wait == 0 && !pz)
+                if (running && wait == 0 && !pz && AiStatusText() != null) mStatus = AiStatusText();
+                else if (running && wait == 0 && !pz)
                     mStatus = (MacroUi ? RunLabel() + "Step " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + " of " + runStepCount
                             : seq ? "Point " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + " of " + cfg.Points.Count
                             : "Running") + LeftText();
