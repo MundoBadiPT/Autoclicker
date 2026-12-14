@@ -8,7 +8,8 @@ using System.Threading;
 
 namespace AC
 {
-    struct PointData { public int X, Y, Button, ExtraMs; }
+    /// <summary>One click of a sequence. A point clicked 3 times is 3 of these in a row, with the same Index.</summary>
+    struct PointData { public int X, Y, Button, ExtraMs, Index, Style, HoldMs; }
 
     class ClickJob
     {
@@ -20,6 +21,8 @@ namespace AC
         public double IntervalMaxMs;  // > IntervalMs: each click waits a random time between the two
         public long MaxClicks;        // modes 0/1 (0 = no limit)
         public long MaxRounds;        // mode 2 (0 = no limit)
+        public int SeqGapMs;          // mode 2: pause after each round
+        public bool SeqShuffle;       // mode 2: a new random order of the points every round
         public int StartDelayMs;
         // find image
         public List<Template> Targets = new List<Template>();
@@ -390,6 +393,7 @@ namespace AC
                 int settle = (int)Math.Min(50, interval * 0.3);
                 int hold = job.HoldClickMs > 0 ? job.HoldClickMs : (int)Math.Min(40, interval * 0.3);
                 int idx = 0;
+                int[] order = Enumerable.Range(0, n).ToArray();
 
                 var sw = Stopwatch.StartNew();
                 double next = 0;
@@ -397,9 +401,11 @@ namespace AC
                 {
                     if (PauseGate()) { next = sw.Elapsed.TotalMilliseconds; if (!running) break; }
                     double extra = 0;
+                    bool heldThis = false;
                     if (seq)
                     {
-                        var p = job.Points[idx];
+                        if (idx == 0 && job.SeqShuffle && n > 1) order = ShuffledOrder(job.Points, rng);
+                        var p = job.Points[order[idx]];
                         var at = Jitter(new Point(p.X, p.Y));
                         if (!CursorAt(at.X, at.Y))
                         {
@@ -407,11 +413,12 @@ namespace AC
                             MoveReal(at.X, at.Y);
                             if (settle > 0) Thread.Sleep(settle);
                         }
-                        PressN(p.Button, job.Double, Vary(hold));
-                        current = idx;
+                        heldThis = p.Style == 2;
+                        PressN(p.Button, p.Style == 1 || (p.Style == 0 && job.Double), Vary(heldThis ? Math.Max(10, p.HoldMs) : hold));
+                        current = p.Index;
                         extra = p.ExtraMs;
                         idx++;
-                        if (idx >= n) { idx = 0; Interlocked.Increment(ref rounds); }
+                        if (idx >= n) { idx = 0; Interlocked.Increment(ref rounds); extra += job.SeqGapMs; }
                     }
                     else
                     {
@@ -434,7 +441,7 @@ namespace AC
                     if (TimeUp()) break;
 
                     double now = sw.Elapsed.TotalMilliseconds;
-                    if (job.HoldClickMs > 0) next = now + Vary(Gap(job, interval) + extra);   // hold mode: wait after each release
+                    if (job.HoldClickMs > 0 || heldThis) next = now + Vary(Gap(job, interval) + extra);   // hold mode: wait after each release
                     else next += Vary(Gap(job, interval) + extra);
                     if (now > next + 250) next = now; // fell behind: don't burst to catch up
 
@@ -462,6 +469,25 @@ namespace AC
                     paused = false;
                 }
             }
+        }
+
+        /// <summary>The sequence in a random order. A point clicked several times keeps its clicks together.</summary>
+        static int[] ShuffledOrder(PointData[] pts, Random rng)
+        {
+            var groups = new List<int[]>();
+            for (int i = 0; i < pts.Length; )
+            {
+                int j = i;
+                while (j + 1 < pts.Length && pts[j + 1].Index == pts[i].Index) j++;
+                groups.Add(Enumerable.Range(i, j - i + 1).ToArray());
+                i = j + 1;
+            }
+            for (int k = groups.Count - 1; k > 0; k--)
+            {
+                int r = rng.Next(k + 1);
+                var t = groups[k]; groups[k] = groups[r]; groups[r] = t;
+            }
+            return groups.SelectMany(g => g).ToArray();
         }
 
         // Timing for Find image clicks (they are rare, so make them as "human" as possible)
