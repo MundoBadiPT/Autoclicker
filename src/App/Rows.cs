@@ -482,7 +482,7 @@ namespace AC
         InputBox text;
         bool active;
         readonly bool isLast;
-        int zone = -1;      // 0 action pill, 1 option pill, 2 up, 3 down, 4 more menu, 5 spot pill, 6 clear spot, 7 picture pill, 8 on/off box, 9 note
+        int zone = -1;      // 0 action pill, 1 option pill, 2 up, 3 down, 4 more menu, 5 spot pill, 6 clear spot, 7 picture pill, 8 on/off box, 9 note, 10 hold range
         readonly int total;
         bool syncing;
         /// <summary>Thumbnail of a picture in the Images folder, by name (set by the main window).</summary>
@@ -526,7 +526,12 @@ namespace AC
                     num.SetRange(0.05, 600);
                     num.StepFn = v => v < 1 ? 0.1 : v < 10 ? 0.5 : 5;
                     num.Value = Math.Max(50, s.Ms) / 1000.0;
-                    num.ValueChanged += (o, e) => { S.Ms = (int)Math.Round(num.Value * 1000); Raise("changed"); };
+                    num.ValueChanged += (o, e) =>
+                    {
+                        S.Ms = (int)Math.Round(num.Value * 1000);
+                        if (S.Ms2 > 0 && S.Ms2 <= S.Ms) { S.Ms2 = 0; PerformLayout(); Invalidate(); }   // range collapsed: same time every round
+                        Raise("changed");
+                    };
                 }
                 else if (k == StepKind.Wait)
                 {
@@ -726,8 +731,17 @@ namespace AC
             switch (S.Kind)
             {
                 case StepKind.Hold:
-                    if (Kc != null) Kc.SetBounds(x, y, Theme.S(112), h);
-                    if (num != null) num.SetBounds(x + Theme.S(118), y, Math.Max(Theme.S(60), end - (x + Theme.S(118)) - Theme.S(14)), h);
+                    if (HasRange)
+                    {
+                        // random length: key, shortest time, then "to 1.5 s" (click it to change)
+                        if (Kc != null) Kc.SetBounds(x, y, Theme.S(92), h);
+                        if (num != null) num.SetBounds(x + Theme.S(96), y, Theme.S(66), h);
+                    }
+                    else
+                    {
+                        if (Kc != null) Kc.SetBounds(x, y, Theme.S(112), h);
+                        if (num != null) num.SetBounds(x + Theme.S(118), y, Math.Max(Theme.S(60), end - (x + Theme.S(118)) - Theme.S(14)), h);
+                    }
                     break;
                 case StepKind.Wait:
                     if (num != null) num.SetBounds(x, y, Theme.S(84), h);
@@ -756,6 +770,18 @@ namespace AC
             }
         }
 
+        bool HasRange { get { return S.Kind == StepKind.Hold && S.Ms2 > S.Ms; } }
+
+        /// <summary>Hold with a random length: the "to 1.5 s" label after the time.</summary>
+        RectangleF RangeRect
+        {
+            get
+            {
+                if (!HasRange || num == null) return RectangleF.Empty;
+                return new RectangleF(num.Right + Theme.SF(2), PillY, Math.Max(Theme.SF(30), DetailsEnd - num.Right - Theme.SF(2)), Theme.SF(28));
+            }
+        }
+
         protected override void OnLockedChanged()
         {
             if (Kc != null) Kc.Locked = Locked;
@@ -772,6 +798,7 @@ namespace AC
             if (ImagePill.Contains(p)) return 7;
             if (OptPill.Contains(p)) return 1;
             if (Icon(0).Contains(p)) return 8;
+            if (RangeRect.Contains(p)) return 10;
             for (int k = 1; k < IconCount; k++) if (Icon(k).Contains(p)) return 1 + k;
             if (band && !string.IsNullOrEmpty(S.Note) && NoteRect.Contains(p)) return 9;
             return -1;
@@ -804,6 +831,8 @@ namespace AC
                 else if (z == 4) t = "More: note, play from here, test, duplicate, copy, paste, delete";
                 else if (z == 8) t = S.Off ? "Turned off: the run skips this step. Click to turn it on." : "On. Click to turn it off (the run skips it, it stays here).";
                 else if (z == 9) t = "Click to edit the note";
+                else if (z == 10) t = "Holds a random time in this range. Click to change.";
+                else if (S.IsJump && !string.IsNullOrEmpty(S.Goto) && z < 0) t = "Goes to the step with the note \"" + S.Goto + "\", wherever it is";
                 else if (z == 1 && S.Kind == StepKind.WaitImage) t = "Wait until it appears, appears and click it, or disappears";
                 else if (z == 1 && S.Kind == StepKind.If) t = "What to check: a picture on screen, or a pixel's color";
                 else if (z == 1 && S.Kind == StepKind.Counter) t = "When the count is reached: stop the run, or go to a step";
@@ -843,6 +872,7 @@ namespace AC
                 case 7: Raise("image"); break;
                 case 8: S.Off = !S.Off; Invalidate(); Raise("toggle"); break;
                 case 9: Raise("note"); break;
+                case 10: Raise("range"); break;
             }
         }
 
@@ -928,8 +958,10 @@ namespace AC
                 using (var b = new SolidBrush(zone == 0 && !Locked ? Theme.TrackHover : Theme.Track))
                     g.FillPath(b, path);
                 Theme.DrawText(g, KindNames[(int)S.Kind], Theme.F(11.5f, true), Theme.Fade(Theme.Faint, Alpha), kp);
+                float tw = Math.Min(kp.Width - Theme.SF(8), g.MeasureString(KindNames[(int)S.Kind], Theme.F(11.5f, true)).Width + Theme.SF(4));
+                float cx = kp.X + kp.Width / 2f, cy = kp.Y + kp.Height / 2f;
                 using (var pen = new Pen(Theme.Faint, Theme.SF(1.2f)))
-                    g.DrawLine(pen, kp.X + Theme.SF(10), kp.Y + kp.Height / 2f, kp.Right - Theme.SF(10), kp.Y + kp.Height / 2f);
+                    g.DrawLine(pen, cx - tw / 2f, cy, cx + tw / 2f, cy);
             }
             else
             {
@@ -940,6 +972,11 @@ namespace AC
             }
 
             var nr = NoteRect;
+            if (!nr.IsEmpty && S.IsJump && !string.IsNullOrEmpty(S.Goto) && (S.Kind != StepKind.Counter || S.Button == 1))
+            {
+                // where it jumps, by name (right side of the note line)
+                Theme.DrawText(g, "\u2192 " + S.Goto, Theme.F(10f, true), Theme.Fade(Theme.Muted, Alpha), nr, StringAlignment.Far);
+            }
             if (!nr.IsEmpty && (!string.IsNullOrEmpty(S.Note) || S.Off))
             {
                 string nt = (S.Note ?? "") + (S.Off ? (string.IsNullOrEmpty(S.Note) ? "" : "  \u00b7  ") + "off (skipped)" : "");
@@ -1000,7 +1037,14 @@ namespace AC
                 }
             }
 
-            if (S.Kind == StepKind.Hold && num != null)
+            if (HasRange && num != null)
+            {
+                var rr = RangeRect;
+                if (zone == 10 && !Locked) using (var path = Theme.Round(rr, Theme.SF(8))) using (var b = new SolidBrush(Theme.TrackHover)) g.FillPath(b, path);
+                Theme.DrawText(g, "to " + (S.Ms2 / 1000.0).ToString("0.##", System.Globalization.CultureInfo.CurrentCulture) + " s", Theme.F(11f, true),
+                    Theme.Fade(zone == 10 ? Theme.Text : Theme.Muted, Alpha), rr);
+            }
+            else if (S.Kind == StepKind.Hold && num != null)
                 Theme.DrawText(g, "s", Theme.F(11f), Theme.Faint, Strip(num.Right + Theme.SF(3), Theme.SF(12)), StringAlignment.Near);
             else if (S.Kind == StepKind.Wait && num != null && num2 != null)
             {
