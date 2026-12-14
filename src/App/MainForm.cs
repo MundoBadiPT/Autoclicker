@@ -260,7 +260,8 @@ namespace AC
         Segmented segMode, segUnit, segButton;
         TextLabel coordLbl, speedHint, lblLimit;
         PillButton actionBtn;
-        Stepper stepSpeed, stepLimit;
+        Stepper stepSpeed, stepLimit, stepSpeedTo;
+        ToggleSwitch tglSpeedRange;
         ToggleSwitch tglDouble, tglLimit;
 
         // Sequence tab
@@ -558,7 +559,7 @@ namespace AC
             }
 
             clickScroll = At(pages[TabClick], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
-            clickScroll.ContentHeight = 1018;
+            clickScroll.ContentHeight = 1058;
             BuildClickPage(clickScroll.Content);
             BuildSequencePage(pages[TabSequence]);
             BuildImagePage(pages[TabImage]);
@@ -613,10 +614,17 @@ namespace AC
             coordLbl.Pressed += (s, e) => { if (segMode.SelectedIndex == 1) Marker.Ping(new Point(cfg.X, cfg.Y)); };
             tips.SetToolTip(coordLbl, "Click to show this spot on screen");
 
-            cardSpeed = At(pg, new Card { Title = "SPEED" }, 0, 134, 472, 128, Theme.Bg);
+            cardSpeed = At(pg, new Card { Title = "SPEED" }, 0, 134, 472, 168, Theme.Bg);
             stepSpeed = cardSpeed.Add(new Stepper(), 16, 36, 196, 36);
             segUnit = cardSpeed.Add(new Segmented("per second", "ms delay"), 224, 37, 232, 34);
-            speedHint = cardSpeed.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Wrap = true, VAlign = StringAlignment.Near }, 16, 80, 440, 40);
+            cardSpeed.Add(new TextLabel { Text = "Random, up to" }, 16, 80, 210, 32);
+            stepSpeedTo = cardSpeed.Add(new Stepper(), 236, 80, 164, 32);
+            tglSpeedRange = cardSpeed.Add(new ToggleSwitch(), 412, 84, 44, 24);
+            tips.SetToolTip(stepSpeedTo, "Each click picks a random speed between the one above and this one");
+            tips.SetToolTip(tglSpeedRange, "Random speed: every click waits a different time, inside the range you set");
+            stepSpeedTo.ValueChanged += (s, e) => UpdateSpeedHint();
+            tglSpeedRange.Changed += (s, e) => { UpdateLocks(); UpdateSpeedHint(); };
+            speedHint = cardSpeed.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Wrap = true, VAlign = StringAlignment.Near }, 16, 120, 440, 40);
             btnPresets = cardSpeed.Add(new PillButton { Text = "Recommended", Icon = "chart" }, 330, 6, 126, 24);
             btnPresets.FontPx = 11f;
             btnPresets.Pressed += (s, e) => ShowSpeedPresets();
@@ -624,7 +632,7 @@ namespace AC
             stepSpeed.ValueChanged += (s, e) => UpdateSpeedHint();
             segUnit.Changed += (s, e) => OnUnitChanged();
 
-            cardOpt = At(pg, new Card { Title = "OPTIONS" }, 0, 274, 472, 234, Theme.Bg);
+            cardOpt = At(pg, new Card { Title = "OPTIONS" }, 0, 314, 472, 234, Theme.Bg);
             cardOpt.Add(new TextLabel { Text = "Mouse button" }, 16, 36, 180, 32);
             segButton = cardOpt.Add(new Segmented("Left", "Right", "Middle"), 236, 36, 220, 32);
             cardOpt.Add(new TextLabel { Text = "Double click" }, 16, 76, 180, 28);
@@ -656,7 +664,7 @@ namespace AC
             stepHold.StepFn = v => v < 1 ? 0.1 : v < 10 ? 0.5 : 5;
             tglHold.Changed += (s, e) => { UpdateLocks(); UpdateSpeedHint(); };
 
-            var timer = cardTimer = At(pg, new Card { Title = "TIMER & STOP" }, 0, 520, 472, 200, Theme.Bg);
+            var timer = cardTimer = At(pg, new Card { Title = "TIMER & STOP" }, 0, 560, 472, 200, Theme.Bg);
             timer.Add(new TextLabel { Text = "Start delay (seconds)" }, 16, 36, 210, 32);
             stepDelay = timer.Add(new Stepper(), 236, 36, 164, 32);
             timer.Add(new TextLabel { Text = "Run for (minutes)" }, 16, 76, 210, 32);
@@ -690,7 +698,7 @@ namespace AC
                 if (cfg.StopImgOn && string.IsNullOrEmpty(cfg.StopImg)) BeginInvoke(new Action(ShowStopImageMenu));
             };
 
-            var human = cardHuman = At(pg, new Card { Title = "HUMANIZE" }, 0, 732, 472, 286, Theme.Bg);
+            var human = cardHuman = At(pg, new Card { Title = "HUMANIZE" }, 0, 772, 472, 286, Theme.Bg);
             human.Add(new InfoLabel { Title = "Take short breaks", Sub = "Rests now and then, like a person. Times vary a bit." }, 16, 158, 380, 40);
             tglBreak = human.Add(new ToggleSwitch(), 412, 166, 44, 24);
             human.Add(new TextLabel { Text = "About every (minutes)" }, 16, 204, 210, 32);
@@ -1889,17 +1897,20 @@ namespace AC
 
         void ConfigureSpeedStepper(int unit)
         {
-            if (unit == 0)
+            foreach (var st in new[] { stepSpeed, stepSpeedTo })
             {
-                stepSpeed.Decimals = 1;
-                stepSpeed.SetRange(0.1, 200);
-                stepSpeed.StepFn = v => v < 1 ? 0.1 : v < 20 ? 1 : v < 100 ? 5 : 10;
-            }
-            else
-            {
-                stepSpeed.Decimals = 0;
-                stepSpeed.SetRange(5, 600000);
-                stepSpeed.StepFn = v => v < 10 ? 1 : v < 100 ? 5 : v < 1000 ? 50 : v < 10000 ? 500 : 5000;
+                if (unit == 0)
+                {
+                    st.Decimals = 1;
+                    st.SetRange(0.1, 200);
+                    st.StepFn = v => v < 1 ? 0.1 : v < 20 ? 1 : v < 100 ? 5 : 10;
+                }
+                else
+                {
+                    st.Decimals = 0;
+                    st.SetRange(5, 600000);
+                    st.StepFn = v => v < 10 ? 1 : v < 100 ? 5 : v < 1000 ? 50 : v < 10000 ? 500 : 5000;
+                }
             }
         }
 
@@ -1947,6 +1958,8 @@ namespace AC
             segUnit.SelectedIndex = unitNow;
             ConfigureSpeedStepper(unitNow);
             stepSpeed.Value = cfg.Speed;
+            stepSpeedTo.Value = cfg.SpeedTo;
+            tglSpeedRange.Checked = cfg.SpeedRangeOn;
             segButton.SelectedIndex = cfg.Button;
             tglDouble.Checked = cfg.Double;
             stepLimit.Value = cfg.Limit;
@@ -1998,6 +2011,9 @@ namespace AC
             cfg.Mode = segMode.SelectedIndex;
             cfg.Unit = segUnit.SelectedIndex;
             cfg.Speed = stepSpeed.Value;
+            stepSpeedTo.Commit();
+            cfg.SpeedTo = stepSpeedTo.Value;
+            cfg.SpeedRangeOn = tglSpeedRange.Checked;
             cfg.Button = segButton.SelectedIndex;
             cfg.Double = tglDouble.Checked;
             cfg.LimitOn = tglLimit.Checked;
@@ -2051,10 +2067,19 @@ namespace AC
 
         double IntervalMs()
         {
-            double v = stepSpeed.Value;
-            double ms = segUnit.SelectedIndex == 0 ? 1000.0 / v : v;
+            double ms = ToMs(stepSpeed.Value);
+            if (tglSpeedRange != null && tglSpeedRange.Checked) ms = Math.Min(ms, ToMs(stepSpeedTo.Value));
             return Math.Max(5.0, ms);   // safety cap: 200 clicks per second at most
         }
+
+        /// <summary>Random speed on: the slowest gap between clicks (ms). 0 when off.</summary>
+        double IntervalMaxMs()
+        {
+            if (tglSpeedRange == null || !tglSpeedRange.Checked) return 0;
+            return Math.Max(5.0, Math.Max(ToMs(stepSpeed.Value), ToMs(stepSpeedTo.Value)));
+        }
+
+        double ToMs(double v) { return segUnit.SelectedIndex == 0 ? 1000.0 / Math.Max(0.01, v) : v; }
 
         static string Num(double v, string fmt) { return v.ToString(fmt, CultureInfo.CurrentCulture); }
 
@@ -2068,6 +2093,10 @@ namespace AC
                                  : "One click every " + Num(ms, "0.#") + " ms";
             else
                 txt = "That's " + Num(1000.0 / ms, "0.##") + " clicks per second";
+            double maxMs = IntervalMaxMs();
+            if (maxMs > ms)
+                txt = segUnit.SelectedIndex == 0 ? "A random speed between " + Num(1000.0 / maxMs, "0.##") + " and " + Num(1000.0 / ms, "0.##") + " clicks per second"
+                                                 : "A random wait between " + Num(ms, "#,##0") + " and " + Num(maxMs, "#,##0") + " ms (" + Num(1000.0 / maxMs, "0.##") + " to " + Num(1000.0 / ms, "0.##") + " per second)";
             if (seq) txt += ", plus each point's extra wait";
             else if (segMode.SelectedIndex == 3) txt += " while the image is visible";
             else if (tglDouble.Checked) txt += " (double clicks)";
@@ -2095,23 +2124,24 @@ namespace AC
             speedTall = tall;
             int extra = tall ? 20 : 0;
             Action<Control, int, int> place = (c, y, h) => c.SetBounds(c.Left, Theme.S(y), c.Width, Theme.S(h));
-            place(cardSpeed, 134, 108 + extra);
+            place(cardSpeed, 134, 148 + extra);
             speedHint.Height = Theme.S(20 + extra);
-            place(cardOpt, 254 + extra, 234);
-            place(cardTimer, 500 + extra, 200);
-            place(cardHuman, 712 + extra, 286);
-            clickScroll.ContentHeight = 998 + extra;
+            place(cardOpt, 294 + extra, 234);
+            place(cardTimer, 540 + extra, 200);
+            place(cardHuman, 752 + extra, 286);
+            clickScroll.ContentHeight = 1038 + extra;
         }
 
         void OnUnitChanged()
         {
             int newUnit = segUnit.SelectedIndex;
             if (newUnit == unitNow) return;
-            double v = stepSpeed.Value;
-            double ms = unitNow == 0 ? 1000.0 / v : v;
+            double v = stepSpeed.Value, v2 = stepSpeedTo.Value;
+            double ms = unitNow == 0 ? 1000.0 / v : v, ms2 = unitNow == 0 ? 1000.0 / v2 : v2;
             unitNow = newUnit;
             ConfigureSpeedStepper(newUnit);
             stepSpeed.Value = newUnit == 0 ? 1000.0 / ms : ms;
+            stepSpeedTo.Value = newUnit == 0 ? 1000.0 / ms2 : ms2;
             UpdateSpeedHint();
         }
 
@@ -2468,6 +2498,8 @@ namespace AC
             CancelStepCapture();
             int n = cfg.Steps.Count;
             var rows = new List<Control>();
+            MacroStep.ResolveJumps(cfg.Steps);   // jumps that name a step follow it to its new number
+            MacroStep.BindJumps(cfg.Steps);
             // a step with a note (or turned off) gives every row a line on top for it
             bool band = cfg.Steps.Any(x => !string.IsNullOrEmpty(x.Note) || x.Off);
             stepList.RowH = Theme.S(band ? 56 : 42);
@@ -2504,8 +2536,12 @@ namespace AC
                     capMods = 0;
                     return;
                 case "changed":
+                    if (st[i].IsJump) { MacroStep.BindJumps(st); row.Invalidate(); }
                     cfg.Save();
                     StepsCommitted(true, i);
+                    return;
+                case "range":
+                    EditHoldRange(i);
                     return;
                 case "toggle":
                     SetStepsOff(new List<int> { i }, st[i].Off);   // the row already flipped it
@@ -2586,7 +2622,8 @@ namespace AC
             var s = cfg.Steps[i];
             if (s.Kind == k) return;
             s.Kind = k;
-            if (k == StepKind.Hold && s.Ms < 50) s.Ms = 1000;
+            s.Goto = "";
+            if (k == StepKind.Hold) { if (s.Ms < 50) s.Ms = 1000; s.Ms2 = 0; }
             if (k == StepKind.Wait && s.Ms <= 0) s.Ms = 500;
             if (k == StepKind.Click || k == StepKind.Move || k == StepKind.Drag || k == StepKind.WaitColor) { if (k != StepKind.Click) s.At = false; s.Ms = 0; }
             if (k == StepKind.Scroll) { s.Count = Math.Max(1, s.Count == 0 ? 3 : s.Count); s.Button = 0; }
@@ -2823,6 +2860,24 @@ namespace AC
             add("Test this step", () => TestStep(i), !flow);
             m.Items.Add(new ToolStripSeparator());
             add(string.IsNullOrEmpty(row.S.Note) ? "Add a note..." : "Edit note...", () => EditStepNote(i), true);
+            if (row.S.Kind == StepKind.Hold)
+                add(row.S.Ms2 > row.S.Ms ? "Random length (change)..." : "Random length...", () => EditHoldRange(i), true);
+            if (row.S.IsJump && (row.S.Kind != StepKind.Counter || row.S.Button == 1))
+            {
+                var go = new ToolStripMenuItem("Go to a step by its note") { Padding = new Padding(Theme.S(4), Theme.S(2), Theme.S(4), Theme.S(2)) };
+                for (int k = 0; k < cfg.Steps.Count; k++)
+                {
+                    var note = cfg.Steps[k].Note;
+                    if (string.IsNullOrEmpty(note) || k == i || (row.S.Kind == StepKind.Repeat && k >= i)) continue;
+                    if (MacroStep.FindNote(cfg.Steps, note) != k) continue;   // same note twice: the first one
+                    int kk = k;
+                    var it = new ToolStripMenuItem("Step " + (k + 1) + ":  " + note) { Font = string.Equals(row.S.Goto, note, StringComparison.OrdinalIgnoreCase) ? Theme.F(12.5f, true) : m.Font };
+                    it.Click += (s, e) => BeginInvoke(new Action(() => SetJumpTarget(i, kk)));
+                    go.DropDownItems.Add(it);
+                }
+                if (go.DropDownItems.Count == 0) { go.Enabled = false; go.Text = "Go to a step by its note (give a step a note first)"; }
+                m.Items.Add(go);
+            }
             add(row.S.Off ? "Turn on" : "Turn off (skip it)", () => SetStepsOff(new List<int> { i }, !row.S.Off), true);
             m.Items.Add(new ToolStripSeparator());
             add("Duplicate", () => DuplicateStep(i), cfg.Steps.Count < 500);
@@ -2848,6 +2903,48 @@ namespace AC
                                    : which.Count + " steps " + (off ? "turned off" : "turned on"));
         }
 
+        /// <summary>Points a Repeat / If / Counter at step <paramref name="to"/> (by its note, so it follows the step).</summary>
+        void SetJumpTarget(int i, int to)
+        {
+            if (i < 0 || i >= cfg.Steps.Count || to < 0 || to >= cfg.Steps.Count || ClickEngine.IsRunning || recording) return;
+            var st = cfg.Steps[i];
+            st.Target = to + 1;
+            MacroStep.BindJumps(cfg.Steps);
+            RebuildSteps();
+            stepList.ScrollTo(i);
+            cfg.Save();
+            StepsCommitted();
+            Flash("Step " + (i + 1) + " goes to \"" + cfg.Steps[to].Note + "\", even when steps move");
+        }
+
+        /// <summary>Hold step: hold a random time between its length and a longest length (like Wait).</summary>
+        void EditHoldRange(int i)
+        {
+            if (i < 0 || i >= cfg.Steps.Count || ClickEngine.IsRunning || recording) return;
+            var st = cfg.Steps[i];
+            if (st.Kind != StepKind.Hold) return;
+            var cc = CultureInfo.CurrentCulture;
+            string cur = st.Ms2 > st.Ms ? (st.Ms2 / 1000.0).ToString("0.##", cc) : "";
+            string t = PromptForm.Ask(this, "Random hold for step " + (i + 1),
+                "Holds a random time between " + (st.Ms / 1000.0).ToString("0.##", cc) + " s and this many seconds. Empty = always the same.", cur, true);
+            if (t == null) return;
+            double sec = 0;
+            t = t.Trim().Replace("s", "").Trim();
+            if (t.Length > 0 && !double.TryParse(t, NumberStyles.Float, cc, out sec) && !double.TryParse(t.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out sec))
+            {
+                Flash("Type a number of seconds, like 1.5");
+                return;
+            }
+            int ms = (int)Math.Round(Math.Min(600, Math.Max(0, sec)) * 1000);
+            st.Ms2 = ms > st.Ms ? ms : 0;
+            RebuildSteps();
+            stepList.ScrollTo(i);
+            cfg.Save();
+            StepsCommitted();
+            Flash(st.Ms2 > 0 ? "Step " + (i + 1) + " holds " + (st.Ms / 1000.0).ToString("0.##", cc) + " to " + (st.Ms2 / 1000.0).ToString("0.##", cc) + " s"
+                             : "Step " + (i + 1) + " holds the same time every round");
+        }
+
         /// <summary>A short note on a step, shown above it (like "sell loop" or "open shop").</summary>
         void EditStepNote(int i)
         {
@@ -2858,6 +2955,11 @@ namespace AC
             t = t.Replace("\r", " ").Replace("\n", " ").Trim();
             if (t.Length > Settings.NoteMax) t = t.Substring(0, Settings.NoteMax);
             if (t == (st.Note ?? "")) return;
+            if (t.Length > 0 && cfg.Steps.Where((x, k) => k != i).Any(x => string.Equals(x.Note, t, StringComparison.OrdinalIgnoreCase)))
+            {
+                Flash("Another step already has the note \"" + t + "\". Jumps go to the first one.");
+            }
+            MacroStep.RenameNote(cfg.Steps, st.Note, t);
             st.Note = t;
             RebuildSteps();
             stepList.ScrollTo(i);
@@ -3273,7 +3375,8 @@ namespace AC
                         switch (st.Kind)
                         {
                             case StepKind.Press: what = "press " + MacroStep.KeyText(st.Vk, st.Mods); break;
-                            case StepKind.Hold: what = "hold " + MacroStep.KeyText(st.Vk, st.Mods) + " for " + (st.Ms / 1000.0).ToString("0.##", CultureInfo.CurrentCulture) + " s"; break;
+                            case StepKind.Hold: what = "hold " + MacroStep.KeyText(st.Vk, st.Mods) + " for " + (st.Ms / 1000.0).ToString("0.##", CultureInfo.CurrentCulture)
+                                + (st.Ms2 > st.Ms ? " to " + (st.Ms2 / 1000.0).ToString("0.##", CultureInfo.CurrentCulture) : "") + " s"; break;
                             case StepKind.Down: what = "press and keep " + MacroStep.KeyText(st.Vk, st.Mods) + " down"; break;
                             case StepKind.Up: what = "let go of " + MacroStep.KeyText(st.Vk, st.Mods); break;
                             case StepKind.Type: what = "type \"" + (st.Text ?? "") + "\""; break;
@@ -3282,11 +3385,11 @@ namespace AC
                             case StepKind.Move: what = "move the mouse here"; break;
                             case StepKind.Scroll: what = "scroll " + (st.Button == 1 ? "up " : "down ") + st.Count; break;
                             case StepKind.Drag: what = "drag from here"; break;
-                            case StepKind.Repeat: what = "go back to step " + st.Target + " (" + st.Count + " times in total)"; break;
+                            case StepKind.Repeat: what = "go back to step " + st.Target + GotoText(st) + " (" + st.Count + " times in total)"; break;
                             case StepKind.WaitColor: what = "wait for this pixel's color"; break;
                             case StepKind.WaitImage: what = "wait for \"" + st.Text + "\""; at = null; break;
-                            case StepKind.If: what = "check " + (st.Button < 2 ? "\"" + st.Text + "\"" : "this pixel") + ", maybe jump to step " + st.Target; if (st.Button < 2) at = null; break;
-                            case StepKind.Counter: what = "count to " + st.Count + ", then " + (st.Button == 0 ? "stop" : "go to step " + st.Target); break;
+                            case StepKind.If: what = "check " + (st.Button < 2 ? "\"" + st.Text + "\"" : "this pixel") + ", maybe jump to step " + st.Target + GotoText(st); if (st.Button < 2) at = null; break;
+                            case StepKind.Counter: what = "count to " + st.Count + ", then " + (st.Button == 0 ? "stop" : "go to step " + st.Target + GotoText(st)); break;
                             default: what = st.Kind.ToString(); break;
                         }
                         items.Add(I(at, "K" + (i + 1), n + what, ms));
@@ -3297,6 +3400,8 @@ namespace AC
             }
             return items;
         }
+
+        static string GotoText(MacroStep st) { return string.IsNullOrEmpty(st.Goto) ? "" : " (" + st.Goto + ")"; }
 
         // ----- macro slots
 
@@ -4757,9 +4862,10 @@ namespace AC
                 Points = cfg.Points.Select(p => new PointData { X = p.X, Y = p.Y, Button = p.Button, ExtraMs = p.ExtraMs }).ToArray(),
                 Double = cfg.Double,
                 IntervalMs = IntervalMs(),
+                IntervalMaxMs = cfg.Mode == 4 ? 0 : IntervalMaxMs(),
                 MaxClicks = cfg.Mode == 2 || macro || testStep != null ? 0 : limit,
                 MaxRounds = testStep != null ? 1 : cfg.Mode == 2 || macro ? limit : 0,
-                Steps = macroSteps.Select(st => st.Clone()).ToArray(),
+                Steps = ResolvedCopy(macroSteps),
                 MacroGapMs = (int)cfg.MacroGapMs,
                 MacroSpeed = cfg.MacroSpeed,
                 StartStep = Math.Max(0, startStep),
@@ -4806,6 +4912,13 @@ namespace AC
             Tick();
         }
 
+        static MacroStep[] ResolvedCopy(List<MacroStep> steps)
+        {
+            var copy = steps.Select(st => st.Clone()).ToList();
+            MacroStep.ResolveJumps(copy);
+            return copy.ToArray();
+        }
+
         static bool TryParseTime(string s, out TimeSpan t)
         {
             t = TimeSpan.Zero;
@@ -4832,6 +4945,8 @@ namespace AC
             actionBtn.Locked = run && !seq && !mac;
             stepSpeed.Locked = run || mac;
             segUnit.Locked = run || mac;
+            tglSpeedRange.Locked = run || mac;
+            stepSpeedTo.Locked = run || mac || !tglSpeedRange.Checked;
             segButton.Locked = run || seq || mac;
             if (stepList != null)
             {

@@ -17,6 +17,7 @@ namespace AC
         public PointData[] Points = new PointData[0];
         public bool Double;
         public double IntervalMs = 100;
+        public double IntervalMaxMs;  // > IntervalMs: each click waits a random time between the two
         public long MaxClicks;        // modes 0/1 (0 = no limit)
         public long MaxRounds;        // mode 2 (0 = no limit)
         public int StartDelayMs;
@@ -424,8 +425,8 @@ namespace AC
                     if (TimeUp()) break;
 
                     double now = sw.Elapsed.TotalMilliseconds;
-                    if (job.HoldClickMs > 0) next = now + Vary(interval + extra);   // hold mode: wait after each release
-                    else next += Vary(interval + extra);
+                    if (job.HoldClickMs > 0) next = now + Vary(Gap(job, interval) + extra);   // hold mode: wait after each release
+                    else next += Vary(Gap(job, interval) + extra);
                     if (now > next + 250) next = now; // fell behind: don't burst to catch up
 
                     while (running && !TimeUp() && !Held())
@@ -527,8 +528,8 @@ namespace AC
                                 PressN(job.Button, job.Double, Vary(hold));
                                 long c = Interlocked.Increment(ref clicks);
                                 if (job.MaxClicks > 0 && c >= job.MaxClicks) { End(EndReason.Limit); return; }
-                                if (job.HoldClickMs > 0) next = burst.Elapsed.TotalMilliseconds + Vary(interval);
-                                else next += Vary(Math.Max(interval, hold + 20));
+                                if (job.HoldClickMs > 0) next = burst.Elapsed.TotalMilliseconds + Vary(Gap(job, interval));
+                                else next += Vary(Math.Max(Gap(job, interval), hold + 20));
                                 double wait = next - burst.Elapsed.TotalMilliseconds;
                                 if (wait > 0) Thread.Sleep((int)Math.Min(wait, 250));
                             }
@@ -666,7 +667,12 @@ namespace AC
             switch (st.Kind)
             {
                 case StepKind.Press: KeyCombo(st.Vk, st.Mods, Vary(40)); break;
-                case StepKind.Hold: KeyCombo(st.Vk, st.Mods, Math.Max(1, Scaled(job, Vary(st.Ms)))); break;
+                case StepKind.Hold:
+                {
+                    int ms = st.Ms2 > st.Ms ? wrng.Next(st.Ms, st.Ms2 + 1) : st.Ms;   // random length, like Wait
+                    KeyCombo(st.Vk, st.Mods, Math.Max(1, Scaled(job, Vary(ms))));
+                    break;
+                }
                 case StepKind.Down:
                     ModKeys(st.Mods, false);
                     foreach (int m in ModVks(st.Mods)) held.Add(m);
@@ -999,6 +1005,13 @@ namespace AC
             if (!hasDeadline || Environment.TickCount - deadline < 0) return false;
             End(EndReason.Timer);
             return true;
+        }
+
+        /// <summary>The time between two clicks: the set interval, or a random one in the set range.</summary>
+        static double Gap(ClickJob job, double interval)
+        {
+            if (job.IntervalMaxMs <= interval || rng == null) return interval;
+            return interval + rng.NextDouble() * (job.IntervalMaxMs - interval);
         }
 
         /// <summary>Humanize: vary a duration by +/- JitterPct.</summary>

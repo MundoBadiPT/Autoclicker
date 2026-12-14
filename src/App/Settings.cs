@@ -35,18 +35,62 @@ namespace AC
         public int Ms2;         // Wait: random up to this (when bigger than Ms)
         public bool Off;        // turned off: the run skips it (kept in the list)
         public string Note = "";  // short label shown on the step
+        public string Goto = "";  // Repeat / If / Counter: the note of the step to go to (follows it when steps move)
         // Wait for image: Text = image name, Button 0 appears / 1 disappears, Count 1 = click it when found, Ms = time limit
         // If: Button 0 image is on screen / 1 image isn't / 2 pixel is color / 3 pixel isn't, Target = go to step, image in Text or pixel in X,Y,Color
 
         public MacroStep Clone()
         {
             return new MacroStep { Kind = Kind, Vk = Vk, Mods = Mods, Ms = Ms, Button = Button, Text = Text, At = At,
-                X = X, Y = Y, X2 = X2, Y2 = Y2, Count = Count, Target = Target, Color = Color, Ms2 = Ms2, Off = Off, Note = Note };
+                X = X, Y = Y, X2 = X2, Y2 = Y2, Count = Count, Target = Target, Color = Color, Ms2 = Ms2, Off = Off, Note = Note, Goto = Goto };
         }
 
         public bool NeedsKey { get { return Kind == StepKind.Press || Kind == StepKind.Hold || Kind == StepKind.Down || Kind == StepKind.Up; } }
         public bool NeedsSpot { get { return Kind == StepKind.Move || Kind == StepKind.Drag || Kind == StepKind.WaitColor || (Kind == StepKind.If && Button >= 2); } }
         public bool NeedsImage { get { return Kind == StepKind.WaitImage || (Kind == StepKind.If && Button < 2); } }
+        /// <summary>Steps that go to another step: Repeat, If, Counter.</summary>
+        public bool IsJump { get { return Kind == StepKind.Repeat || Kind == StepKind.If || Kind == StepKind.Counter; } }
+
+        /// <summary>The step with this note (first one), or -1.</summary>
+        public static int FindNote(IList<MacroStep> steps, string note)
+        {
+            if (string.IsNullOrEmpty(note)) return -1;
+            for (int i = 0; i < steps.Count; i++)
+                if (string.Equals(steps[i].Note, note, StringComparison.OrdinalIgnoreCase)) return i;
+            return -1;
+        }
+
+        /// <summary>
+        /// Jumps that name a step (by its note) get that step's current number. Call after steps were added,
+        /// removed or moved, and before a run. A jump whose note is gone keeps its number.
+        /// </summary>
+        public static void ResolveJumps(IList<MacroStep> steps)
+        {
+            foreach (var st in steps)
+            {
+                if (!st.IsJump || string.IsNullOrEmpty(st.Goto)) continue;
+                int i = FindNote(steps, st.Goto);
+                if (i >= 0) st.Target = i + 1;
+            }
+        }
+
+        /// <summary>Jumps remember the note of the step they point to, so they follow it when steps move.</summary>
+        public static void BindJumps(IList<MacroStep> steps)
+        {
+            foreach (var st in steps)
+            {
+                if (!st.IsJump) continue;
+                st.Goto = st.Target >= 1 && st.Target <= steps.Count ? steps[st.Target - 1].Note ?? "" : "";
+            }
+        }
+
+        /// <summary>A step's note was renamed: jumps that named it follow the new name.</summary>
+        public static void RenameNote(IList<MacroStep> steps, string from, string to)
+        {
+            if (string.IsNullOrEmpty(from)) return;
+            foreach (var st in steps)
+                if (st.IsJump && string.Equals(st.Goto, from, StringComparison.OrdinalIgnoreCase)) st.Goto = to ?? "";
+        }
 
         public static string ModsText(int mods)
         {
@@ -87,6 +131,8 @@ namespace AC
         public int X = -1, Y = -1;
         public int Unit = 0;          // 0 clicks per second, 1 ms delay
         public double Speed = 10;
+        public bool SpeedRangeOn = false;        // random speed: each click picks between Speed and SpeedTo
+        public double SpeedTo = 8;
         public int Button = 0;
         public bool Double = false;
         public bool LimitOn = false;
@@ -310,6 +356,8 @@ namespace AC
                     case "y": if (isInt) Y = n; break;
                     case "unit": if (isInt) Unit = n == 1 ? 1 : 0; break;
                     case "speed": if (isDbl && d > 0) Speed = d; break;
+                    case "speedRangeOn": SpeedRangeOn = v == "1"; break;
+                    case "speedTo": if (isDbl && d > 0) SpeedTo = d; break;
                     case "button": if (isInt) Button = Math.Max(0, Math.Min(2, n)); break;
                     case "double": Double = v == "1"; break;
                     case "limitOn": LimitOn = v == "1"; break;
@@ -414,10 +462,13 @@ namespace AC
                 // newer fields (v1.13): flags (1 = off), note
                 st.Off = (F(15) & 1) != 0;
                 st.Note = B64(f, 16);
+                st.Goto = B64(f, 17);
+                if (st.Kind == StepKind.Hold && f.Length < 16) st.Ms2 = 0;   // older files: a Hold never had a random length
                 if (st.Kind == StepKind.If) st.Button = Math.Max(0, Math.Min(3, btn));
                 if (st.Kind == StepKind.Counter) st.Button = btn == 1 ? 1 : 0;
                 list.Add(st);
             }
+            MacroStep.ResolveJumps(list);
             return list;
         }
 
@@ -513,7 +564,8 @@ namespace AC
             return string.Join(";", steps.Select(st => (int)st.Kind + "," + st.Vk + "," + st.Mods + "," + st.Ms + "," + st.Button + ","
                 + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Text ?? "")) + ","
                 + (st.At ? 1 : 0) + "," + st.X + "," + st.Y + "," + st.X2 + "," + st.Y2 + "," + st.Count + "," + st.Target + "," + st.Color + "," + st.Ms2
-                + "," + (st.Off ? 1 : 0) + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Note ?? ""))));
+                + "," + (st.Off ? 1 : 0) + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Note ?? ""))
+                + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.IsJump ? st.Goto ?? "" : ""))));
         }
 
         List<string> SessionLines()
@@ -521,7 +573,7 @@ namespace AC
             return new List<string>
             {
                 "mode=" + Mode, "x=" + X, "y=" + Y, "unit=" + Unit,
-                "speed=" + Speed.ToString(Inv), "button=" + Button,
+                "speed=" + Speed.ToString(Inv), "speedRangeOn=" + (SpeedRangeOn ? 1 : 0), "speedTo=" + SpeedTo.ToString(Inv), "button=" + Button,
                 "double=" + (Double ? 1 : 0), "limitOn=" + (LimitOn ? 1 : 0),
                 "limit=" + Limit.ToString(Inv),
                 "points=" + string.Join(";", Points.Select(p => p.X + "," + p.Y + "," + p.Button + "," + p.ExtraMs)),
@@ -730,6 +782,7 @@ namespace AC
         public void CopySessionFrom(Settings s)
         {
             Mode = s.Mode; X = s.X; Y = s.Y; Unit = s.Unit; Speed = s.Speed; Button = s.Button;
+            SpeedRangeOn = s.SpeedRangeOn; SpeedTo = s.SpeedTo;
             Double = s.Double; LimitOn = s.LimitOn; Limit = s.Limit;
             Points = s.Points.Select(p => p.Clone()).ToList();
             ImgLevel = s.ImgLevel; ImgOnce = s.ImgOnce; ImgReturn = s.ImgReturn;
