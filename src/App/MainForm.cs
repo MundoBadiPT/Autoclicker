@@ -2576,25 +2576,28 @@ namespace AC
             var card = At(pg, new Card { Title = "MACRO" }, 0, 0, 472, 408, Theme.Bg);
 
             // tools, in one row of square buttons
-            btnUndo = card.Add(new PillButton { Icon = "undo" }, 100, 4, 36, 26);
+            btnUndo = card.Add(new PillButton { Icon = "undo" }, 92, 4, 34, 26);
             btnUndo.Pressed += (s, e) => UndoSteps();
             tips.SetToolTip(btnUndo, "Undo (Ctrl+Z)");
-            btnRedo = card.Add(new PillButton { Icon = "redo" }, 136, 4, 36, 26);
+            btnRedo = card.Add(new PillButton { Icon = "redo" }, 126, 4, 34, 26);
             btnRedo.Pressed += (s, e) => RedoSteps();
             tips.SetToolTip(btnRedo, "Redo (Ctrl+Y)");
-            btnTextView = card.Add(new PillButton { Text = "Text", Icon = "pencil" }, 178, 4, 64, 26);
+            btnFind = card.Add(new PillButton { Icon = "search" }, 160, 4, 34, 26);
+            btnFind.Pressed += (s, e) => OpenFind();
+            tips.SetToolTip(btnFind, "Find steps by key, note, picture or kind (Ctrl+F)");
+            btnTextView = card.Add(new PillButton { Text = "Text", Icon = "pencil" }, 198, 4, 60, 26);
             btnTextView.Pressed += (s, e) => ShowTextView();
             tips.SetToolTip(btnTextView, "Edit the macro as text, one step per line (Ctrl+T)");
-            btnDebug = card.Add(new PillButton { Text = "Debug", Icon = "eye" }, 242, 4, 72, 26);
+            btnDebug = card.Add(new PillButton { Text = "Debug", Icon = "eye" }, 258, 4, 68, 26);
             btnDebug.Pressed += (s, e) => StartDebug();
             tips.SetToolTip(btnDebug, "Play it step by step: Next runs one step and shows what it did and your variables");
-            btnTiming = card.Add(new PillButton { Text = "Timing", Icon = "chart" }, 314, 4, 76, 26);
+            btnTiming = card.Add(new PillButton { Text = "Timing", Icon = "chart" }, 326, 4, 70, 26);
             btnTiming.Pressed += (s, e) => ShowTiming();
             tips.SetToolTip(btnTiming, "How long each step took in the last run, slowest first");
-            btnShare = card.Add(new PillButton { Text = "Share", Icon = "share" }, 390, 4, 66, 26);
+            btnShare = card.Add(new PillButton { Text = "Share", Icon = "share" }, 396, 4, 60, 26);
             btnShare.Pressed += (s, e) => ShowShareMenu();
             tips.SetToolTip(btnShare, "Copy this macro as a code, or paste one from a friend");
-            foreach (var b in new[] { btnUndo, btnRedo, btnTextView, btnDebug, btnTiming, btnShare }) b.FontPx = 11f;
+            foreach (var b in new[] { btnUndo, btnRedo, btnFind, btnTextView, btnDebug, btnTiming, btnShare }) b.FontPx = 11f;
 
             slotPicker = card.Add(new MacroPicker(), 16, 34, 298, 42);
             slotPicker.Pressed += (s, e) => ShowSlotPicker();
@@ -2626,7 +2629,9 @@ namespace AC
             flowGutter.List = stepList;
             stepList.Laid += (s, e) => flowGutter.Invalidate();
             stepList.Reordered += MoveSteps;
-            tips.SetToolTip(stepList, "Drag a step's number to move it (or Alt+Up and Alt+Down). Ctrl or Shift click to pick several (Delete, Ctrl+C, Ctrl+D).");
+            tips.SetToolTip(stepList, "Click a step to pick it, Ctrl or Shift click to pick several. Drag a step's number to move it (or Alt+Up and Alt+Down).");
+            BuildStepBar(card);
+            BuildFind(card);
 
             var opt = cardPlay = At(pg, new Card { Title = "PLAYBACK", Foldable = true, OpenHeight = 140 }, 0, 416, 472, 140, Theme.Bg);
             opt.Add(new TextLabel { Text = "Step gap (ms)" }, 16, 42, 104, 28);
@@ -2788,7 +2793,10 @@ namespace AC
                     ShowStepMenu(row);
                     return;
                 case "kind":
-                    ShowKindMenu(row);
+                    ShowKindPalette(row);
+                    return;
+                case "insert":
+                    ShowInsertPalette(row);
                     return;
                 case "up":
                     if (i <= 0) return;
@@ -2942,18 +2950,6 @@ namespace AC
             StepsCommitted();
         }
 
-        void AddStep()
-        {
-            if (ClickEngine.IsRunning || recording) return;
-            if (cfg.Steps.Count >= 500) { Flash("That's the limit (500 steps)"); return; }
-            cfg.Steps.Add(new MacroStep { Kind = StepKind.Press });
-            RebuildSteps();
-            cfg.Save();
-            StepsCommitted();
-            BeginStepCapture(cfg.Steps.Count - 1);
-            Flash("Press the key for step " + cfg.Steps.Count + ". Click Press to change the action.");
-        }
-
         void ClearSteps()
         {
             if (btnClearSteps != null && !clearStepsArmed)
@@ -3047,6 +3043,7 @@ namespace AC
                 if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); return true; }
                 if (k == Keys.S && !ClickEngine.IsRunning) { QuickSave(); return true; }
                 if (k == Keys.T && pages[TabKeys].Visible && capturing == null && stepCap == null) { ShowTextView(); return true; }
+                if (k == Keys.F && pages[TabKeys].Visible && capturing == null && stepCap == null) { OpenFind(); return true; }
                 if (k == Keys.F && capturing == null && stepCap == null) { SelectTab(TabSettings); setSearch.Focus(); setSearch.SelectAll(); return true; }
             }
             if (keyData == Keys.F1 && capturing == null && stepCap == null && !recording) { ShowTutorial(); return true; }
@@ -5535,6 +5532,7 @@ namespace AC
                 btnAddStep.Locked = run || recording;
                 if (btnClearSteps != null) btnClearSteps.Locked = run || recording || sn == 0;
                 foreach (var r in stepList.Rows) ((SkControl)r).Locked = run || recording;
+                UpdateStepBar();
                 stepGap.Locked = run;
                 stepSpeedM.Locked = run;
                 tglUseMacro.Locked = run;

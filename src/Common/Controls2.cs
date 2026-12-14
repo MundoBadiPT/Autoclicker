@@ -101,6 +101,13 @@ namespace AC
                         g.DrawLine(pen, ax, ay, ax + h * 0.36f, ay - h * 0.12f);
                         break;
                     }
+                    case "search":
+                    {
+                        float rr0 = h * 0.36f;
+                        g.DrawEllipse(pen, cx - h * 0.18f - rr0, cy - h * 0.12f - rr0, rr0 * 2, rr0 * 2);
+                        g.DrawLine(pen, cx + h * 0.08f, cy + h * 0.14f, cx + h * 0.42f, cy + h * 0.46f);
+                        break;
+                    }
                     case "redo":
                     {
                         var rr = new RectangleF(cx - h * 0.5f, cy - h * 0.45f, h * 1.0f, h * 0.9f);
@@ -389,7 +396,14 @@ namespace AC
                 if (!selected.Remove(i)) selected.Add(i);
                 anchor = i;
             }
-            else { selected.Clear(); anchor = i; }
+            else
+            {
+                // a plain click picks just this row (or lets go of it, if it was the only one picked)
+                bool only = selected.Count == 1 && selected.Contains(i);
+                selected.Clear();
+                if (!only) selected.Add(i);
+                anchor = i;
+            }
             ShowSelection();
         }
 
