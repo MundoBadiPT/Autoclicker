@@ -16,7 +16,7 @@ namespace AC
         [STAThread]
         static void Main(string[] args)
         {
-            try { Native.SetProcessDPIAware(); } catch { }
+            Native.UsePerMonitorDpi();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.ThreadException += (s, e) => ShowError(e.Exception, "window", false);

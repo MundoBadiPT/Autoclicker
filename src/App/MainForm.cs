@@ -200,7 +200,7 @@ namespace AC
         ToggleSwitch tglSoundFound, tglSoundDone, tglAutoLoad;
         KeyCapture kcStart, kcFixed, kcAdd, kcPause, capturing;
         IconButton btnMini, btnHelp;
-        bool tutorialPending, failsafeTripped;
+        bool tutorialPending;
         PillButton btnPresets;
         ToggleSwitch tglFailsafe;
         MiniForm mini;
@@ -4881,8 +4881,42 @@ namespace AC
             Tick();
         }
 
+        // ---- hotkey hook watchdog ----
+        readonly bool[] hkPrev = new bool[2];
+        int hkWatchKey, hkWatchAt;
+
+        /// <summary>
+        /// Windows can drop a keyboard hook without telling anyone. If Start/Stop or Pause is pressed and the hook
+        /// doesn't report it, install the hook again and handle that press here.
+        /// </summary>
+        void CheckHookAlive()
+        {
+            if (!keys.Active || capturing != null || recording || stepCap != null) { hkWatchKey = 0; return; }
+            int now = Environment.TickCount;
+            int[] watch = { cfg.HkStart, cfg.HkPause };
+            if (hkWatchKey != 0)
+            {
+                if (keys.LastEventTick - (hkWatchAt - 150) >= 0) hkWatchKey = 0;   // the hook saw it: all good
+                else if (now - hkWatchAt > 300)
+                {
+                    int k = hkWatchKey;
+                    hkWatchKey = 0;
+                    Log.Info("The hotkey hook stopped responding. Installed it again.");
+                    keys.Reinstall();
+                    OnHotkey(k);
+                }
+            }
+            for (int i = 0; i < watch.Length; i++)
+            {
+                bool d = watch[i] != 0 && Native.KeyDown(watch[i]);
+                if (d && !hkPrev[i] && hkWatchKey == 0) { hkWatchKey = watch[i]; hkWatchAt = now; }
+                hkPrev[i] = d;
+            }
+        }
+
         void Tick()
         {
+            CheckHookAlive();
             if (!keys.Active)
             {
                 bool f6 = cfg.HkStart != 0 && Native.KeyDown(cfg.HkStart);

@@ -94,7 +94,18 @@ namespace AC
         [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint p);
         [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint p);
 
-        static volatile bool running;
+        // Every run gets its own number. A run that outlives Stop() (stuck in a slow step) sees that it is no
+        // longer the live run and ends by itself, without touching the state of the run that replaced it.
+        static volatile bool runFlag;
+        static int liveRun;                        // read with Volatile.Read
+        [ThreadStatic] static int myRun;          // 0 on the UI thread
+        static bool Mine { get { return myRun == 0 || myRun == Volatile.Read(ref liveRun); } }
+        static bool running
+        {
+            get { return runFlag && Mine; }
+            set { if (value) runFlag = true; else if (Mine) runFlag = false; }
+        }
+        static void End(EndReason r) { if (Mine) endReason = (int)r; }
         static long clicks, rounds, finds;
         static volatile int endReason;
         static readonly Stopwatch runSw = new Stopwatch();
@@ -109,7 +120,8 @@ namespace AC
         static int awayCheckTick;
         [ThreadStatic] static ImageFinder stepFinder;
         [ThreadStatic] static Random wrng;
-        [ThreadStatic] static bool runForDeadline;   // the deadline comes from "Run for" (pausing extends it)
+        [ThreadStatic] static bool hasRunFor, hasStopAt;   // "Run for" (pausing extends it) and "Stop at" (a clock time, never moves)
+        [ThreadStatic] static int runForEnd, stopAtEnd;
         static int startAt;
         static Thread worker;
 
@@ -256,14 +268,16 @@ namespace AC
             gameCheckTick = 0;
             stopGameClosed = job.StopGameClosed;
             startAt = Environment.TickCount + job.StartDelayMs;
+            int id = Interlocked.Increment(ref liveRun);
             running = true;
-            worker = new Thread(delegate () { Loop(job); });
+            worker = new Thread(delegate () { myRun = id; Loop(job); });
             worker.IsBackground = true;
             worker.Priority = ThreadPriority.AboveNormal;
             worker.Start();
             if (job.StopImage != null)
             {
-                var watch = new Thread(delegate () { WatchPicture(job, worker); });
+                var mine = worker;
+                var watch = new Thread(delegate () { myRun = id; WatchPicture(job, mine); });
                 watch.IsBackground = true;
                 watch.Start();
             }
@@ -283,7 +297,7 @@ namespace AC
                         Point c; Template which;
                         bool hit = false;
                         try { hit = f.Find(new[] { job.StopImage }, job.StepArea, job.MatchLevel, Exclude, out c, out which); } catch { }
-                        if (hit && running && worker == mine) { endReason = (int)EndReason.Picture; running = false; }
+                        if (hit && running && worker == mine) { End(EndReason.Picture); running = false; }
                     }
                 }
             }
@@ -316,7 +330,7 @@ namespace AC
                 if (IsWindow(awayTarget)) return false;
             }
             catch { return false; }
-            endReason = (int)EndReason.GameClosed;
+            End(EndReason.GameClosed);
             running = false;
             return true;
         }
@@ -325,7 +339,8 @@ namespace AC
         {
             running = false;
             Thread t = worker;
-            if (t != null && t != Thread.CurrentThread) t.Join(1000);
+            // a short wait lets the old run release its keys; if it's stuck, it ends by itself later (see liveRun)
+            if (t != null && t != Thread.CurrentThread) t.Join(300);
             worker = null;
         }
 
@@ -342,11 +357,11 @@ namespace AC
                 while (running && (startAt - Environment.TickCount) > 0) Thread.Sleep(15);
                 rng = new Random();
                 cur = job;
-                hasDeadline = false;
-                runForDeadline = false;
-                if (job.RunForMs > 0) { hasDeadline = true; runForDeadline = true; deadline = Environment.TickCount + (int)Math.Min(job.RunForMs, int.MaxValue / 2); }
-                if (job.HasStopAt && (!hasDeadline || job.StopAtTick - deadline < 0)) { hasDeadline = true; runForDeadline = false; deadline = job.StopAtTick; }
-                pubHasDeadline = hasDeadline; pubDeadline = deadline;
+                hasRunFor = job.RunForMs > 0;
+                if (hasRunFor) runForEnd = Environment.TickCount + (int)Math.Min(job.RunForMs, int.MaxValue / 2);
+                hasStopAt = job.HasStopAt;
+                stopAtEnd = job.StopAtTick;
+                UpdateDeadline();
                 breakEvery = job.BreakEveryMs; breakFor = job.BreakForMs; onBreak = false;
                 nextBreak = Environment.TickCount + Vary30(Math.Max(1, breakEvery));
                 touchPause = job.PauseOnTouch && job.Mode != 0;
@@ -404,8 +419,8 @@ namespace AC
                     }
 
                     long c = Interlocked.Increment(ref clicks);
-                    if (seq) { if (job.MaxRounds > 0 && idx == 0 && Rounds >= job.MaxRounds) { endReason = (int)EndReason.Limit; break; } }
-                    else if (job.MaxClicks > 0 && c >= job.MaxClicks) { endReason = (int)EndReason.Limit; break; }
+                    if (seq) { if (job.MaxRounds > 0 && idx == 0 && Rounds >= job.MaxRounds) { End(EndReason.Limit); break; } }
+                    else if (job.MaxClicks > 0 && c >= job.MaxClicks) { End(EndReason.Limit); break; }
                     if (TimeUp()) break;
 
                     double now = sw.Elapsed.TotalMilliseconds;
@@ -424,15 +439,18 @@ namespace AC
             }
             catch (Exception ex)
             {
-                endReason = (int)EndReason.Error;
+                End(EndReason.Error);
                 Log.Error(ex, "click engine (mode " + job.Mode + ")");
             }
             finally
             {
-                runSw.Stop();
                 timeEndPeriod(1);
-                running = false;
-                paused = false;
+                if (Mine)
+                {
+                    runSw.Stop();
+                    running = false;
+                    paused = false;
+                }
             }
         }
 
@@ -484,7 +502,7 @@ namespace AC
                                 ClickTarget(Jitter(hit), job);
                                 lastClick = hit; holding = true;
                                 long c = Interlocked.Increment(ref clicks);
-                                if (job.MaxClicks > 0 && c >= job.MaxClicks) { endReason = (int)EndReason.Limit; return; }
+                                if (job.MaxClicks > 0 && c >= job.MaxClicks) { End(EndReason.Limit); return; }
                             }
                             Thread.Sleep(Math.Max(10, (int)Math.Min(interval, 150)));
                         }
@@ -508,7 +526,7 @@ namespace AC
                             {
                                 PressN(job.Button, job.Double, Vary(hold));
                                 long c = Interlocked.Increment(ref clicks);
-                                if (job.MaxClicks > 0 && c >= job.MaxClicks) { endReason = (int)EndReason.Limit; return; }
+                                if (job.MaxClicks > 0 && c >= job.MaxClicks) { End(EndReason.Limit); return; }
                                 if (job.HoldClickMs > 0) next = burst.Elapsed.TotalMilliseconds + Vary(interval);
                                 else next += Vary(Math.Max(interval, hold + 20));
                                 double wait = next - burst.Elapsed.TotalMilliseconds;
@@ -542,6 +560,8 @@ namespace AC
 
         // ---------------- keyboard macro ----------------
 
+        [ThreadStatic] static Action macroRelease, macroPress;   // let go of / press again the keys held by "Key down" steps
+
         static void MacroLoop(ClickJob job)
         {
             var steps = job.Steps;
@@ -552,6 +572,8 @@ namespace AC
             var counters = new int[n];       // how many times each Counter step has been reached
             Action releaseHeld = () => { foreach (int vk in held) Key(vk, true); };
             Action pressHeld = () => { foreach (int vk in held) Key(vk, false); };
+            macroRelease = releaseHeld;
+            macroPress = pressHeld;
             wrng = new Random();
             bool needFinder = steps.Any(x => x.NeedsImage);
             stepFinder = needFinder ? new ImageFinder() : null;
@@ -596,7 +618,7 @@ namespace AC
                         if (counters[idx] >= Math.Max(1, st.Count))
                         {
                             counters[idx] = 0;
-                            if (st.Button == 0) { endReason = (int)EndReason.Counter; break; }   // reached: stop the run
+                            if (st.Button == 0) { End(EndReason.Counter); break; }   // reached: stop the run
                             jump = Math.Max(1, Math.Min(st.Target, n)) - 1;                       // reached: go to a step
                         }
                     }
@@ -621,13 +643,15 @@ namespace AC
                         if (roundSw.ElapsedMilliseconds < 10) Thread.Sleep(10);   // a macro of only empty waits must not spin
                         roundSw.Restart();
                         long r = Interlocked.Increment(ref rounds);
-                        if (job.MaxRounds > 0 && r >= job.MaxRounds) { endReason = (int)EndReason.Limit; break; }
+                        if (job.MaxRounds > 0 && r >= job.MaxRounds) { End(EndReason.Limit); break; }
                     }
                     if (job.MacroGapMs > 0) SleepI(Scaled(job, Vary(job.MacroGapMs)));
                 }
             }
             finally
             {
+                macroRelease = null;
+                macroPress = null;
                 foreach (int vk in held) Key(vk, true);
                 if (stepFinder != null) { stepFinder.Dispose(); stepFinder = null; }
             }
@@ -682,8 +706,10 @@ namespace AC
                     break;
                 }
                 case StepKind.Scroll:
-                    for (int t = 0; t < Math.Max(1, st.Count) && running && !paused; t++)
+                    for (int t = 0; t < Math.Max(1, st.Count) && running; t++)
                     {
+                        PauseGate();   // a pause holds the remaining ticks instead of dropping them
+                        if (!running) break;
                         SendWheel(st.Button == 1 ? 120 : -120);
                         SleepI(Math.Max(10, Vary(35)));
                     }
@@ -769,11 +795,17 @@ namespace AC
                 Thread.Sleep(40);
                 int dur = Math.Max(80, st.Ms > 0 ? Scaled(job, Vary(st.Ms)) : 300);
                 int moves = Math.Max(6, dur / 15);
+                int lx = a.X, ly = a.Y;
                 for (int i = 1; i <= moves && running; i++)
                 {
+                    // paused mid-drag: let go of the button, then pick the drag up again where it stopped
+                    PauseGate(() => SendMouse(up, 0, 0), () => { MoveReal(lx, ly); Thread.Sleep(40); SendMouse(down, 0, 0); Thread.Sleep(40); });
+                    if (!running) break;
                     double f = (double)i / moves;
                     f = f * f * (3 - 2 * f);   // ease in and out
-                    MoveReal((int)Math.Round(a.X + (b.X - a.X) * f), (int)Math.Round(a.Y + (b.Y - a.Y) * f));
+                    lx = (int)Math.Round(a.X + (b.X - a.X) * f);
+                    ly = (int)Math.Round(a.Y + (b.Y - a.Y) * f);
+                    MoveReal(lx, ly);
                     Thread.Sleep(Math.Max(1, dur / moves));
                 }
                 Thread.Sleep(40);
@@ -801,18 +833,33 @@ namespace AC
         {
             if (!running || !Held()) return false;
             if (before != null) before();
+            if (macroRelease != null && !ReferenceEquals(before, macroRelease)) macroRelease();   // keys held by "Key down" steps
             runSw.Stop();
             int t0 = Environment.TickCount;
             while (running && Held())
             {
-                if (GameClosedHit()) break;   // the game was closed while paused
+                if (GameClosedHit() || FailsafeHit()) break;   // the game was closed, or the emergency corner used, while paused
+                if (hasStopAt && Environment.TickCount - stopAtEnd >= 0) break;   // "Stop at" time came while paused
                 Thread.Sleep(20);
             }
             awayNow = false;
-            if (hasDeadline && runForDeadline) { deadline += Environment.TickCount - t0; pubDeadline = deadline; }   // "Run for" counts active time only
-            if (running) runSw.Start();
-            if (after != null && running) after();
+            if (hasRunFor) { runForEnd += Environment.TickCount - t0; UpdateDeadline(); }   // "Run for" counts active time only
+            if (running)
+            {
+                runSw.Start();
+                if (macroPress != null && !ReferenceEquals(after, macroPress)) macroPress();
+                if (after != null) after();
+            }
             return true;
+        }
+
+        /// <summary>The run ends at whichever comes first: "Run for" (moved later by pauses) or "Stop at" (fixed).</summary>
+        static void UpdateDeadline()
+        {
+            hasDeadline = hasRunFor || hasStopAt;
+            if (hasRunFor && hasStopAt) deadline = runForEnd - stopAtEnd < 0 ? runForEnd : stopAtEnd;
+            else deadline = hasRunFor ? runForEnd : stopAtEnd;
+            if (Mine) { pubHasDeadline = hasDeadline; pubDeadline = deadline; }
         }
 
         /// <summary>Sleep that wakes up early when stopped or when the timer ends, and doesn't count paused time.</summary>
@@ -888,6 +935,7 @@ namespace AC
         {
             foreach (char ch in text)
             {
+                PauseGate();   // stop typing while paused, carry on where it left off
                 if (!running) return;
                 if (ch == '\r') continue;
                 if (ch == '\n') { KeyCombo(0x0D, 0, 30); }
@@ -927,7 +975,7 @@ namespace AC
             Point p;
             if (!GetCursorPos(out p)) return false;
             if (Math.Abs(p.X - j.FailsafeCorner.X) > 2 || Math.Abs(p.Y - j.FailsafeCorner.Y) > 2) return false;
-            endReason = (int)EndReason.Failsafe;
+            End(EndReason.Failsafe);
             running = false;
             return true;
         }
@@ -937,7 +985,7 @@ namespace AC
             if (FailsafeHit()) return true;
             if (GameClosedHit()) return true;
             if (!hasDeadline || Environment.TickCount - deadline < 0) return false;
-            endReason = (int)EndReason.Timer;
+            End(EndReason.Timer);
             return true;
         }
 

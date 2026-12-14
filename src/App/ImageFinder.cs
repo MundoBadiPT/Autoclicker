@@ -95,7 +95,15 @@ namespace AC
                 using (var src = new Bitmap(new MemoryStream(bytes)))
                 using (var bmp = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb))
                 {
-                    using (var g = Graphics.FromImage(bmp)) g.DrawImageUnscaled(src, 0, 0);
+                    // Draw pixel for pixel. DrawImageUnscaled would resize by the file's DPI tag (72, 144...),
+                    // so a picture made on a PC with other display scaling would never match.
+                    using (var g = Graphics.FromImage(bmp))
+                    {
+                        g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                        g.DrawImage(src, new Rectangle(0, 0, src.Width, src.Height), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel);
+                    }
                     var t = new Template { Name = System.IO.Path.GetFileNameWithoutExtension(path), Path = path, W = bmp.Width, H = bmp.Height };
                     var data = bmp.LockBits(new Rectangle(0, 0, t.W, t.H), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
                     t.Px = new int[t.W * t.H];
@@ -114,8 +122,18 @@ namespace AC
         {
             Opaque = new bool[Px.Length];
             for (int i = 0; i < Px.Length; i++) { Opaque[i] = ((Px[i] >> 24) & 255) >= 128; if (Opaque[i]) OpaqueCount++; }
-            IsColor = W * H <= 4 && OpaqueCount > 0;
-            if (IsColor) { Color = Px[Array.IndexOf(Opaque, true)]; return; }
+            if (OpaqueCount == 0)
+            {
+                // fully transparent: nothing to look for (listed, but never matches)
+                Anchors = new Anchor[0]; DetailIdx = new int[0]; BgIdx = new int[0];
+                return;
+            }
+            // a tiny picture is a "find this color" only if all its pixels are (nearly) the same color
+            int first = Px[Array.IndexOf(Opaque, true)];
+            IsColor = W * H <= 4;
+            for (int i = 0; i < Px.Length && IsColor; i++)
+                if (Opaque[i] && !ImageFinder.SameColor(Px[i], first, 12)) IsColor = false;
+            if (IsColor) { Color = first; return; }
 
             // Background = the most common color. "Detail" pixels differ from it clearly (e.g. the "7" on a button).
             // Both groups must match separately, so a plain area with one bright spot can't pass as the target.
@@ -182,6 +200,7 @@ namespace AC
 
         public string Describe()
         {
+            if (OpaqueCount == 0) return "Empty picture (fully transparent), can't be found";
             if (IsColor) return "Color  #" + (Color & 0xFFFFFF).ToString("X6");
             return W + " × " + H + " px image";
         }
@@ -239,6 +258,8 @@ namespace AC
             }
             finally { buf.UnlockBits(data); }
         }
+
+        public static bool SameColor(int a, int b, int tol) { return Near(a, b, tol); }
 
         static bool Near(int a, int b, int tol)
         {

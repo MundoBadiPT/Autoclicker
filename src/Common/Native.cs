@@ -7,6 +7,17 @@ namespace AC
     static class Native
     {
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+        /// <summary>
+        /// Per-monitor DPI (v2), as the app manifest asks: coordinates are real pixels on every monitor.
+        /// Falls back to system DPI on Windows versions without it. Does nothing if the manifest already set it.
+        /// </summary>
+        public static void UsePerMonitorDpi()
+        {
+            try { if (SetProcessDpiAwarenessContext((IntPtr)(-4) /* PER_MONITOR_AWARE_V2 */)) return; } catch { }
+            try { SetProcessDPIAware(); } catch { }
+        }
         [DllImport("user32.dll")] public static extern bool ReleaseCapture();
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
