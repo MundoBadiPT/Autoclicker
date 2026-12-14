@@ -489,6 +489,7 @@ namespace AC
             }
             catch (Exception ex) { Flash("Couldn't look at the screen: " + ex.Message); return; }
             finally { Cursor = Cursors.Default; }
+            testAllCount++;
             tileGrid.Invalidate();
             Flash(found == 0 ? "None of them is on screen right now" : found + " of " + list.Count + " found on screen now");
         }

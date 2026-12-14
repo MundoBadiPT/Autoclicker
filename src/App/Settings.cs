@@ -434,6 +434,7 @@ namespace AC
         public bool HideWhileClicking = false;
         public bool TrayTipShown = false;
         public bool TutorialSeen = false;
+        public int Tours = 0;   // guided tours: 1 Macro invite shown, 2 Image invite shown, 4 Macro tour finished, 8 Image tour finished
         public bool Failsafe = true;
         public int Tab = 0;
         public int WinX = int.MinValue, WinY = int.MinValue;
@@ -650,6 +651,7 @@ namespace AC
                     case "hideWhileClicking": HideWhileClicking = v == "1"; break;
                     case "trayTip": TrayTipShown = v == "1"; break;
                     case "tutorialSeen": TutorialSeen = v == "1"; break;
+                    case "tours": if (isInt) Tours = n & 0xFF; break;
                     case "failsafe": Failsafe = v == "1"; break;
                     case "tab": if (isInt) Tab = Math.Max(0, Math.Min(6, n)); break;
                     case "winX": if (isInt) WinX = n; break;
@@ -883,7 +885,7 @@ namespace AC
                 lines.AddRange(new[]
                 {
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
-                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "failsafe=" + (Failsafe ? 1 : 0),
+                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + SavedThemeIdx, "useOwnTheme=" + (ThemeIdx == Theme.CustomIndex ? 1 : 0),
