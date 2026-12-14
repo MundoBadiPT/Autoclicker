@@ -101,6 +101,15 @@ namespace AC
                         g.DrawLine(pen, ax, ay, ax + h * 0.36f, ay - h * 0.12f);
                         break;
                     }
+                    case "redo":
+                    {
+                        var rr = new RectangleF(cx - h * 0.5f, cy - h * 0.45f, h * 1.0f, h * 0.9f);
+                        g.DrawArc(pen, rr, -20, -250);
+                        float ax = cx + h * 0.47f, ay = cy - h * 0.15f;
+                        g.DrawLine(pen, ax, ay, ax + h * 0.05f, ay - h * 0.42f);
+                        g.DrawLine(pen, ax, ay, ax - h * 0.36f, ay - h * 0.12f);
+                        break;
+                    }
                     case "share":
                     {
                         float r0 = h * 0.17f;
@@ -455,7 +464,11 @@ namespace AC
                 }
                 rows[i].SetBounds(0, slot * (RowH + Gap) - scroll, w, RowH);
             }
+            var h = Laid; if (h != null) h(this, EventArgs.Empty);
         }
+
+        /// <summary>The rows moved (scrolled, dragged or replaced).</summary>
+        public event EventHandler Laid;
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Clamp(); LayoutRows(); }
 
