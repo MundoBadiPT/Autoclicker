@@ -358,10 +358,18 @@ namespace AC
                     int* s0 = scr + sub.Y * stride + sub.X;
                     var ex2 = ex; ex2.Offset(-sub.X, -sub.Y);
                     Point p;
+                    Point? near = null;
+                    Point last;
+                    if (t.IsColor && lastColorAt.TryGetValue(t, out last)) near = new Point(last.X - area.X - sub.X, last.Y - area.Y - sub.Y);
                     bool ok = t.IsColor
-                        ? FindColor(s0, sub.Width, sub.Height, stride, t.Color, tol, ex2, out p)
+                        ? FindColor(s0, sub.Width, sub.Height, stride, t.Color, tol, ex2, near, out p)
                         : FindImage(s0, sub.Width, sub.Height, stride, t, tol, miss, ex2, out p);
                     if (ok) p.Offset(sub.X, sub.Y);
+                    if (t.IsColor)
+                    {
+                        if (ok) lastColorAt[t] = new Point(p.X + area.X, p.Y + area.Y);
+                        else lastColorAt.Remove(t);
+                    }
                     if (ok)
                     {
                         LastScore = t.IsColor ? 100 : Score(scr, stride, p.X - t.W / 2, p.Y - t.H / 2, t, tol);
@@ -452,13 +460,24 @@ namespace AC
             return true;
         }
 
-        unsafe bool FindColor(int* scr, int sw, int sh, int stride, int color, int tol, Rectangle ex, out Point center)
+        // A color: the color area that matches best, not just the first one met from the top left.
+        // With two screens the first one met was often on the wrong screen (a wallpaper, a chat app).
+        int[] queue = new int[4096];
+        readonly Dictionary<Template, Point> lastColorAt = new Dictionary<Template, Point>();   // screen point of the last find, per color
+
+        unsafe bool FindColor(int* scr, int sw, int sh, int stride, int color, int tol, Rectangle ex, Point? near, out Point center)
         {
             center = Point.Empty;
             int n = sw * sh;
             if (seen == null || seen.Length < n) seen = new bool[n];
             else Array.Clear(seen, 0, n);
-            var stack = new Stack<int>();
+
+            bool any = false;
+            int bestBucket = int.MaxValue, bestCount = 0;
+            Point best = Point.Empty, nearPick = Point.Empty;
+            int nearBucket = int.MaxValue;
+            bool nearFound = false;
+            int pull = Math.Max(24, tol);   // how close to the last find still counts as "the same thing"
 
             for (int y = 0; y < sh; y++)
             {
@@ -468,40 +487,84 @@ namespace AC
                     int idx = y * sw + x;
                     if (seen[idx] || !Near(row[x], color, tol)) continue;
 
-                    // grow the connected blob of this color and click its middle
-                    int minX = x, maxX = x, minY = y, maxY = y, count = 0;
-                    stack.Clear();
-                    stack.Push(idx);
+                    // grow the connected area of this color (each pixel is queued once)
+                    int head = 0, tail = 0;
+                    Push(idx, ref tail);
                     seen[idx] = true;
-                    while (stack.Count > 0 && count < 250000)
+                    long sx = 0, sy = 0, diff = 0;
+                    int minX = x, maxX = x, minY = y, maxY = y;
+                    while (head < tail)
                     {
-                        int i = stack.Pop();
+                        int i = queue[head++];
                         int cx = i % sw, cy = i / sw;
-                        count++;
+                        sx += cx; sy += cy;
+                        diff += Diff(scr[cy * stride + cx], color);
                         if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
                         if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
-                        if (cx > 0) TryPush(scr, stride, sw, cx - 1, cy, color, tol, stack);
-                        if (cx < sw - 1) TryPush(scr, stride, sw, cx + 1, cy, color, tol, stack);
-                        if (cy > 0) TryPush(scr, stride, sw, cx, cy - 1, color, tol, stack);
-                        if (cy < sh - 1) TryPush(scr, stride, sw, cx, cy + 1, color, tol, stack);
+                        if (cx > 0) TryPush(scr, stride, sw, cx - 1, cy, color, tol, ref tail);
+                        if (cx < sw - 1) TryPush(scr, stride, sw, cx + 1, cy, color, tol, ref tail);
+                        if (cy > 0) TryPush(scr, stride, sw, cx, cy - 1, color, tol, ref tail);
+                        if (cy < sh - 1) TryPush(scr, stride, sw, cx, cy + 1, color, tol, ref tail);
                     }
+                    int count = tail;
                     if (count < 6) continue; // ignore single stray pixels
-                    var c = new Point((minX + maxX) / 2, (minY + maxY) / 2);
+
+                    // click a pixel that really has the color, as close as possible to the middle of the area
+                    // (the middle of a ring or an L shape can be another color)
+                    int mx = (int)(sx / count), my = (int)(sy / count);
+                    int pick = queue[0]; long pd = long.MaxValue;
+                    for (int k = 0; k < count; k++)
+                    {
+                        int i = queue[k];
+                        long dx = i % sw - mx, dy = i / sw - my, d = dx * dx + dy * dy;
+                        if (d < pd) { pd = d; pick = i; if (d == 0) break; }
+                    }
+                    var c = new Point(pick % sw, pick / sw);
                     if (ex.Contains(c)) continue;
-                    center = c;
-                    return true;
+
+                    // closer colors win; same closeness: the bigger area
+                    int bucket = (int)(diff / count) / 4;
+                    if (!any || bucket < bestBucket || (bucket == bestBucket && count > bestCount))
+                    {
+                        bestBucket = bucket; bestCount = count; best = c; any = true;
+                    }
+                    // the area that holds (or touches) where it was found last time keeps being followed
+                    if (near.HasValue)
+                    {
+                        var p = near.Value;
+                        if (p.X >= minX - pull && p.X <= maxX + pull && p.Y >= minY - pull && p.Y <= maxY + pull && bucket < nearBucket)
+                        {
+                            nearBucket = bucket; nearPick = c; nearFound = true;
+                        }
+                    }
                 }
             }
-            return false;
+            if (!any) return false;
+            center = nearFound && nearBucket <= bestBucket + 1 ? nearPick : best;
+            return true;
         }
 
-        unsafe void TryPush(int* scr, int stride, int sw, int x, int y, int color, int tol, Stack<int> st)
+        static int Diff(int a, int b)
+        {
+            int r = Math.Abs(((a >> 16) & 255) - ((b >> 16) & 255));
+            int g = Math.Abs(((a >> 8) & 255) - ((b >> 8) & 255));
+            int bl = Math.Abs((a & 255) - (b & 255));
+            return Math.Max(r, Math.Max(g, bl));
+        }
+
+        void Push(int i, ref int tail)
+        {
+            if (tail == queue.Length) Array.Resize(ref queue, queue.Length * 2);
+            queue[tail++] = i;
+        }
+
+        unsafe void TryPush(int* scr, int stride, int sw, int x, int y, int color, int tol, ref int tail)
         {
             int i = y * sw + x;
             if (seen[i]) return;
             if (!Near(scr[y * stride + x], color, tol)) return;
             seen[i] = true;
-            st.Push(i);
+            Push(i, ref tail);
         }
     }
 }
