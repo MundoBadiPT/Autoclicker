@@ -349,6 +349,8 @@ namespace AC
                     }
                     return;
                 case WM_NCCALCSIZE:
+                    // wParam 0 comes first, when the window is made: answer it too, or Windows keeps its own frame
+                    if (OnWindows && m.WParam == IntPtr.Zero) { m.Result = IntPtr.Zero; return; }
                     if (OnWindows && m.WParam != IntPtr.Zero)
                     {
                         // no frame: the whole window is ours. Maximized, keep to the screen's work area (not under the taskbar).
