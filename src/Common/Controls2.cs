@@ -357,8 +357,23 @@ namespace AC
         bool OnHandle(Point p);
     }
 
+    /// <summary>A list row that sits inside blocks: indented, with a colored line per block on its left, maybe folded away.</summary>
+    public interface IRailRow
+    {
+        int Indent { get; }
+        Color[] Rails { get; }
+        bool Hidden { get; }
+    }
+
     public class ScrollList : Control, IWheelTarget, IRescale
     {
+        /// <summary>How far each block level indents its rows (unscaled pixels).</summary>
+        public float IndentW = 10;
+        int IndentPx { get { return (int)Math.Round(Theme.SF(IndentW)); } }
+        static bool IsHidden(Control c) { var r = c as IRailRow; return r != null && r.Hidden; }
+        static int IndentOf(Control c) { var r = c as IRailRow; return r == null ? 0 : Math.Max(0, Math.Min(10, r.Indent)); }
+        /// <summary>The rows that show (not folded away), in order: row index by slot.</summary>
+        List<int> Shown() { var l = new List<int>(rows.Count); for (int i = 0; i < rows.Count; i++) if (!IsHidden(rows[i])) l.Add(i); return l; }
         readonly List<Control> rows = new List<Control>();
         /// <summary>Rows can be dragged to a new place by their number.</summary>
         public bool Reorderable;
@@ -475,7 +490,8 @@ namespace AC
             Invalidate();
         }
 
-        int ContentH { get { return rows.Count == 0 ? 0 : rows.Count * (RowH + Gap) - Gap; } }
+        int ShownCount { get { int c = 0; foreach (var r in rows) if (!IsHidden(r)) c++; return c; } }
+        int ContentH { get { int c = ShownCount; return c == 0 ? 0 : c * (RowH + Gap) - Gap; } }
         int MaxScroll { get { return Math.Max(0, ContentH - Height); } }
         bool HasBar { get { return MaxScroll > 0; } }
         int BarW { get { return Theme.S(6); } }
@@ -485,20 +501,28 @@ namespace AC
         void LayoutRows()
         {
             int w = Width - (HasBar ? BarW + Theme.S(8) : 0);
+            var shown = Shown();
+            int dSlot = rowDragging ? shown.IndexOf(dragRow) : -1, tSlot = rowDragging ? Math.Max(0, shown.IndexOf(dragTo)) : -1;
             for (int i = 0; i < rows.Count; i++)
             {
+                if (IsHidden(rows[i])) { if (rows[i].Visible) rows[i].Visible = false; continue; }
+                if (!rows[i].Visible) rows[i].Visible = true;
                 if (rowDragging && i == dragRow) continue;
-                int slot = i;
-                if (rowDragging)
+                int slot = shown.IndexOf(i);
+                if (rowDragging && dSlot >= 0)
                 {
                     // make room where the dragged row would land
-                    if (dragRow < dragTo && i > dragRow && i <= dragTo) slot = i - 1;
-                    else if (dragRow > dragTo && i >= dragTo && i < dragRow) slot = i + 1;
+                    if (dSlot < tSlot && slot > dSlot && slot <= tSlot) slot--;
+                    else if (dSlot > tSlot && slot >= tSlot && slot < dSlot) slot++;
                 }
-                rows[i].SetBounds(0, slot * (RowH + Gap) - scroll, w, RowH);
+                int x = IndentOf(rows[i]) * IndentPx;
+                rows[i].SetBounds(x, slot * (RowH + Gap) - scroll, Math.Max(Theme.S(120), w - x), RowH);
             }
             var h = Laid; if (h != null) h(this, EventArgs.Empty);
         }
+
+        /// <summary>Rows were folded or unfolded: lay them out again.</summary>
+        public void Relayout() { Clamp(); LayoutRows(); Invalidate(); }
 
         /// <summary>The rows moved (scrolled, dragged or replaced).</summary>
         public event EventHandler Laid;
@@ -543,7 +567,10 @@ namespace AC
         public void ScrollTo(int index)
         {
             if (index < 0 || index >= rows.Count) return;
-            int top = index * (RowH + Gap), bottom = top + RowH;
+            var shown = Shown();
+            int slot = shown.IndexOf(index);
+            if (slot < 0) { slot = shown.Count(k => k < index) - 1; if (slot < 0) return; }
+            int top = slot * (RowH + Gap), bottom = top + RowH;
             if (top < scroll) scroll = top;
             else if (bottom > scroll + Height) scroll = bottom - Height;
             else return;
@@ -586,8 +613,11 @@ namespace AC
                 if (!rowDragging) { rowDragging = true; rows[dragRow].BringToFront(); Cursor = Cursors.SizeNS; }
                 int w = Width - (HasBar ? BarW + Theme.S(8) : 0);
                 int y = Math.Max(-RowH / 2, Math.Min(Height - RowH / 2, e.Y - grabDy));
-                rows[dragRow].SetBounds(0, y, w, RowH);
-                dragTo = Math.Max(0, Math.Min(rows.Count - 1, (int)Math.Round((y + scroll) / (float)(RowH + Gap))));
+                int x = IndentOf(rows[dragRow]) * IndentPx;
+                rows[dragRow].SetBounds(x, y, Math.Max(Theme.S(120), w - x), RowH);
+                var shown = Shown();
+                int slot = Math.Max(0, Math.Min(shown.Count - 1, (int)Math.Round((y + scroll) / (float)(RowH + Gap))));
+                dragTo = shown.Count > 0 ? shown[slot] : dragRow;
                 // scroll when dragging near the top or bottom
                 if (e.Y < Theme.S(16) && scroll > 0) { scroll = Math.Max(0, scroll - Theme.S(8)); }
                 else if (e.Y > Height - Theme.S(16) && scroll < MaxScroll) { scroll = Math.Min(MaxScroll, scroll + Theme.S(8)); }
@@ -617,6 +647,29 @@ namespace AC
             }
         }
 
+        /// <summary>The colored lines on the left of rows inside blocks: one per block, from its header down to its End.</summary>
+        void PaintRails(Graphics g)
+        {
+            int ip = IndentPx;
+            float rw = Math.Max(2f, Theme.SF(3));
+            var shown = Shown();
+            for (int k = 0; k < shown.Count; k++)
+            {
+                var c = rows[shown[k]];
+                var rr = c as IRailRow;
+                if (rr == null || rr.Rails == null || rr.Indent == 0) continue;
+                if (rowDragging && shown[k] == dragRow) continue;
+                if (c.Bottom < -Gap || c.Top > Height + Gap) continue;
+                int next = k + 1 < shown.Count ? IndentOf(rows[shown[k + 1]]) : -1;
+                for (int lv = 0; lv < rr.Indent && lv < rr.Rails.Length; lv++)
+                {
+                    float x = lv * ip + ip / 2f - rw / 2f;
+                    float top = c.Top - Gap, bottom = c.Bottom + (next >= lv ? Gap : 0);
+                    using (var b = new SolidBrush(Color.FromArgb(200, rr.Rails[lv]))) g.FillRectangle(b, x, top, rw, bottom - top);
+                }
+            }
+        }
+
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             base.OnMouseCaptureChanged(e);
@@ -631,6 +684,7 @@ namespace AC
             if (rows.Count == 0 && EmptyText.Length > 0)
                 Theme.DrawText(g, EmptyText, Theme.F(12.5f), Theme.Muted, new RectangleF(Theme.SF(20), 0, Width - Theme.SF(40), Height),
                     StringAlignment.Center, StringAlignment.Center, true);
+            PaintRails(g);
             if (HasBar)
             {
                 var track = new RectangleF(Width - BarW, 0, BarW, Height);

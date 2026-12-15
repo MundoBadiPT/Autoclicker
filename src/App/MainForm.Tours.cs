@@ -23,11 +23,12 @@ namespace AC
             if (capturing != null) { capturing.Capturing = false; capturing = null; }
             CancelStepCapture();
             invitePending = -1;
-            cfg.Tours |= which == TourMacro ? 1 : 2;
-            var tour = which == TourMacro ? new Tour(this, "Macro tour", MacroTour()) : new Tour(this, "Image tour", ImageTour());
+            if (which != TourLogic) cfg.Tours |= which == TourMacro ? 1 : 2;
+            var tour = which == TourLogic ? new Tour(this, "Logic tour", LogicTour())
+                     : which == TourMacro ? new Tour(this, "Macro tour", MacroTour()) : new Tour(this, "Image tour", ImageTour());
             tour.Ended += reached =>
             {
-                if (reached) cfg.Tours |= which == TourMacro ? 4 : 8;
+                if (reached) cfg.Tours |= which == TourLogic ? 16 : which == TourMacro ? 4 : 8;
                 cfg.Save();
             };
             tour.Start();
@@ -170,7 +171,7 @@ namespace AC
             L.Add(new TourStep
             {
                 Title = "Add your first step",
-                Body = "Add step opens the step picker. Steps come in groups: KEYS, MOUSE, WAIT, LOGIC and NUMBERS. A new step goes under the step you picked, or at the end.",
+                Body = "Add step opens the step picker. Steps come in groups: KEYS, MOUSE, WAIT, JUMPS and NUMBERS, with BLOCKS (if / else, loops) below. A new step goes under the step you picked, or at the end.",
                 Try = "Click Add step, pick Press, then tap a key, like E.",
                 DoneText = "That's a working macro already: it presses your key.",
                 Done = () => cfg.Steps.Count(s => s.Kind == StepKind.Press && s.Vk != 0) > count[0],

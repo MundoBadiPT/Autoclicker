@@ -2459,16 +2459,19 @@ namespace AC
             btnTextView = card.Add(new PillButton { Text = "Text", Icon = "pencil" }, 198, 4, 60, 26);
             btnTextView.Pressed += (s, e) => ShowTextView();
             tips.SetToolTip(btnTextView, "Edit the macro as text, one step per line (Ctrl+T)");
-            btnDebug = card.Add(new PillButton { Text = "Debug", Icon = "eye" }, 258, 4, 68, 26);
+            btnDebug = card.Add(new PillButton { Icon = "eye" }, 258, 4, 34, 26);
             btnDebug.Pressed += (s, e) => StartDebug();
-            tips.SetToolTip(btnDebug, "Play it step by step: Next runs one step and shows what it did and your variables");
-            btnTiming = card.Add(new PillButton { Text = "Timing", Icon = "chart" }, 326, 4, 70, 26);
+            tips.SetToolTip(btnDebug, "Debug: play it step by step. Next runs one step and shows what it did and your variables");
+            btnTiming = card.Add(new PillButton { Icon = "chart" }, 292, 4, 34, 26);
             btnTiming.Pressed += (s, e) => ShowTiming();
-            tips.SetToolTip(btnTiming, "How long each step took in the last run, slowest first");
+            tips.SetToolTip(btnTiming, "Timing: how long each step took in the last run, slowest first");
+            btnVars = card.Add(new PillButton { Text = "Vars", Icon = "list" }, 326, 4, 70, 26);
+            btnVars.Pressed += (s, e) => ShowVars();
+            tips.SetToolTip(btnVars, "Variables: start values, live values while it plays, built-in values and the last decisions");
             btnShare = card.Add(new PillButton { Text = "Share", Icon = "share" }, 396, 4, 60, 26);
             btnShare.Pressed += (s, e) => ShowShareMenu();
             tips.SetToolTip(btnShare, "Copy this macro as a code, or paste one from a friend");
-            foreach (var b in new[] { btnUndo, btnRedo, btnFind, btnTextView, btnDebug, btnTiming, btnShare }) b.FontPx = 11f;
+            foreach (var b in new[] { btnUndo, btnRedo, btnFind, btnTextView, btnDebug, btnTiming, btnVars, btnShare }) b.FontPx = 11f;
 
             slotPicker = card.Add(new MacroPicker(), 16, 34, 298, 42);
             slotPicker.Pressed += (s, e) => ShowSlotPicker();
@@ -2608,6 +2611,7 @@ namespace AC
                 row.Locked = ClickEngine.IsRunning || recording;
                 rows.Add(row);
             }
+            DecorateLogic(rows);
             stepList.SetRows(rows);
             lastActiveStep = -1;
             RefreshMacroSummary();
@@ -2616,6 +2620,7 @@ namespace AC
             UpdateUndoButton();
             UpdatePositionUi();
             UpdateLocks();
+            RefreshVarsWindow();
         }
 
         static bool IsKeyStep(StepKind k) { return k == StepKind.Press || k == StepKind.Hold || k == StepKind.Down || k == StepKind.Up; }
@@ -2625,6 +2630,7 @@ namespace AC
             int i = row.Index;
             var st = cfg.Steps;
             if (i < 0 || i >= st.Count) return;
+            if (LogicAction(row, what)) return;
             switch (what)
             {
                 case "key":
@@ -2976,6 +2982,7 @@ namespace AC
         {
             if (ClickEngine.IsRunning || recording) return;
             int i = row.Index;
+            if (Logic.IsLogic(row.S.Kind) && !(stepList.SelectedCount > 1 && stepList.Selected.Contains(i))) { ShowLogicMenu(row); return; }
             var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
             Action<string, Action, bool> add = (text, act, on) =>
             {
@@ -2991,6 +2998,7 @@ namespace AC
                 add("Paste below", () => PasteSteps(pick.Last() + 1, false), HasCodeOnClipboard());
                 bool allOff = pick.All(k => cfg.Steps[k].Off);
                 add((allOff ? "Turn on " : "Turn off (skip) ") + pick.Count + " steps", () => SetStepsOff(pick, !allOff), true);
+                add("Put them in a block...", () => ShowWrapMenu(row, MenuPoint(row), pick), true);
                 m.Items.Add(new ToolStripSeparator());
                 add("Delete " + pick.Count + " steps", () => DeleteSteps(pick), true);
                 m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
@@ -3005,6 +3013,7 @@ namespace AC
             add(string.IsNullOrEmpty(row.S.Note) ? "Add a note..." : "Edit note...", () => EditStepNote(i), true);
             if (row.S.Kind == StepKind.Hold)
                 add(row.S.Ms2 > row.S.Ms ? "Random length (change)..." : "Random length...", () => EditHoldRange(i), true);
+            if (row.S.Kind == StepKind.SetVar) add("Build it with dropdowns...", () => BuildSetStep(i), true);
             if (row.S.Kind == StepKind.WaitWindow)
             {
                 add("Pick an open window...", () => ShowWindowMenu(row), true);
@@ -3027,6 +3036,7 @@ namespace AC
                 m.Items.Add(go);
             }
             add(row.S.Off ? "Turn on" : "Turn off (skip it)", () => SetStepsOff(new List<int> { i }, !row.S.Off), true);
+            add("Put it in a block...", () => ShowWrapMenu(row, MenuPoint(row), new List<int> { i }), true);
             m.Items.Add(new ToolStripSeparator());
             add("Move up   (Alt+Up)", () => MoveSteps(i, i - 1), i > 0);
             add("Move down   (Alt+Down)", () => MoveSteps(i, i + 1), i < cfg.Steps.Count - 1);
@@ -3230,6 +3240,7 @@ namespace AC
                 Flash("Moved " + block.Count + " steps");
                 return;
             }
+            if (MoveBlock(from, to)) return;
             var item = list[from];
             list.RemoveAt(from);
             list.Insert(Math.Max(0, Math.Min(list.Count, to)), item);
@@ -3239,6 +3250,7 @@ namespace AC
         void DeleteSteps(List<int> which)
         {
             if (ClickEngine.IsRunning || recording || which.Count == 0) return;
+            which = ExpandBlockRows(which);
             var list = cfg.Steps.ToList();
             var keep = list.Where((x, k) => !which.Contains(k)).ToList();
             ApplyStepOrder(keep);
@@ -3682,6 +3694,10 @@ namespace AC
             }
             m.Items.Add(copy);
             m.Items.Add(VersionMenu(k));
+            m.Items.Add(new ToolStripSeparator());
+            add(m.Items, "Check for problems...", ShowProblems, cfg.Steps.Count > 0);
+            add(m.Items, "Turn old jumps into blocks", TurnJumpsIntoBlocks, cfg.Steps.Any(x => x.Kind == StepKind.Repeat || (x.Kind == StepKind.If && x.Target > 0)));
+            add(m.Items, "Variables...", ShowVars, true);
             m.Items.Add(new ToolStripSeparator());
             add(m.Items, "Clear this macro", () => ClearSteps(), cfg.Steps.Count > 0);
             m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
@@ -4872,6 +4888,12 @@ namespace AC
                 if (slot != cfg.CurSlot && (bad >= 0 || noSpot >= 0)) problem = cfg.SlotNames[slot] + ": " + (bad >= 0 ? "step " + (bad + 1) + " has no key yet" : "step " + (noSpot + 1) + " needs a spot");
                 else if (bad >= 0) problem = "Step " + (bad + 1) + " has no key yet";
                 else if (noSpot >= 0) problem = "Step " + (noSpot + 1) + " needs a spot. Click its \"Pick\" button";
+                if (problem == null)
+                {
+                    // a broken block (no End, an Else outside an If) can't run the way it reads
+                    var broken = Logic.Build(macroSteps).Problems.FirstOrDefault(p => p.Error);
+                    if (broken != null) problem = (slot != cfg.CurSlot ? cfg.SlotNames[slot] + ": " : "") + broken.Text + ". The \u22ef menu > Check for problems helps";
+                }
                 if (problem != null)
                 {
                     Flash(problem);
@@ -4962,6 +4984,7 @@ namespace AC
                 TimeSteps = testStep == null,
                 Debug = debug && macro && testStep == null,
                 StepImages = stepImages,
+                StartVars = macro && slot >= 0 ? Logic.ParseVars(cfg.SlotVars[slot]) : null,
                 StepArea = SystemInformation.VirtualScreen,
                 PauseAway = cfg.PauseAway,
                 Failsafe = cfg.Failsafe,

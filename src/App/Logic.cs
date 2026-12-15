@@ -237,7 +237,6 @@ namespace AC
             }
             foreach (int o in stack)
             {
-                int oo = o;
                 sh.Problems.Add(new LogicProblem
                 {
                     Step = o, Error = true,
@@ -605,15 +604,28 @@ namespace AC
         }
 
         /// <summary>"hp &lt; 30" as "hp is below 30".</summary>
-        public static string MathWords(string m)
+        public static string MathWords(string m, bool not = false)
         {
             m = (m ?? "").Trim();
             foreach (var op in new[] { "<=", ">=", "!=", "<>", "==", "<", ">", "=" })
             {
                 int at = m.IndexOf(op, StringComparison.Ordinal);
-                if (at > 0) return m.Substring(0, at).Trim() + " " + OpWords(op) + " " + m.Substring(at + op.Length).Trim();
+                if (at > 0) return m.Substring(0, at).Trim() + " " + (not ? NotOpWords(op) : OpWords(op)) + " " + m.Substring(at + op.Length).Trim();
             }
-            return m;
+            return (not ? "not " : "") + m;
+        }
+
+        static string NotOpWords(string op)
+        {
+            switch (op)
+            {
+                case "<": return "isn't below";
+                case "<=": return "is above";
+                case ">": return "isn't above";
+                case ">=": return "is below";
+                case "!=": case "<>": return "is";
+            }
+            return "isn't";
         }
 
         /// <summary>A condition in plain words: "picture Boss is on screen and hp is below 30".</summary>
@@ -648,7 +660,7 @@ namespace AC
                 case Cond.K.Yes: return not ? "never" : "always";
                 case Cond.K.No: return not ? "always" : "never";
             }
-            return (not ? "not " : "") + MathWords(c.MathText);
+            return MathWords(c.MathText, not);
         }
 
         static string Ordinal(int n)
@@ -862,7 +874,6 @@ namespace AC
             for (int i = 0; i < n; i++)
             {
                 var s = st[i];
-                int ii = i;
                 if (HasCond(s))
                 {
                     string err = null; Cond c;
@@ -980,6 +991,80 @@ namespace AC
                 case StepKind.Block: return BT(s) == BlockType.WaitUntil || (BT(s) == BlockType.Choose && s.X == 1);
             }
             return false;
+        }
+
+        /// <summary>The variables a condition reads (not its keywords or picture names), lower case.</summary>
+        public static IEnumerable<string> CondVars(string text)
+        {
+            Cond c; string err;
+            var l = new List<string>();
+            if (string.IsNullOrWhiteSpace(text) || !TryParseCond(text, out c, out err)) return l;
+            Action<Cond> walk = null;
+            walk = x =>
+            {
+                if (x.Kind != Cond.Op.Check) { foreach (var k in x.Kids) walk(k); return; }
+                if (x.What == Cond.K.Math) l.AddRange(Names(x.MathText));
+                else if (x.What == Cond.K.Number) l.AddRange(Names(x.Rhs));
+            };
+            walk(c);
+            return l.Distinct();
+        }
+
+        /// <summary>Every variable the macro uses, with the steps that use it (built-in values left out).</summary>
+        public static SortedDictionary<string, List<int>> VarUses(IList<MacroStep> st)
+        {
+            var d = new SortedDictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+            Action<string, int> use = (nm, i) =>
+            {
+                if (string.IsNullOrWhiteSpace(nm) || !Vars.IsName(nm) || IsBuiltIn(nm)) return;
+                List<int> l;
+                if (!d.TryGetValue(nm, out l)) d[nm] = l = new List<int>();
+                if (!l.Contains(i)) l.Add(i);
+            };
+            for (int i = 0; i < st.Count; i++)
+            {
+                var s = st[i];
+                string txt = s.Text ?? "";
+                if (s.Kind == StepKind.SetVar)
+                {
+                    string nm; Func<Func<string, double>, double> f; string err;
+                    if (Vars.TryParseSet(txt, out nm, out f, out err)) use(nm, i);
+                    foreach (var x in Names(txt)) use(x, i);
+                }
+                else if (s.Kind == StepKind.ReadNumber) use(txt.Trim(), i);
+                else if (s.Kind == StepKind.If && s.IsMathIf) foreach (var x in Names(txt)) use(x, i);
+                else if (s.Kind == StepKind.Block && BT(s) == BlockType.Loop && s.X == 2) use(txt.Trim(), i);
+                else if (HasCond(s)) foreach (var x in CondVars(txt)) use(x, i);
+                else if ((s.Kind == StepKind.Block && BT(s) == BlockType.Choose && s.X == 0) || (s.Kind == StepKind.Branch && RT(s) == BranchType.Case && s.X == 0))
+                    foreach (var x in Names(txt)) use(x, i);
+                else if (s.Kind == StepKind.Type)
+                    for (int a = txt.IndexOf('{'); a >= 0; a = txt.IndexOf('{', a + 1))
+                    {
+                        int b = txt.IndexOf('}', a + 1);
+                        if (b > a) use(txt.Substring(a + 1, b - a - 1).Trim(), i);
+                    }
+            }
+            return d;
+        }
+
+        /// <summary>"hp=100;bag=0" as names and start values.</summary>
+        public static Dictionary<string, double> ParseVars(string text)
+        {
+            var d = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var part in (text ?? "").Split(';'))
+            {
+                int eq = part.IndexOf('=');
+                if (eq <= 0) continue;
+                string n = part.Substring(0, eq).Trim();
+                double v;
+                if (Vars.IsName(n) && double.TryParse(part.Substring(eq + 1).Trim(), NumberStyles.Float, Inv, out v)) d[n] = v;
+            }
+            return d;
+        }
+
+        public static string VarsText(IEnumerable<KeyValuePair<string, double>> vars)
+        {
+            return string.Join(";", vars.Where(kv => Vars.IsName(kv.Key)).Select(kv => kv.Key + "=" + kv.Value.ToString("R", Inv)));
         }
 
         public static readonly string[] BuiltIns = { "round", "lap", "seconds", "minutes", "hour", "minute", "mouse_x", "mouse_y", "found_x", "found_y", "random", "yes", "no" };

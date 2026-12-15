@@ -267,7 +267,7 @@ namespace AC
             if (at > 0)
             {
                 string tail = rest.Substring(at + word.Length).Trim();
-                int a, b;
+                int a;
                 try
                 {
                     ParseLongTime(tail, out a);
