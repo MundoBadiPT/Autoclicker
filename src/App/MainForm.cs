@@ -419,9 +419,6 @@ namespace AC
                 var cp = base.CreateParams;
                 cp.ClassStyle |= 0x20000;  // CS_DROPSHADOW
                 cp.Style |= 0x00020000;    // WS_MINIMIZEBOX
-                // WS_THICKFRAME + WS_MAXIMIZEBOX: Windows lets it be resized, maximized and snapped (WndProc removes the frame itself)
-                // WS_POPUP and no WS_CAPTION, so Windows never adds its own title bar
-                if (OnWindows) cp.Style = (int)(((uint)cp.Style | 0x80000000u | 0x00040000u | 0x00010000u) & ~0x00C00000u);
                 return cp;
             }
         }
@@ -447,7 +444,7 @@ namespace AC
         {
             base.OnShown(e);
             ActiveControl = null;
-            if (cfg.WinMax && !cfg.Mini) WindowState = FormWindowState.Maximized;
+            if (cfg.WinMax && !cfg.Mini && WindowState != FormWindowState.Maximized) ToggleMaximize();
             if (cfg.Mini) BeginInvoke(new Action(EnterMini));
             SyncShortcutIcons();   // an update puts the shortcuts back to the exe's icon: give them yours again
         }

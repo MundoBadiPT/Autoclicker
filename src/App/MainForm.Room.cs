@@ -306,12 +306,17 @@ namespace AC
 
         void ToggleMaximize()
         {
-            WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+            if (WindowState == FormWindowState.Maximized) { WindowState = FormWindowState.Normal; return; }
+            // no Windows frame (like before 1.29): maximized fills the screen's work area, not under the taskbar
+            var wa = Screen.FromControl(this).WorkingArea;
+            var mon = Screen.FromControl(this).Bounds;
+            MaximizedBounds = new Rectangle(wa.X - mon.X, wa.Y - mon.Y, wa.Width, wa.Height);
+            WindowState = FormWindowState.Maximized;
         }
 
         // ---------------- the window frame ----------------
 
-        const int WM_NCHITTEST = 0x84, WM_NCCALCSIZE = 0x83, WM_ENTERSIZEMOVE = 0x231, WM_EXITSIZEMOVE = 0x232;
+        const int WM_NCHITTEST = 0x84, WM_ENTERSIZEMOVE = 0x231, WM_EXITSIZEMOVE = 0x232;
 
         /// <summary>How close to the edge (in screen pixels) the resize cursor shows. Generous, so it's easy to hit.</summary>
         int EdgeBand { get { return Math.Max(6, Theme.S(7)); } }
@@ -348,23 +353,6 @@ namespace AC
                         if (hit != 0) m.Result = (IntPtr)hit;
                     }
                     return;
-                case WM_NCCALCSIZE:
-                    // wParam 0 comes first, when the window is made: answer it too, or Windows keeps its own frame
-                    if (OnWindows && m.WParam == IntPtr.Zero) { m.Result = IntPtr.Zero; return; }
-                    if (OnWindows && m.WParam != IntPtr.Zero)
-                    {
-                        // no frame: the whole window is ours. Maximized, keep to the screen's work area (not under the taskbar).
-                        if (WindowState == FormWindowState.Maximized || IsZoomed(Handle))
-                        {
-                            var r = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
-                            var wa = Screen.FromRectangle(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom)).WorkingArea;
-                            r.Left = wa.Left; r.Top = wa.Top; r.Right = wa.Right; r.Bottom = wa.Bottom;
-                            Marshal.StructureToPtr(r, m.LParam, false);
-                        }
-                        m.Result = IntPtr.Zero;
-                        return;
-                    }
-                    break;
                 case WM_ENTERSIZEMOVE:
                     inSizeMove = true;
                     break;
@@ -377,6 +365,5 @@ namespace AC
             base.WndProc(ref m);
         }
 
-        [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     }
 }
