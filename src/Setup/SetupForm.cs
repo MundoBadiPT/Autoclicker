@@ -4,7 +4,7 @@ using System.Windows.Forms;
 
 namespace AC
 {
-    class SetupForm : Form
+    class SetupForm : Form, IGlassHost
     {
         enum Stage { Ready, Done, Failed }
 
@@ -44,6 +44,7 @@ namespace AC
                     Location = new Point(a.X + (a.Width - Width) / 2, a.Y + (a.Height - Height) / 2);
                 }
             }
+            Backdrop.Track(this);   // the app's glass look: theme color with its glows
             bigIcon = Theme.AppBitmap(Theme.S(84));
             titleIcon = Theme.AppBitmap(Theme.S(18));
             Build();
@@ -79,6 +80,11 @@ namespace AC
         {
             if (e.Button == MouseButtons.Left) Native.DragWindow(Handle);
             base.OnMouseDown(e);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if (!Backdrop.Paint(e.Graphics, this)) base.OnPaintBackground(e);
         }
 
         protected override void OnPaint(PaintEventArgs e)
