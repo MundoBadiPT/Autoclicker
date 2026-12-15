@@ -1,6 +1,7 @@
 using System;
-using System.Diagnostics;
 using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security;
 using System.Text;
 
@@ -16,9 +17,13 @@ namespace AC
         public const string Name = "Autoclicker update check";
         public const string Arg = "--check-update";
 
-        /// <summary>Creates or replaces the task. Returns false (and logs why) if Windows refused.</summary>
+        /// <summary>
+        /// Adds the task if it's missing or points at another copy. Returns false (and logs why) if Windows refused.
+        /// An existing, correct task is left alone, so starting the app doesn't rewrite it every time.
+        /// </summary>
         public static bool Set(string exe)
         {
+            if (Points(exe)) return true;
             string err;
             if (Create(exe, true, out err)) return true;
             // some PCs don't let a normal user add a sign-in trigger: the hourly one is enough
@@ -29,22 +34,71 @@ namespace AC
 
         public static void Remove()
         {
-            string err;
-            if (Exists()) Run("/Delete /F /TN \"" + Name + "\"", out err);
+            object folder = null;
+            try
+            {
+                folder = Folder();
+                Call(folder, "DeleteTask", Name, 0);
+            }
+            catch { }   // not there
+            finally { Release(folder); }
         }
 
         public static bool Exists()
         {
-            string err;
-            return Run("/Query /TN \"" + Name + "\"", out err) == 0;
+            return TaskXml() != null;
+        }
+
+        /// <summary>The task is there and starts this exe.</summary>
+        static bool Points(string exe)
+        {
+            string xml = TaskXml();
+            return xml != null && xml.IndexOf("<Command>" + SecurityElement.Escape(exe) + "</Command>", StringComparison.OrdinalIgnoreCase) >= 0
+                && xml.IndexOf(Arg, StringComparison.Ordinal) >= 0;
+        }
+
+        static string TaskXml()
+        {
+            object folder = null, task = null;
+            try
+            {
+                folder = Folder();
+                task = Call(folder, "GetTask", Name);
+                return task.GetType().InvokeMember("Xml", BindingFlags.GetProperty, null, task, null) as string;
+            }
+            catch { return null; }
+            finally { Release(task); Release(folder); }
+        }
+
+        // The task is made through Windows' Task Scheduler API (the same one Windows' own tools use), not by
+        // starting schtasks.exe with a file from the temp folder: antivirus behavior checks flag that pattern.
+
+        static object Folder()
+        {
+            Type t = Type.GetTypeFromProgID("Schedule.Service");
+            if (t == null) throw new InvalidOperationException("Task Scheduler isn't available");
+            object svc = Activator.CreateInstance(t);
+            Call(svc, "Connect");
+            return Call(svc, "GetFolder", "\\");
+        }
+
+        static object Call(object o, string method, params object[] args)
+        {
+            try { return o.GetType().InvokeMember(method, BindingFlags.InvokeMethod, null, o, args); }
+            catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
+        }
+
+        static void Release(object o)
+        {
+            try { if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); } catch { }
         }
 
         static bool Create(string exe, bool atLogon, out string err)
         {
+            err = "";
             string user = Environment.UserDomainName + "\\" + Environment.UserName;
             string start = DateTime.Now.AddMinutes(5).ToString("yyyy-MM-ddTHH:mm:ss");
             var x = new StringBuilder();
-            x.Append("<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n");
             x.Append("<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n");
             x.Append("  <RegistrationInfo><Author>" + AppInfo.Name + "</Author><Description>Checks GitHub for a new " + AppInfo.Name
                 + " version while the app is closed, and shows a notification. Turn it off in " + AppInfo.Name + ": Settings, Updates.</Description></RegistrationInfo>\r\n");
@@ -60,38 +114,16 @@ namespace AC
             x.Append("  <Actions Context=\"Author\"><Exec><Command>" + SecurityElement.Escape(exe) + "</Command><Arguments>" + Arg
                 + "</Arguments><WorkingDirectory>" + SecurityElement.Escape(Path.GetDirectoryName(exe)) + "</WorkingDirectory></Exec></Actions>\r\n");
             x.Append("</Task>\r\n");
-            string tmp = Path.Combine(Path.GetTempPath(), "autoclicker-update-task.xml");
+            object folder = null, task = null;
             try
             {
-                File.WriteAllText(tmp, x.ToString(), Encoding.Unicode);
-                return Run("/Create /F /TN \"" + Name + "\" /XML \"" + tmp + "\"", out err) == 0;
+                folder = Folder();
+                // 6 = create or update, 3 = run as the signed-in user, only while signed in (no password stored)
+                task = Call(folder, "RegisterTask", Name, x.ToString(), 6, null, null, 3);
+                return true;
             }
-            finally { try { File.Delete(tmp); } catch { } }
-        }
-
-        static int Run(string args, out string output)
-        {
-            output = "";
-            try
-            {
-                var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), args)
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
-                using (var p = Process.Start(psi))
-                {
-                    var errTask = p.StandardError.ReadToEndAsync();
-                    string o = p.StandardOutput.ReadToEnd();
-                    if (!p.WaitForExit(15000)) { try { p.Kill(); } catch { } output = "schtasks timed out"; return -1; }
-                    output = (o + " " + errTask.Result).Trim();
-                    return p.ExitCode;
-                }
-            }
-            catch (Exception ex) { output = ex.Message; return -1; }
+            catch (Exception ex) { err = ex.Message; return false; }
+            finally { Release(task); Release(folder); }
         }
     }
 }

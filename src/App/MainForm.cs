@@ -331,7 +331,11 @@ namespace AC
             cfg = Settings.Load();
             if (AppInfo.PortableDir == null) ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links (a portable copy leaves no trace)
             HandleCreated += (s, e) => BeginInvoke(new Action(ProcessImports));
-            SyncBgCheck();
+            // The background update check task is set up a few minutes after start, not the moment the installer
+            // opens the app: a new program adding a scheduled task right away looks like malware to antivirus apps.
+            var bgSync = new System.Windows.Forms.Timer { Interval = 3 * 60 * 1000 };
+            bgSync.Tick += (s, e) => { bgSync.Stop(); bgSync.Dispose(); SyncBgCheck(); };
+            bgSync.Start();
             Theme.UseTheme(cfg.ThemeIdx);
             Theme.UseAccent(cfg.Accent);
             Theme.IconColors = cfg.IconColors();

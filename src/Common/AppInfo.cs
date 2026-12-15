@@ -2,8 +2,11 @@ using System;
 using System.IO;
 using System.Linq;
 
-[assembly: System.Reflection.AssemblyVersion("1.21.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.21.1.0")]
+[assembly: System.Reflection.AssemblyVersion(AC.AppInfo.Version + ".0")]
+[assembly: System.Reflection.AssemblyFileVersion(AC.AppInfo.Version + ".0")]
+[assembly: System.Reflection.AssemblyCompany(AC.AppInfo.Author)]
+[assembly: System.Reflection.AssemblyProduct(AC.AppInfo.Name)]
+[assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 " + AC.AppInfo.Author + ", MIT License")]
 
 namespace AC
 {
