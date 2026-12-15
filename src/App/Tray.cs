@@ -11,7 +11,7 @@ namespace AC
     {
         readonly NotifyIcon ni = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
-        readonly Icon idleIcon, runIcon;
+        Icon idleIcon, runIcon;
         readonly ToolStripMenuItem miOpen, miToggle, miSessions, miExit;
         bool shownRunning;
         string lastText = "";
@@ -71,6 +71,28 @@ namespace AC
                 it.Click += (s, e) => { var h = SessionRequested; if (h != null) h(info); };
                 miSessions.DropDownItems.Add(it);
             }
+        }
+
+        /// <summary>Redraws the tray icon in the current icon colors.</summary>
+        public void RefreshIcon()
+        {
+            Icon oldIdle = idleIcon, oldRun = runIcon;
+            idleIcon = MakeIcon(false);
+            runIcon = MakeIcon(true);
+            ni.Icon = shownRunning ? runIcon : idleIcon;
+            Free(oldIdle);
+            Free(oldRun);
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+
+        /// <summary>Icons made with GetHicon own a handle that Dispose doesn't free.</summary>
+        static void Free(Icon i)
+        {
+            if (i == null) return;
+            IntPtr h = i.Handle;
+            i.Dispose();
+            try { DestroyIcon(h); } catch { }
         }
 
         public void SetState(bool running, string tooltip)
