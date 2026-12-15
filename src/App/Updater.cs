@@ -126,6 +126,8 @@ namespace AC
             req.Timeout = 20000;
             req.ReadWriteTimeout = 30000;
             req.AllowAutoRedirect = true;
+            var watch = Stopwatch.StartNew();
+            Log.Info("Update: downloading " + r.Tag + (r.AssetSize > 0 ? " (" + (r.AssetSize / 1024) + " KB)" : ""));
             using (var resp = (HttpWebResponse)req.GetResponse())
             using (var src = resp.GetResponseStream())
             using (var dst = File.Create(part))
@@ -145,11 +147,17 @@ namespace AC
                 }
                 if (r.AssetSize > 0 && got != r.AssetSize) throw new Exception("The download was incomplete. Please try again.");
             }
+            Log.Info("Update: downloaded in " + Secs(watch));
+            watch.Restart();
             Check(part, r);
             if (File.Exists(path)) File.Delete(path);
             File.Move(part, path);
+            Log.Info("Update: checked the file in " + Secs(watch));
             return path;
         }
+
+        /// <summary>Elapsed time for the update log, like "2.4 s".</summary>
+        public static string Secs(Stopwatch w) { return (w.ElapsedMilliseconds / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s"; }
 
         /// <summary>The file must be a Windows program that says it's our installer for that version.</summary>
         static void Check(string file, Release r)
@@ -183,7 +191,9 @@ namespace AC
                 if (reopen) Process.Start(new ProcessStartInfo(me, "--restart") { UseShellExecute = false });
                 return;
             }
+            var w = Stopwatch.StartNew();
             Process.Start(new ProcessStartInfo(path, reopen ? "/update" : "/update /nolaunch") { UseShellExecute = true });
+            Log.Info("Update: installer started in " + Secs(w) + (reopen ? "" : " (quiet, no reopen)"));
         }
     }
 }

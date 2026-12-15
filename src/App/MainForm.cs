@@ -544,6 +544,7 @@ namespace AC
         /// </summary>
         public void ExitForUpdate()
         {
+            if (!updateExit) Log.Info("Update: closing the app so the installer can replace it");
             updateExit = true;
             if (IsDisposed) return;
             var modal = Application.OpenForms.Cast<Form>().Where(f => f != this && !f.IsDisposed && f.Modal).ToList();

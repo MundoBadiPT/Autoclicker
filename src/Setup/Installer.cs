@@ -48,6 +48,8 @@ namespace AC
             // Give it time to save and close by itself. Forcing a program closed is something antivirus
             // behavior checks watch for, so that's only the last resort for a copy that's stuck.
             int me = Process.GetCurrentProcess().Id;
+            var watch = Stopwatch.StartNew();
+            int waited = 0, killed = 0;
             var deadline = DateTime.UtcNow.AddSeconds(10);
             foreach (var p in Process.GetProcessesByName("Autoclicker").Concat(Process.GetProcessesByName(AppInfo.InterimName)))
             {
@@ -55,13 +57,17 @@ namespace AC
                     try
                     {
                         if (p.Id == me) continue;
+                        waited++;
                         int left = (int)Math.Max(500, (deadline - DateTime.UtcNow).TotalMilliseconds);
                         if (p.WaitForExit(left)) continue;
+                        killed++;
                         p.Kill();
                         p.WaitForExit(2500);
                     }
                     catch { }
             }
+            if (waited > 0)
+                Log.Info("Setup: the app took " + Secs(watch) + " to close" + (killed > 0 ? " (didn't close by itself, forced " + killed + ")" : ""));
         }
 
         const string SampleSha256 = "bbd7e54165631e1d48b2a51c10f6214eeb65efafbd8e451e288cc534a5dae733";
@@ -69,8 +75,11 @@ namespace AC
         /// <summary>Set by Install: the app was hidden in the tray when it closed, so reopen it there.</summary>
         public static bool ReopenInTray;
 
+        static string Secs(Stopwatch w) { return (w.ElapsedMilliseconds / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s"; }
+
         public static void Install(bool desktopShortcut)
         {
+            var total = Stopwatch.StartNew();
             Directory.CreateDirectory(Dir);
             CloseRunningApp();
             ReopenInTray = false;
@@ -86,16 +95,22 @@ namespace AC
             }
             catch { }
 
+            var step = Stopwatch.StartNew();
             string tmp = AppExe + ".new";
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Autoclicker.exe"))
             {
                 if (s == null) throw new Exception("The installer is damaged (app missing). Please download it again.");
                 using (var f = File.Create(tmp)) s.CopyTo(f);
             }
-            if (File.Exists(AppExe)) File.Delete(AppExe);
-            File.Move(tmp, AppExe);
+            Retry("replace the app", () =>
+            {
+                if (File.Exists(AppExe)) File.Delete(AppExe);
+                File.Move(tmp, AppExe);
+            });
 
-            if (!SamePath(Self, UninstExe)) File.Copy(Self, UninstExe, true);
+            if (!SamePath(Self, UninstExe)) Retry("copy the uninstaller", () => File.Copy(Self, UninstExe, true));
+            Log.Info("Setup: copied the files in " + Secs(step));
+            step.Restart();
 
             // Older versions put a sample picture ("Tap button") in the Images folder, and put it back after
             // every update. New installs start empty. Remove the sample only if it's untouched (same bytes),
@@ -116,6 +131,7 @@ namespace AC
 
             CreateShortcut(StartMenuLnk, AppExe);
             if (desktopShortcut) CreateShortcut(DesktopLnk, AppExe);
+            Log.Info("Setup: shortcuts in " + Secs(step));
 
             // keep "Start with Windows" pointing at the installed copy
             try
@@ -143,6 +159,30 @@ namespace AC
             }
 
             RemoveInterimInstall();
+            Log.Info("Setup: install done in " + Secs(total));
+        }
+
+        /// <summary>
+        /// Windows says "access denied" for a short while when a file is still held open: by antivirus scanning
+        /// the new file, or by an app that was just closed and hasn't let go of its .exe yet. Try again for up to 10 s.
+        /// </summary>
+        static void Retry(string what, Action work)
+        {
+            var watch = Stopwatch.StartNew();
+            for (int tries = 1; ; tries++)
+            {
+                try
+                {
+                    work();
+                    if (tries > 1) Log.Info("Setup: could " + what + " after " + tries + " tries (" + Secs(watch) + "), the file was busy");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is UnauthorizedAccessException || ex is IOException) || watch.ElapsedMilliseconds > 10000) throw;
+                    System.Threading.Thread.Sleep(250);
+                }
+            }
         }
 
         /// <summary>A test build was briefly installed as "MundoMacro". Remove its shortcuts, Apps entry and folder.</summary>
@@ -168,6 +208,7 @@ namespace AC
 
         public static void Launch(bool inTray = false)
         {
+            Log.Info("Setup: opening the new version" + (inTray ? " in the tray" : ""));
             Process.Start(new ProcessStartInfo(AppExe, inTray ? "--background" : "") { UseShellExecute = true, WorkingDirectory = Dir });
         }
 
