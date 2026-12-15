@@ -6,7 +6,7 @@ using System.IO;
 namespace AC
 {
     /// <summary>
-    /// The app's look (theme, light mode, accent, own theme, icon colors) as saved in settings.ini.
+    /// The app's look (theme, light mode, accent, icon colors) as saved in settings.ini.
     /// The app and Setup both use it, so the installer looks like the app. No settings yet (first install): the base theme.
     /// </summary>
     static class SavedLook
@@ -65,7 +65,6 @@ namespace AC
         /// </summary>
         public static bool ApplySaved()
         {
-            Theme.Custom = null;
             Theme.UseTheme(0);
             Theme.UseAccent(Theme.Get(0).Accent);
             Theme.IconColors = null;
@@ -79,8 +78,6 @@ namespace AC
             try
             {
                 int theme = 0, accent = Theme.Get(0).Accent, auto = 0, iconPick = IconMatch, n;
-                bool useOwn = false;
-                CustomTheme own = null;
                 Color top = Color.FromArgb(124, 92, 255), bottom = Color.FromArgb(34, 193, 238);
                 foreach (var line in File.ReadAllLines(ini))
                 {
@@ -93,14 +90,10 @@ namespace AC
                         case "theme": if (isInt) theme = Math.Max(0, Math.Min(Theme.Themes.Length - 1, n)); break;
                         case "accent": if (isInt) accent = Math.Max(0, Math.Min(Theme.Accents.Length - 1, n)); break;
                         case "themeAuto": if (isInt) auto = Math.Max(0, Math.Min(2, n)); break;
-                        case "useOwnTheme": useOwn = v == "1"; break;
-                        case "ownTheme": own = CustomTheme.Parse(v); break;
                         case "iconPick": if (isInt && (n == IconMatch || n == IconOwn || (n >= 0 && n < Theme.Accents.Length))) iconPick = n; break;
                         case "iconColors": { Color a, b; if (ParseHexPair(v, out a, out b)) { top = a; bottom = b; } } break;
                     }
                 }
-                if (own != null) Theme.Custom = own.Build();
-                if (useOwn && own != null) theme = Theme.CustomIndex;
                 Theme.UseTheme(Effective(theme, auto));
                 Theme.UseAccent(accent);
                 Theme.IconColors = IconColors(iconPick, top, bottom);
@@ -108,7 +101,6 @@ namespace AC
             }
             catch
             {
-                Theme.Custom = null;
                 Theme.UseTheme(0);
                 Theme.UseAccent(Theme.Get(0).Accent);
                 Theme.IconColors = null;
