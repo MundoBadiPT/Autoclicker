@@ -423,47 +423,142 @@ namespace AC
         }
     }
 
-    /// <summary>An empty macro: four ready-made starters to load and change.</summary>
+    /// <summary>A ready-made macro: its name, a short line about it, the macro as text, and what to set up after loading.</summary>
+    class MacroStarter
+    {
+        public string Name, Sub, Script, After;
+        public MacroStarter(string name, string sub, string after, params string[] lines) { Name = name; Sub = sub; After = after; Script = string.Join("\n", lines); }
+        public int Steps { get { int n = 0; foreach (var l in Script.Split('\n')) if (l.Trim().Length > 0 && !l.Trim().StartsWith("//")) n++; return n; } }
+    }
+
+    /// <summary>An empty macro: ready-made starters in three levels (Simple, Advanced, Pro) to load and change.</summary>
     class StarterPanel : SkControl
     {
-        public static readonly string[] Names = { "Anti-AFK", "Hold to farm", "Sell when it shows", "Click and wait loop" };
-        public static readonly string[] Subs = { "Jumps every 5 to 10 minutes", "Holds E, lets go, again", "Waits for a Sell picture, clicks it", "Clicks, waits 1 s, 10 times" };
-        public static readonly string[] Scripts =
+        public static readonly string[] Groups = { "Simple", "Advanced", "Pro" };
+        public static readonly MacroStarter[][] Sets =
         {
-            "[Anti-AFK] press Space\nwait 300000-600000ms",
-            "[Farm] hold E 3000ms\nwait 500ms",
-            "waitimage \"Sell\" appears+click limit 10000ms\nwait 1000ms",
-            "[Loop] click left\nwait 1000ms\nrepeat 10 from 1"
+            new[]
+            {
+                new MacroStarter("Anti-AFK", "Jumps every 5 to 10 minutes", null,
+                    "[Anti-AFK] press Space", "wait 300000-600000ms"),
+                new MacroStarter("Hold to farm", "Holds E, lets go, again", null,
+                    "[Farm] hold E 3000ms", "wait 500ms"),
+                new MacroStarter("Sell when it shows", "Waits for a Sell picture, clicks it",
+                    "Now capture a picture named Sell in the Image tab.",
+                    "waitimage \"Sell\" appears+click limit 10000ms", "wait 1000ms"),
+                new MacroStarter("Click and wait loop", "Clicks, waits 1 s, 10 times", null,
+                    "[Loop] click left", "wait 1000ms", "repeat 10 from 1"),
+            },
+            new[]
+            {
+                new MacroStarter("Fishing", "Casts, waits for a bite, reels in",
+                    "Now capture a picture named Bite (the bite sign) in the Image tab.",
+                    "[Cast] click left", "wait 1500-2000ms", "[Bite?] waitimage \"Bite\" appears limit 30000ms", "[Reel] click left", "wait 2500-3000ms"),
+                new MacroStarter("Farm, then rebirth", "100 clicks, then clicks Rebirth",
+                    "Now capture a picture named Rebirth in the Image tab.",
+                    "[Farm] click left", "wait 80-120ms", "repeat 100 from \"Farm\"", "[Rebirth] waitimage \"Rebirth\" appears+click limit 3000ms", "wait 1000ms"),
+                new MacroStarter("Walk a square", "W, D, S, A, then a short rest", null,
+                    "[Patrol] hold W 1200-1800ms", "hold D 1200-1800ms", "hold S 1200-1800ms", "hold A 1200-1800ms", "[Rest] wait 2000-5000ms"),
+                new MacroStarter("Click, clear pop-ups", "Clicks, closes Claim / Close / OK",
+                    "Capture Claim, Close and OK pictures, or remove the ones you lack.",
+                    "[Work] click left", "wait 150-250ms", "repeat 30 from \"Work\"", "[Pop-ups] findany click limit 1500ms: \"Claim\" -> next, \"Close\" -> next, \"OK\" -> next"),
+                new MacroStarter("Skill when ready", "Presses Q when its icon lights up",
+                    "Pick step 1's spot while the skill is ready. Change Q to your key.",
+                    "[Ready?] waitcolor ? #FFFFFF becomes", "[Skill] press Q", "wait 500-800ms"),
+                new MacroStarter("Rejoin when kicked", "Anti-AFK that clicks Reconnect",
+                    "Now capture a picture named Reconnect in the Image tab.",
+                    "[Kicked?] if no image \"Reconnect\" goto \"Jump\"", "waitimage \"Reconnect\" appears+click limit 5000ms",
+                    "window \"Roblox\" wait+front limit 60000ms", "wait 20000ms", "[Jump] press Space", "wait 60000-120000ms"),
+            },
+            new[]
+            {
+                new MacroStarter("Auto-heal", "Reads health, heals below 40%",
+                    "Pick a box over your health number on step 1. Set your heal key.",
+                    "[Check] read hp from ? percent", "if hp >= 40 goto \"Fight\"", "[Heal] press 1", "wait 1500ms",
+                    "[Fight] click left", "wait 150-250ms", "repeat 10 from \"Fight\""),
+                new MacroStarter("Mine and sell", "50 swings, then clicks Sell",
+                    "Capture a picture named Sell. Set swings per bag on step 4.",
+                    "[Mine] click left", "wait 250-350ms", "set bag++", "if bag < 50 goto \"Mine\"",
+                    "[Sell] set bag = 0", "waitimage \"Sell\" appears+click limit 5000ms", "wait 1000-1500ms"),
+                new MacroStarter("Farm to a goal", "Stops when your gold reads 1M",
+                    "Pick a box over your gold number on step 4. Set your goal on step 5.",
+                    "[Farm] click left", "wait 100-150ms", "repeat 50 from \"Farm\"", "[Read] read gold from ?",
+                    "if gold < 1000000 goto \"Farm\"", "[Goal] counter 1 stop"),
+                new MacroStarter("Skill combo", "1, 2, click, and R every 5th",
+                    "Change the keys to your game's skills, then press Start.",
+                    "[Combo] press 1", "wait 300-450ms", "press 2", "wait 300-450ms", "click left", "wait 300-450ms",
+                    "set combo++", "if combo < 5 goto \"Combo\"", "[Ultimate] press R", "set combo = 0", "wait 800-1200ms"),
+                new MacroStarter("Open 200 eggs", "Opens, skips the animation, stops",
+                    "Stand at the egg, click your game, then press Start.",
+                    "[Open] press E", "wait 3000-3500ms", "[Skip] click left", "wait 400-600ms", "counter 200 stop"),
+                new MacroStarter("Clicker with breaks", "Human-like clicks, short rests",
+                    "Put your mouse on the spot, then press Start.",
+                    "[Click] click left", "wait 80-160ms", "set n++", "if n < random(60, 140) goto \"Click\"", "[Rest] set n = 0", "wait 4000-12000ms"),
+            },
         };
-        int hov = -1;
-        public event Action<int> Picked;
+
+        int group;
+        int hov = -1;            // 0..5 a starter, 100 + g a level tab
+        /// <summary>The starter that was clicked.</summary>
+        public event Action<MacroStarter> Picked;
+
+        MacroStarter[] Cur { get { return Sets[group]; } }
+
+        RectangleF Tab(int g)
+        {
+            float x0 = Theme.SF(12), w = (Width - Theme.SF(24)) / Groups.Length;
+            return new RectangleF(x0 + g * w, Theme.SF(30), w, Theme.SF(30));
+        }
 
         RectangleF Tile(int i)
         {
-            float top = Theme.SF(40), gap = Theme.SF(6), w = (Width - Theme.SF(24) - gap) / 2f, h = Theme.SF(60);
+            float top = Theme.SF(68), gap = Theme.SF(6), w = (Width - Theme.SF(24) - gap) / 2f, h = Theme.SF(54);
             return new RectangleF(Theme.SF(12) + (i % 2) * (w + gap), top + (i / 2) * (h + gap), w, h);
         }
 
-        int At(Point p) { for (int i = 0; i < 4; i++) if (Tile(i).Contains(p)) return i; return -1; }
+        int At(Point p)
+        {
+            for (int g = 0; g < Groups.Length; g++) if (Tab(g).Contains(p)) return 100 + g;
+            for (int i = 0; i < Cur.Length; i++) if (Tile(i).Contains(p)) return i;
+            return -1;
+        }
         protected override bool Hit(Point p) { return At(p) >= 0; }
         protected override void OnMouseMove(MouseEventArgs e) { int i = At(e.Location); if (i != hov) { hov = i; Invalidate(); } base.OnMouseMove(e); }
         protected override void OnMouseLeave(EventArgs e) { hov = -1; base.OnMouseLeave(e); }
-        protected override void OnPress(Point p) { int i = At(p); if (i >= 0) { var h = Picked; if (h != null) h(i); } }
+        protected override void OnPress(Point p)
+        {
+            int i = At(p);
+            if (i >= 100) { if (group != i - 100) { group = i - 100; hov = At(p); Invalidate(); } return; }
+            if (i >= 0) { var h = Picked; if (h != null) h(Cur[i]); }
+        }
 
         protected override void Draw(Graphics g)
         {
-            Theme.DrawText(g, "EMPTY MACRO: START FROM A STARTER", Theme.F(10.5f, true), Theme.Muted, new RectangleF(Theme.SF(12), Theme.SF(10), Width - Theme.SF(24), Theme.SF(22)), StringAlignment.Near);
-            for (int i = 0; i < 4; i++)
+            Theme.DrawText(g, "EMPTY MACRO: START FROM A STARTER", Theme.F(10.5f, true), Theme.Muted, new RectangleF(Theme.SF(12), Theme.SF(6), Width - Theme.SF(24), Theme.SF(20)), StringAlignment.Near);
+            // level tabs: square, full width (big targets right above the starters)
+            for (int k = 0; k < Groups.Length; k++)
+            {
+                var t = Tab(k);
+                bool on = k == group, hot = hov == 100 + k && !Locked && !on;
+                if (on) using (var b = Theme.Grad(t, false, 0.9f)) g.FillRectangle(b, t);
+                else using (var p = new System.Drawing.Drawing2D.GraphicsPath()) { p.AddRectangle(t); Theme.FillGlassHover(g, p, hot); }
+                Theme.DrawText(g, Groups[k] + "  " + Sets[k].Length, Theme.F(12f, true), on ? Color.White : Theme.Text, t);
+            }
+            var cur = Cur;
+            for (int i = 0; i < cur.Length; i++)
             {
                 var t = Tile(i);
                 bool hot = i == hov && !Locked;
                 using (var p = new System.Drawing.Drawing2D.GraphicsPath()) { p.AddRectangle(t); Theme.FillGlassHover(g, p, hot); }
-                using (var b = Theme.Grad(new RectangleF(t.X, t.Y, Theme.SF(3), t.Height), true)) g.FillRectangle(b, t.X, t.Y, Theme.SF(3), t.Height);
-                Theme.DrawText(g, Names[i], Theme.F(13f, true), Theme.Text, new RectangleF(t.X + Theme.SF(14), t.Y + Theme.SF(10), t.Width - Theme.SF(20), Theme.SF(20)), StringAlignment.Near);
-                Theme.DrawText(g, Subs[i], Theme.F(11f), Theme.Muted, new RectangleF(t.X + Theme.SF(14), t.Y + Theme.SF(32), t.Width - Theme.SF(20), Theme.SF(18)), StringAlignment.Near);
+                using (var b = Theme.Grad(new RectangleF(t.X, t.Y, Theme.SF(3), t.Height), false)) g.FillRectangle(b, t.X, t.Y, Theme.SF(3), t.Height);
+                string steps = cur[i].Steps + (cur[i].Steps == 1 ? " step" : " steps");
+                float sw = Theme.SF(52);
+                Theme.DrawText(g, cur[i].Name, Theme.F(13f, true), Theme.Text, new RectangleF(t.X + Theme.SF(14), t.Y + Theme.SF(8), t.Width - Theme.SF(20) - sw, Theme.SF(20)), StringAlignment.Near);
+                Theme.DrawText(g, steps, Theme.F(10.5f), Theme.Faint, new RectangleF(t.Right - sw - Theme.SF(8), t.Y + Theme.SF(8), sw, Theme.SF(20)), StringAlignment.Far);
+                Theme.DrawText(g, cur[i].Sub, Theme.F(11f), Theme.Muted, new RectangleF(t.X + Theme.SF(14), t.Y + Theme.SF(29), t.Width - Theme.SF(20), Theme.SF(18)), StringAlignment.Near);
             }
             Theme.DrawText(g, "Or press Record and play in your game, or Add step.", Theme.F(11.5f), Theme.Faint,
-                new RectangleF(Theme.SF(12), Tile(3).Bottom + Theme.SF(8), Width - Theme.SF(24), Theme.SF(22)), StringAlignment.Near);
+                new RectangleF(Theme.SF(12), Tile(5).Bottom + Theme.SF(6), Width - Theme.SF(24), Theme.SF(22)), StringAlignment.Near);
         }
     }
 }
