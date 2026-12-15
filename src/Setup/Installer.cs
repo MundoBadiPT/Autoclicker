@@ -102,10 +102,13 @@ namespace AC
                 if (s == null) throw new Exception("The installer is damaged (app missing). Please download it again.");
                 using (var f = File.Create(tmp)) s.CopyTo(f);
             }
-            if (File.Exists(AppExe)) File.Delete(AppExe);
-            File.Move(tmp, AppExe);
+            Retry("replace the app", () =>
+            {
+                if (File.Exists(AppExe)) File.Delete(AppExe);
+                File.Move(tmp, AppExe);
+            });
 
-            if (!SamePath(Self, UninstExe)) File.Copy(Self, UninstExe, true);
+            if (!SamePath(Self, UninstExe)) Retry("copy the uninstaller", () => File.Copy(Self, UninstExe, true));
             Log.Info("Setup: copied the files in " + Secs(step));
             step.Restart();
 
@@ -157,6 +160,29 @@ namespace AC
 
             RemoveInterimInstall();
             Log.Info("Setup: install done in " + Secs(total));
+        }
+
+        /// <summary>
+        /// Windows says "access denied" for a short while when a file is still held open: by antivirus scanning
+        /// the new file, or by an app that was just closed and hasn't let go of its .exe yet. Try again for up to 10 s.
+        /// </summary>
+        static void Retry(string what, Action work)
+        {
+            var watch = Stopwatch.StartNew();
+            for (int tries = 1; ; tries++)
+            {
+                try
+                {
+                    work();
+                    if (tries > 1) Log.Info("Setup: could " + what + " after " + tries + " tries (" + Secs(watch) + "), the file was busy");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is UnauthorizedAccessException || ex is IOException) || watch.ElapsedMilliseconds > 10000) throw;
+                    System.Threading.Thread.Sleep(250);
+                }
+            }
         }
 
         /// <summary>A test build was briefly installed as "MundoMacro". Remove its shortcuts, Apps entry and folder.</summary>
