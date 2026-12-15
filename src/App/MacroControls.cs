@@ -98,6 +98,13 @@ namespace AC
             unsure = false;
             if (st == null || st.Count == 0) return 0;
             speed = speed <= 0 ? 1 : speed;
+            {
+                // blocks: walk them (loops count their laps, If its first branch)
+                double sp = speed;
+                bool u;
+                var blk = Logic.EstimateMs(st, s => StepMs(s, gapMs, sp), out u);
+                if (blk.HasValue) { unsure = u || st.Any(s => !s.Off && (s.Kind == StepKind.Repeat || s.Kind == StepKind.If || s.Kind == StepKind.Counter || s.Kind == StepKind.FindAny)); return blk.Value; }
+            }
             double ms = 0;
             var loops = new Dictionary<int, int>();
             int pc = 0, guard = 0;
@@ -127,7 +134,19 @@ namespace AC
             return ms;
         }
 
-        /// <summary>"0.4 s", "6.2 s", "2 min 5 s".</summary>
+        /// <summary>One step's time for the estimate (the gap included).</summary>
+        static double StepMs(MacroStep s, double gapMs, double speed)
+        {
+            if (s.Off) return 0;
+            switch (s.Kind)
+            {
+                case StepKind.Wait: case StepKind.Hold: return (s.Ms + Math.Max(s.Ms, s.Ms2)) / 2.0 / speed + gapMs;
+                case StepKind.Click: case StepKind.Drag: return s.Ms / speed + gapMs;
+            }
+            return gapMs;
+        }
+
+                /// <summary>"0.4 s", "6.2 s", "2 min 5 s".</summary>
         public static string Text(double ms)
         {
             var cc = CultureInfo.CurrentCulture;

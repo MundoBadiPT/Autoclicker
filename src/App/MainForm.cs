@@ -1524,6 +1524,7 @@ namespace AC
                 case EndReason.Picture: return "Picture";
                 case EndReason.GameClosed: return "Game quit";
                 case EndReason.Counter: return "Counter";
+                case EndReason.MacroStop: return "Stop step";
                 case EndReason.Frozen: return "Crash guard";
             }
             return r.ToString();
@@ -5270,7 +5271,8 @@ namespace AC
                         : lastEnd == EndReason.Timer ? "The timer ended the run."
                         : lastEnd == EndReason.GameClosed ? "The game closed, so it stopped."
                         : lastEnd == EndReason.Picture ? "Your stop picture appeared."
-                        : lastEnd == EndReason.Counter ? "A counter step reached its number." : "It reached your limit.");
+                        : lastEnd == EndReason.Counter ? "A counter step reached its number."
+                        : lastEnd == EndReason.MacroStop ? "A Stop step ended the macro." : "It reached your limit.");
             }
             CheckAutoLoad(running);
             if (Environment.TickCount - scheduleTick > 5000) { scheduleTick = Environment.TickCount; CheckSchedules(); }
@@ -5377,6 +5379,7 @@ namespace AC
             else if (lastEnd == EndReason.GameClosed) { status = "Stopped: the game closed."; sc = Color.FromArgb(255, 196, 77); }
             else if (lastEnd == EndReason.Picture) status = "Stopped: your stop picture appeared.";
             else if (lastEnd == EndReason.Counter) status = "Done! The counter reached its number.";
+            else if (lastEnd == EndReason.MacroStop) status = "Done! A Stop step ended the macro.";
             else if (lastEnd == EndReason.Error) { status = "Stopped by an error. Settings > Open logs"; sc = Theme.Danger1; }
             else if (lastEnd == EndReason.Frozen) { status = "Crash guard: the app froze, so the run stopped."; sc = Color.FromArgb(255, 196, 77); }
             else status = "Stopped. Press Start or " + startKey + " to go again.";

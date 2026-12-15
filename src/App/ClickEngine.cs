@@ -60,14 +60,15 @@ namespace AC
         public Point FailsafeCorner;
         public bool TimeSteps;        // keep a per-step timing report (off for tests)
         public bool Debug;            // step by step: wait for Next before every step
+        public Dictionary<string, double> StartVars;   // the macro's variables and their start values (Variables window)
         public bool RapidGuard = true; // crash guard: at most 200 clicks/keys a second, no spinning steps, stop if Autoclicker freezes
     }
 
-    enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4, Picture = 5, GameClosed = 6, Counter = 7, Frozen = 8 }
+    enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4, Picture = 5, GameClosed = 6, Counter = 7, Frozen = 8, MacroStop = 9 }
 
 #pragma warning disable 649, 169
     /// <summary>Sends mouse clicks on a background thread with precise timing.</summary>
-    static class ClickEngine
+    static partial class ClickEngine
     {
         [StructLayout(LayoutKind.Sequential)]
         struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
@@ -755,13 +756,17 @@ namespace AC
         {
             if (string.Equals(name, "round", StringComparison.OrdinalIgnoreCase)) return Rounds + 1;
             double v;
-            return vars != null && vars.TryGetValue(name, out v) ? v : 0;
+            if (vars != null && vars.TryGetValue(name, out v)) return v;
+            bool known;
+            v = BuiltIn(name ?? "", out known);
+            return v;
         }
 
         static void SetVarValue(string name, double v)
         {
             if (vars == null || double.IsNaN(v) || double.IsInfinity(v)) return;
             vars[name] = v;
+            ShareVars();
             if (Mine)
             {
                 varsText = string.Join("  ", vars.Take(4).Select(kv => kv.Key + " " + Vars.Show(kv.Value)));
@@ -894,7 +899,7 @@ namespace AC
         }
 
         /// <summary>Where to carry on after a "Run macro" step finishes the macro it plays.</summary>
-        class Frame { public MacroStep[] Steps; public int Return; public int[] Repeats, Counters; }
+        class Frame { public MacroStep[] Steps; public int Return; public int[] Repeats, Counters; public Shape Shape; public List<BFrame> Blocks; }
         const int MaxCallDepth = 8;   // a macro that runs itself (or a loop of them) stops going deeper here
 
         static void MacroLoop(ClickJob job)
@@ -918,6 +923,16 @@ namespace AC
             setName = new Dictionary<string, string>();
             varsText = "";
             varsAll = "";
+            ResetLive();
+            condCache = new Dictionary<string, Cond>();
+            shapes = null;
+            watchTick = null;
+            env = null;
+            foundAt = Point.Empty;
+            if (job.StartVars != null) foreach (var kv in job.StartVars) if (Vars.IsName(kv.Key)) SetVarValue(kv.Key, kv.Value);
+            var shape = ShapeOf(steps);
+            var blocks = new List<BFrame>();   // the blocks the run is inside (loops, Try, Actions)
+            curBlocks = blocks;
             bool needFinder = steps.Any(x => x.UsesPictures) || (job.SlotSteps != null && job.SlotSteps.Any(sl => sl != null && sl.Any(x => x.UsesPictures)));
             stepFinder = needFinder ? new ImageFinder() : null;
             int instant = 0;   // jumps in a row without a real step (stops a loop of If/Repeat from spinning)
@@ -952,8 +967,16 @@ namespace AC
                         burst = 0; burstSw.Restart();
                     }
                     else if (burstSw.ElapsedMilliseconds >= GuardStepWindowMs) { burst = 0; burstSw.Restart(); }
+                    if (shape.Any)
+                    {
+                        liveTop = frames.Count == 0;
+                        int w = WatcherDue(steps, shape, blocks, idx, job);   // Whenever: its check came true
+                        if (w >= 0) idx = w;
+                    }
                     var st = steps[idx];
-                    current = frames.Count == 0 ? idx : callAt;   // inside another macro: show the step that plays it
+                    current = frames.Count == 0 ? idx : callAt;
+                    liveTop = frames.Count == 0;
+                    stepFailed = false;   // inside another macro: show the step that plays it
                     stepNote = null;
                     if (debugOn && Mine && !st.Off)   // turned-off steps are skipped without stopping
                     {
@@ -965,9 +988,11 @@ namespace AC
                     long t0 = runSw.ElapsedTicks;                 // the run's clock stops while paused
 
                     int jump = -1;
+                    int logicNext = -1;   // a logic step's next step (-1: none ran)
                     try
                     {
-                        if (st.Off) { }   // turned off: skip it
+                        if (st.Off && st.Kind == StepKind.Block && shape.IsOpener(idx)) logicNext = Math.Min(n, shape.End[idx] + 1);   // a turned-off block is skipped whole
+                        else if (st.Off) { }   // turned off: skip it
                         else if (st.Kind == StepKind.RunMacro)
                         {
                             Interlocked.Increment(ref clicks);
@@ -975,14 +1000,23 @@ namespace AC
                             if (sub != null && sub.Length > 0 && frames.Count < MaxCallDepth)
                             {
                                 if (frames.Count == 0) callAt = idx;
-                                frames.Push(new Frame { Steps = steps, Return = idx + 1, Repeats = repeats, Counters = counters });
+                                frames.Push(new Frame { Steps = steps, Return = idx + 1, Repeats = repeats, Counters = counters, Shape = shape, Blocks = blocks });
                                 if (timeTop && timeAt >= 0 && timeAt < tRuns.Length) tRuns[timeAt]++;   // its time is added up while the other macro plays
                                 if (debugOn && Mine) debugLast = StepName(idx, frames.Count - 1) + ": playing the other macro, its steps come next";
                                 steps = sub; n = sub.Length; repeats = new int[n]; counters = new int[n];
+                                shape = ShapeOf(sub); blocks = new List<BFrame>(); curBlocks = blocks;
                                 idx = 0;
                                 if (++instant >= 50) { instant = 0; Thread.Sleep(5); }
                                 continue;
                             }
+                        }
+                        else if (Logic.IsLogic(st.Kind))
+                        {
+                            Interlocked.Increment(ref clicks);
+                            logicNext = RunLogic(steps, shape, idx, blocks, job, releaseHeld, pressHeld);
+                            if (logicNext == LogicStop) { End(EndReason.MacroStop); break; }
+                            if (logicNext != idx + 1) { if (++instant >= 50) { instant = 0; Thread.Sleep(5); } }
+                            else instant = 0;
                         }
                         else if (st.Kind == StepKind.FindAny)
                         {
@@ -1034,6 +1068,7 @@ namespace AC
                         if (++errCount >= 5) { End(EndReason.Error); break; }
                         stepNote = "went wrong, skipped";
                         jump = -1;
+                        stepFailed = true;
                         Thread.Sleep(50);
                     }
                     if (debugOn && Mine) debugLast = StepName(idx, frames.Count) + ": " + Outcome(st, jump, (runSw.ElapsedTicks - t0) * 1000.0 / Stopwatch.Frequency, counters[idx]);
@@ -1044,8 +1079,26 @@ namespace AC
                         tTotal[timeAt] += dt;
                         if (timeTop && dt > tMax[timeAt]) tMax[timeAt] = dt;
                     }
+                    if (stepFailed && shape.Any)
+                    {
+                        // a step inside a Try failed: go to its "If it fails" part
+                        int f = TryFail(steps, shape, blocks, idx);
+                        if (f >= 0) { jump = -1; logicNext = f; }
+                    }
+                    if (logicNext == LogicRestart) { blocks.Clear(); idx = n - 1; logicNext = -1; }
+                    if (logicNext >= 0 && logicNext != idx + 1)
+                    {
+                        if (logicNext >= n) idx = n - 1;   // past the end: the round ends as usual (below)
+                        else
+                        {
+                            idx = logicNext;
+                            if (job.MacroGapMs > 0 && !Logic.IsLogic(st.Kind)) SleepI(Scaled(job, Vary(job.MacroGapMs)));
+                            continue;
+                        }
+                    }
                     if (jump >= 0)
                     {
+                        if (shape.Any) Prune(blocks, shape, jump);
                         idx = jump;
                         if (++instant >= 50) { instant = 0; Thread.Sleep(5); }
                         if (job.MacroGapMs > 0) SleepI(Scaled(job, Vary(job.MacroGapMs)));
@@ -1058,21 +1111,24 @@ namespace AC
                         // the macro a "Run macro" step played is done: back to the step after it
                         var fr = frames.Pop();
                         steps = fr.Steps; n = steps.Length; repeats = fr.Repeats; counters = fr.Counters;
+                        shape = fr.Shape; blocks = fr.Blocks; curBlocks = blocks;
                         idx = fr.Return;
                     }
                     if (idx >= n)
                     {
                         idx = 0;
+                        blocks.Clear();   // a new round starts outside every block
                         if (roundSw.ElapsedMilliseconds < 10) Thread.Sleep(10);   // a macro of only empty waits must not spin
                         roundSw.Restart();
                         long r = Interlocked.Increment(ref rounds);
                         if (job.MaxRounds > 0 && r >= job.MaxRounds) { End(EndReason.Limit); break; }
                     }
-                    if (job.MacroGapMs > 0) SleepI(Scaled(job, Vary(job.MacroGapMs)));
+                    if (job.MacroGapMs > 0 && !Logic.IsLogic(st.Kind)) SleepI(Scaled(job, Vary(job.MacroGapMs)));
                 }
             }
             finally
             {
+                ShareVars();
                 if (Mine && job.TimeSteps)
                 {
                     double f = 1000.0 / Stopwatch.Frequency;
@@ -1208,6 +1264,7 @@ namespace AC
                 bool vis = ImageOnScreen(st, job, out c);
                 if (st.Button == 0 ? vis : !vis)
                 {
+                    if (vis) foundAt = c;
                     stepNote = vis ? "found it at " + c.X + ", " + c.Y : "it's gone";
                     if (vis && st.Count == 1)
                     {
@@ -1221,7 +1278,7 @@ namespace AC
                     }
                     return;
                 }
-                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "gave up, the time limit passed"; return; }
+                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "gave up, the time limit passed"; stepFailed = true; return; }
                 SleepI(40);
             }
         }
@@ -1259,11 +1316,12 @@ namespace AC
                         PressN(0, job.Double, Math.Max(50, Vary(50)));
                         Thread.Sleep(40);
                     }
+                    foundAt = c;
                     var hit = branches.FirstOrDefault(b => b.Name == which.Name);
                     stepNote = "found \"" + which.Name + "\"" + (st.Count == 1 ? " and clicked it" : "");
                     return hit != null ? hit.Target : 0;
                 }
-                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "gave up, the time limit passed"; return 0; }
+                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "gave up, the time limit passed"; stepFailed = true; return 0; }
                 SleepI(40);
             }
             return 0;
@@ -1326,7 +1384,7 @@ namespace AC
                     return;
                 }
                 if (st.Button == 2) { stepNote = "\"" + name + "\" isn't open, carried on"; return; }
-                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "\"" + name + "\" didn't open in time, gave up"; return; }
+                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "\"" + name + "\" didn't open in time, gave up"; stepFailed = true; return; }
                 SleepI(150);
             }
         }
@@ -1341,7 +1399,7 @@ namespace AC
                 int c = ReadPixel(st.X, st.Y);
                 bool same = ColorNear(c, st.Color, 36);
                 if (c >= 0 && (st.Button == 0 ? same : !same)) { stepNote = st.Button == 0 ? "the color matched" : "the color changed"; return; }
-                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "gave up, the time limit passed"; return; }
+                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "gave up, the time limit passed"; stepFailed = true; return; }
                 Thread.Sleep(15);
             }
         }

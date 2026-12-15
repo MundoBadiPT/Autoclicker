@@ -416,7 +416,7 @@ namespace AC
             return Theme.Kinds[Math.Min(i, Theme.Kinds.Length - 1)];
         }
 
-        public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color", "Image", "If", "Counter", "Find any", "Run macro", "Set", "Read", "Window" };
+        public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color", "Image", "If", "Counter", "Find any", "Run macro", "Set", "Read", "Window", "Block", "Branch", "End", "Jump", "Call" };
         /// <summary>A macro's name by its number (set by the main window), for "Run macro" steps.</summary>
         public static Func<int, string> SlotName = k => "Macro " + (k + 1);
         static readonly string[] BtnNames = { "Left", "Right", "Middle" };
