@@ -430,6 +430,8 @@ namespace AC
         public static readonly int[] PicBoxPx = { 48, 96, 160 };
         public int HkSession;                     // load the next saved session (0 = none)
         public string SkipVersion = "";
+        public bool BgCheck = true;               // the scheduled task checks for updates while the app is closed
+        public string BgNotified = "";           // the version the background check already showed a notification for
         public long StatClicks, StatMs, StatFinds, StatRuns;
         public string StatSince = "";
         public bool OnTop = true;
@@ -646,6 +648,8 @@ namespace AC
                     case "autoLoad": AutoLoad = v == "1"; break;
                     case "autoUpdate": AutoUpdate = v == "1"; break;
                     case "skipVersion": SkipVersion = v; break;
+                    case "bgCheck": BgCheck = v == "1"; break;
+                    case "bgNotified": BgNotified = v; break;
                     case "statClicks": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatClicks = l; break; }
                     case "statMs": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatMs = l; break; }
                     case "statFinds": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatFinds = l; break; }
@@ -890,7 +894,7 @@ namespace AC
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + SavedThemeIdx, "useOwnTheme=" + (ThemeIdx == Theme.CustomIndex ? 1 : 0),
                     "ownTheme=" + (OwnTheme == null ? "" : OwnTheme.Code), "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
-                    "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion,
+                    "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion, "bgCheck=" + (BgCheck ? 1 : 0), "bgNotified=" + BgNotified,
                     "stopGameClosed=" + (StopGameClosed ? 1 : 0), "themeAuto=" + ThemeAuto, "uiScale=" + UiScale, "lastUpdateCheck=" + LastUpdateCheck,
                     "statClicks=" + StatClicks, "statMs=" + StatMs, "statFinds=" + StatFinds, "statRuns=" + StatRuns,
                     "statSince=" + StatSince
