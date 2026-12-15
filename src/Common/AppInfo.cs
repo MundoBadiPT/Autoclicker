@@ -12,7 +12,7 @@ namespace AC
         public const string Name = "Autoclicker";
         public const string Author = "MundoBadi";
         public const string Title = Name + " by " + Author;
-        public const string Version = "1.29.2";
+        public const string Version = "1.29.3";
         public const string Repo = "MundoBadiPT/Autoclicker";
         public const string RepoUrl = "https://github.com/" + Repo;
 
