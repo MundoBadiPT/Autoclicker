@@ -553,7 +553,9 @@ namespace AC
             finally { Cursor = Cursors.Default; }
             testAllCount++;
             tileGrid.Invalidate();
-            Flash(found == 0 ? "None of them is on screen right now" : found + " of " + list.Count + " found on screen now");
+            int away = list.Count(t => { PicNote n; return picNotes.TryGetValue(t.Path, out n) && n.Kind == 3 && (n.Text.StartsWith("On screen") || n.Text.StartsWith("Outside")); });
+            string more = away == 0 ? "" : ". " + away + " more " + (away == 1 ? "is" : "are") + " on screen outside where it looks";
+            Flash((found == 0 ? (away == 0 ? "None of them is on screen right now" : "None of them is where it looks right now") : found + " of " + list.Count + " found on screen now") + more);
         }
 
         bool TestPicture(ImageFinder f, Template t)
@@ -571,9 +573,33 @@ namespace AC
             }
             if (segLevel.SelectedIndex < 2 && f.Find(one, area, 2, ex, out c, out w))
                 picNotes[t.Path] = new PicNote { Text = "Only with Loose · " + f.LastScore + "%", Kind = 3 };
+            else if (area != SystemInformation.VirtualScreen && f.Find(one, SystemInformation.VirtualScreen, segLevel.SelectedIndex, ex, out c, out w))
+            {
+                // it's on screen, just not where the tab looks (often: the game is on the other screen)
+                string n = ScreenNumberAt(c);
+                picNotes[t.Path] = new PicNote { Text = (n != null && PointMap.Screens.Length > 1 ? "On screen " + n + ", outside " : "Outside ") + (cfg.Opt(t.Name).Area.IsEmpty ? "Look in" : "its box"), Kind = 3 };
+                Marker.Ping(c);
+            }
             else
                 picNotes[t.Path] = new PicNote { Text = "Not on screen", Kind = 2 };
             return false;
+        }
+
+        /// <summary>The Windows number of the screen a point is on (null if none).</summary>
+        static string ScreenNumberAt(Point p)
+        {
+            var s = PointMap.Screens; var nums = PointMap.ScreenNumbers;
+            for (int i = 0; i < s.Length && i < nums.Length; i++) if (s[i].Contains(p)) return nums[i];
+            return null;
+        }
+
+        /// <summary>What Test found for a picture that wasn't found where the tab looks, for a message.</summary>
+        string MissText(Template t)
+        {
+            PicNote n;
+            if (picNotes.TryGetValue(t.Path, out n) && n.Kind == 3 && n.Text.StartsWith("On screen")) return "\"" + t.Name + "\" is " + n.Text.Replace("On screen", "on screen") + ". Change Look in to find it there.";
+            if (picNotes.TryGetValue(t.Path, out n) && n.Kind == 3 && n.Text.StartsWith("Outside")) return "\"" + t.Name + "\" is on screen, but " + n.Text.ToLowerInvariant() + ".";
+            return "\"" + t.Name + "\" isn't on screen right now";
         }
 
         // ---- a picture's menu
@@ -587,7 +613,7 @@ namespace AC
             AddItem(m, cfg.IsImgOn(t.Name) ? "Turn off" : "Turn on", () => TogglePicture(t));
             AddItem(m, "Test now", () =>
             {
-                try { using (var f = new ImageFinder()) Flash(TestPicture(f, t) ? "Found \"" + t.Name + "\"" : "\"" + t.Name + "\" isn't on screen right now"); }
+                try { using (var f = new ImageFinder()) Flash(TestPicture(f, t) ? "Found \"" + t.Name + "\"" : MissText(t)); }
                 catch (Exception ex) { Flash("Couldn't look at the screen: " + ex.Message); }
                 tileGrid.Invalidate();
             });
