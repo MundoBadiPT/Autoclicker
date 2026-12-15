@@ -58,16 +58,45 @@ namespace AC
             "VARIABLES\r\n" +
             "set gold = gold + 10     set count++\r\n" +
             "read hp from 10,20 to 110,60\r\n" +
-            "read hp from 10,20 to 110,60 percent\r\n";
+            "read hp from 10,20 to 110,60 percent\r\n" +
+            "\r\n" +
+            "BLOCKS (steps go inside, until end)\r\n" +
+            "if hp < 30               elseif image \"Boss\"\r\n" +
+            "else                     end\r\n" +
+            "loop 5    loop forever   loop i from 1 to 10\r\n" +
+            "while hp > 30 limit 60s  until gold >= 1000 limit 2h\r\n" +
+            "waituntil front \"Roblox\" limit 30s   timedout\r\n" +
+            "random    option 60      option 40\r\n" +
+            "choose picture click limit 10s   case \"Claim\"\r\n" +
+            "choose value round       case 3    else\r\n" +
+            "try       iffails\r\n" +
+            "action Heal              call Heal     return\r\n" +
+            "whenever hp < 30 every 250ms\r\n" +
+            "break     next     stop     restart\r\n" +
+            "\r\n" +
+            "CHECKS (for if, elseif, while, until, waituntil, whenever)\r\n" +
+            "image \"Boss\"   color 400,300 #FF8800   window \"Roblox\"\r\n" +
+            "front \"Roblox\"   key Shift   mouse in 0,0 200,200\r\n" +
+            "number 10,20 110,60 < 30   chance 30   every 5\r\n" +
+            "clock 18:00-22:00   hp < 30   seconds > 600   lap = 3\r\n" +
+            "Join them: not, and, or, ( ). Like: image \"Boss\" and not key Shift\r\n";
 
         // ---------------- steps -> text ----------------
 
         public static string ToText(IList<MacroStep> steps)
         {
             var sb = new StringBuilder();
-            foreach (var st in steps) sb.Append(Line(st)).Append("\r\n");
+            var sh = Logic.Build(steps);
+            for (int i = 0; i < steps.Count; i++)
+                sb.Append(new string(' ', 4 * Math.Min(12, sh.Depth[i]))).Append(Line(steps[i])).Append("\r\n");   // blocks are indented
             return sb.ToString();
         }
+
+        /// <summary>A key by its name ("Shift", "Left Ctrl", "F5"), or -1.</summary>
+        public static int KeyCode(string name) { return KeyByName(name ?? ""); }
+
+        /// <summary>A key's name that reads back as the same key.</summary>
+        public static string KeyWordOf(int vk) { return KeyWord(vk); }
 
         public static string Line(MacroStep st)
         {
@@ -146,6 +175,38 @@ namespace AC
                 case StepKind.SetVar: return "set " + (st.Text ?? "").Trim();
                 case StepKind.ReadNumber: return "read " + Name(st.Text) + " from " + (st.At ? Pt(true, st.X, st.Y) + " to " + Pt(true, st.X2, st.Y2) : "?") + (st.Button == 1 ? " percent" : "");
                 case StepKind.WaitWindow: return "window " + Q(st.Text) + (st.Button == 2 ? " front" : st.Button == 1 ? " wait+front" : " wait") + (st.Button != 2 ? Limit(st.Ms) : "");
+                case StepKind.Block:
+                {
+                    string c = (st.Text ?? "").Trim();
+                    switch (Logic.BT(st))
+                    {
+                        case BlockType.If: return "if " + c;
+                        case BlockType.Loop: return st.X == 2 ? "loop " + (Vars.IsName(c) ? c : "i") + " from " + st.Y.ToString(Inv) + " to " + st.X2.ToString(Inv) : st.Count <= 0 ? "loop forever" : "loop " + st.Count.ToString(Inv);
+                        case BlockType.While: return "while " + c + Limit(st.Ms);
+                        case BlockType.Until: return "until " + c + Limit(st.Ms);
+                        case BlockType.WaitUntil: return "waituntil " + c + Limit(st.Ms);
+                        case BlockType.Random: return "random";
+                        case BlockType.Choose: return st.X == 1 ? "choose picture" + (st.Vk == 1 ? " click" : "") + Limit(st.Ms) : "choose value " + (c.Length > 0 ? c : "0");
+                        case BlockType.Try: return "try";
+                        case BlockType.Action: return "action " + Name(c);
+                        case BlockType.Whenever: return "whenever " + c + (st.Ms > 0 ? " every " + Ms(st.Ms) : "");
+                    }
+                    break;
+                }
+                case StepKind.Branch:
+                    switch (Logic.RT(st))
+                    {
+                        case BranchType.ElseIf: return "elseif " + (st.Text ?? "").Trim();
+                        case BranchType.Else: return "else";
+                        case BranchType.TimedOut: return "timedout";
+                        case BranchType.IfFails: return "iffails";
+                        case BranchType.Option: return "option " + Math.Max(0, st.Count).ToString(Inv);
+                        case BranchType.Case: return "case " + (st.X == 1 ? Q(st.Text) : (st.Text ?? "").Trim());
+                    }
+                    break;
+                case StepKind.End: return "end";
+                case StepKind.Jump: return new[] { "break", "next", "stop", "restart", "return" }[(int)Logic.JT(st)];
+                case StepKind.Call: return "call " + Name((st.Text ?? "").Trim());
             }
             return "// unknown step";
         }
@@ -183,9 +244,57 @@ namespace AC
                 if (st.Kind == StepKind.Repeat && string.IsNullOrEmpty(st.Goto) && st.Target > Math.Max(1, k))
                 { errLine = lineOf[k]; error = "Repeat goes back to an earlier step"; return false; }
             }
+            // blocks must be whole: every If has its end, no Else outside an If
+            var sh = Logic.Build(steps);
+            var bad = sh.Problems.FirstOrDefault(p => p.Error);
+            if (bad != null)
+            {
+                errLine = bad.Step >= 0 && bad.Step < lineOf.Count ? lineOf[bad.Step] : lines.Length;
+                error = bad.Text.Contains(": ") ? bad.Text.Substring(bad.Text.IndexOf(": ", StringComparison.Ordinal) + 2) : bad.Text;
+                error = char.ToUpperInvariant(error[0]) + error.Substring(1);
+                return false;
+            }
             MacroStep.ResolveJumps(steps);
             MacroStep.BindJumps(steps);
             return true;
+        }
+
+        /// <summary>A condition with an optional " limit 30s" (or " every 250ms") at its end.</summary>
+        static string CondWithTime(string rest, string word, out int ms)
+        {
+            ms = 0;
+            int at = LastWord(rest, word);
+            if (at > 0)
+            {
+                string tail = rest.Substring(at + word.Length).Trim();
+                int a;
+                try
+                {
+                    ParseLongTime(tail, out a);
+                    ms = a;
+                    rest = rest.Substring(0, at).Trim();
+                }
+                catch (Bad) { }
+            }
+            Cond c; string err;
+            rest = rest.Trim();
+            if (!Logic.TryParseCond(rest, out c, out err)) throw new Bad(err);
+            return rest;
+        }
+
+        /// <summary>"500ms", "30s", "10m", "2h" (one time, up to a day).</summary>
+        static void ParseLongTime(string w, out int ms)
+        {
+            string t = (w ?? "").Trim().ToLowerInvariant();
+            if (t.Length == 0 || t.Contains(" ")) throw new Bad("Write a time like 30s");
+            double mul = 1;
+            if (t.EndsWith("ms", StringComparison.Ordinal)) t = t.Substring(0, t.Length - 2);
+            else if (t.EndsWith("s", StringComparison.Ordinal)) { t = t.Substring(0, t.Length - 1); mul = 1000; }
+            else if (t.EndsWith("m", StringComparison.Ordinal) || t.EndsWith("min", StringComparison.Ordinal)) { t = t.TrimEnd('n', 'i', 'm'); mul = 60000; }
+            else if (t.EndsWith("h", StringComparison.Ordinal)) { t = t.Substring(0, t.Length - 1); mul = 3600000; }
+            double x;
+            if (!double.TryParse(t, NumberStyles.Float, Inv, out x) || x < 0) throw new Bad("\"" + w + "\" isn't a time: write 30s, 10m or 2h");
+            ms = (int)Math.Round(Math.Min(x * mul, 86400000));
         }
 
         /// <summary>Reads the words of one line.</summary>
@@ -458,10 +567,17 @@ namespace AC
                 }
                 case "if":
                 {
-                    st.Kind = StepKind.If;
                     string rest = r.Rest;
                     int g = LastWord(rest, "goto");
-                    if (g < 0) throw new Bad("Write where it goes: if ... goto 5");
+                    if (g < 0)
+                    {
+                        // no "goto": an If block (its steps follow, until else / end)
+                        int ms0;
+                        st.Kind = StepKind.Block; st.Button = (int)BlockType.If;
+                        st.Text = CondWithTime(rest, "\u0001", out ms0);
+                        return st;
+                    }
+                    st.Kind = StepKind.If;
                     var cond = new Rd(rest.Substring(0, g));
                     var tail = new Rd(rest.Substring(g + 4));
                     if (cond.Is("image")) { st.Button = 0; st.Text = cond.Quoted(); Done(cond); }
@@ -538,6 +654,78 @@ namespace AC
                     Done(r);
                     break;
                 }
+                case "while": case "until": case "waituntil": case "whenever": case "elseif":
+                {
+                    string rest = r.Rest;
+                    int ms;
+                    if (cmd == "elseif") { st.Kind = StepKind.Branch; st.Button = (int)BranchType.ElseIf; st.Text = CondWithTime(rest, "\u0001", out ms); return st; }
+                    st.Kind = StepKind.Block;
+                    st.Button = (int)(cmd == "if" ? BlockType.If : cmd == "while" ? BlockType.While : cmd == "until" ? BlockType.Until : cmd == "waituntil" ? BlockType.WaitUntil : BlockType.Whenever);
+                    st.Text = CondWithTime(rest, cmd == "whenever" ? "every" : cmd == "if" ? "\u0001" : "limit", out ms);
+                    st.Ms = ms;
+                    return st;
+                }
+                case "loop":
+                {
+                    st.Kind = StepKind.Block; st.Button = (int)BlockType.Loop;
+                    if (r.End) { st.Count = 0; break; }
+                    if (r.Is("forever")) { st.Count = 0; Done(r); break; }
+                    string w = r.PeekWord();
+                    int cnt;
+                    if (int.TryParse(w, NumberStyles.Integer, Inv, out cnt)) { r.Word(); r.Is("times"); st.Count = Math.Max(0, Math.Min(1000000, cnt)); Done(r); break; }
+                    string name = r.Word();
+                    if (!Vars.IsName(name)) throw new Bad("Write  loop 5,  loop forever  or  loop i from 1 to 10");
+                    r.Expect("from");
+                    st.X = 2; st.Text = name;
+                    st.Y = r.Int(-1000000, 1000000, "where it starts");
+                    r.Expect("to");
+                    st.X2 = r.Int(-1000000, 1000000, "where it ends");
+                    Done(r);
+                    break;
+                }
+                case "random": st.Kind = StepKind.Block; st.Button = (int)BlockType.Random; Done(r); break;
+                case "try": st.Kind = StepKind.Block; st.Button = (int)BlockType.Try; Done(r); break;
+                case "choose":
+                {
+                    st.Kind = StepKind.Block; st.Button = (int)BlockType.Choose;
+                    if (r.Is("picture") || r.Is("image"))
+                    {
+                        st.X = 1;
+                        if (r.Is("click")) st.Vk = 1;
+                        if (r.Is("limit")) { int ms; ParseLongTime(r.Word(), out ms); st.Ms = ms; }
+                        Done(r);
+                    }
+                    else
+                    {
+                        r.Is("value");
+                        st.X = 0; st.Text = r.Rest.Trim();
+                        if (st.Text.Length == 0) throw new Bad("Choose by what? Like  choose value round");
+                    }
+                    break;
+                }
+                case "action": case "call":
+                {
+                    st.Kind = cmd == "action" ? StepKind.Block : StepKind.Call;
+                    if (cmd == "action") st.Button = (int)BlockType.Action;
+                    st.Text = r.StartsQuote ? r.Quoted() : r.Word();
+                    Done(r);
+                    break;
+                }
+                case "option": st.Kind = StepKind.Branch; st.Button = (int)BranchType.Option; st.Count = r.End ? 50 : r.Int(0, 1000000, "the weight"); Done(r); break;
+                case "case":
+                    st.Kind = StepKind.Branch; st.Button = (int)BranchType.Case;
+                    if (r.StartsQuote) { st.X = 1; st.Text = r.Quoted(); Done(r); }
+                    else { st.X = 0; st.Text = r.Rest.Trim(); if (st.Text.Length == 0) throw new Bad("Write the value, like  case 3"); }
+                    break;
+                case "else": st.Kind = StepKind.Branch; st.Button = (int)BranchType.Else; Done(r); break;
+                case "timedout": st.Kind = StepKind.Branch; st.Button = (int)BranchType.TimedOut; Done(r); break;
+                case "iffails": st.Kind = StepKind.Branch; st.Button = (int)BranchType.IfFails; Done(r); break;
+                case "end": st.Kind = StepKind.End; Done(r); break;
+                case "break": case "next": case "stop": case "restart": case "return":
+                    st.Kind = StepKind.Jump;
+                    st.Button = (int)(cmd == "break" ? JumpType.Break : cmd == "next" ? JumpType.Next : cmd == "stop" ? JumpType.Stop : cmd == "restart" ? JumpType.Restart : JumpType.Return);
+                    Done(r);
+                    break;
                 default:
                     throw new Bad("Don't know \"" + cmd + "\". Steps start with press, hold, down, up, type, wait, click, move, scroll, drag, repeat, waitcolor, waitimage, if, counter, findany, run, set, read or window");
             }

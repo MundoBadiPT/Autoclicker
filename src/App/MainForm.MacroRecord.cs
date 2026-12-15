@@ -109,6 +109,8 @@ namespace AC
 
             // while this macro plays: the round, the step and the time left, where the summary is
             bool live = running && runMacro && runSlot == cfg.CurSlot && wait == 0;
+            UpdateLogicLive(running && runMacro && runSlot == cfg.CurSlot);
+            if (varsForm != null && !varsForm.IsDisposed && varsForm.Visible) varsForm.Tick(running);
             if (live)
             {
                 long r = ClickEngine.Rounds;

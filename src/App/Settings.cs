@@ -34,7 +34,8 @@ namespace AC
         }
     }
 
-    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14, FindAny = 15, RunMacro = 16, SetVar = 17, ReadNumber = 18, WaitWindow = 19 }
+    enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14, FindAny = 15, RunMacro = 16, SetVar = 17, ReadNumber = 18, WaitWindow = 19,
+        Block = 20, Branch = 21, End = 22, Jump = 23, Call = 24 }   // logic blocks (see Logic.cs)
 
     /// <summary>One picture's own Find image options. Defaults do what older versions did.</summary>
     class PicOpt
@@ -150,10 +151,12 @@ namespace AC
         {
             if (NeedsImage) return string.IsNullOrEmpty(Text) ? new string[0] : new[] { Text };
             if (Kind == StepKind.FindAny) return Branches().Select(b => b.Name);
+            if (Logic.HasCond(this)) return Logic.CondPictures(Text);
+            if (Kind == StepKind.Branch && Button == (int)BranchType.Case && X == 1) return string.IsNullOrEmpty(Text) ? new string[0] : new[] { Text };
             return new string[0];
         }
 
-        public bool UsesPictures { get { return NeedsImage || Kind == StepKind.FindAny; } }
+        public bool UsesPictures { get { return NeedsImage || Kind == StepKind.FindAny || ((Logic.HasCond(this) || Kind == StepKind.Branch) && Pictures().Any()); } }
 
         /// <summary>Steps that go to another step: Repeat, If, Counter.</summary>
         public bool IsJump { get { return Kind == StepKind.Repeat || Kind == StepKind.If || Kind == StepKind.Counter; } }
@@ -370,7 +373,10 @@ namespace AC
         public List<MacroStep>[] Slots = Enumerable.Range(0, SlotCount).Select(i => new List<MacroStep>()).ToArray();
         public string[] SlotNames = Enumerable.Range(1, SlotCount).Select(i => "Macro " + i).ToArray();
         public int[] SlotKeys = new int[SlotCount];
+        /// <summary>Each macro's variables and the values they start each run with: "hp=100;bag=0".</summary>
+        public string[] SlotVars = Enumerable.Repeat("", SlotCount).ToArray();
         public int CurSlot;
+        public string Vars0 { get { return SlotVars[CurSlot] ?? ""; } set { SlotVars[CurSlot] = value ?? ""; } }
         /// <summary>The macro being edited and played with Start (the current slot).</summary>
         public List<MacroStep> Steps
         {
@@ -529,6 +535,8 @@ namespace AC
                 if (slot >= 0) { if (v.Length > 0) SlotNames[slot] = v.Length > 24 ? v.Substring(0, 24) : v; continue; }
                 slot = SlotOf(k, "slotKey", false);
                 if (slot >= 0) { if (isInt) SlotKeys[slot] = n; continue; }
+                slot = SlotOf(k, "slotVars", false);
+                if (slot >= 0) { SlotVars[slot] = v.Length > 2000 ? v.Substring(0, 2000) : v; continue; }
                 switch (k)
                 {
                     case "mode": if (isInt) Mode = Math.Max(0, Math.Min(4, n)); break;
@@ -717,7 +725,7 @@ namespace AC
                 var f = part.Split(',');
                 if (f.Length < 6) continue;
                 int k, vk, mods, ms, btn;
-                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > (int)StepKind.WaitWindow) continue;
+                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > (int)StepKind.Call) continue;
                 int.TryParse(f[1], NumberStyles.Integer, Inv, out vk);
                 int.TryParse(f[2], NumberStyles.Integer, Inv, out mods);
                 int.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
@@ -739,6 +747,9 @@ namespace AC
                 if (st.Kind == StepKind.ReadNumber) st.Button = btn == 1 ? 1 : 0;
                 if (st.Kind == StepKind.Counter) st.Button = btn == 1 ? 1 : 0;
                 if (st.Kind == StepKind.RunMacro) st.Count = Math.Min(SlotCount - 1, st.Count);
+                if (st.Kind == StepKind.Block) st.Button = Math.Max(0, Math.Min(9, btn));
+                if (st.Kind == StepKind.Branch) st.Button = Math.Max(0, Math.Min(5, btn));
+                if (st.Kind == StepKind.Jump) st.Button = Math.Max(0, Math.Min(4, btn));
                 list.Add(st);
             }
             MacroStep.ResolveJumps(list);
@@ -857,6 +868,7 @@ namespace AC
                 lines.Add((i == 0 ? "macro" : "macro" + (i + 1)) + "=" + StepsText(Slots[i]));
                 lines.Add("slotName" + (i + 1) + "=" + OneLine(SlotNames[i]));
                 lines.Add("slotKey" + (i + 1) + "=" + SlotKeys[i]);
+                if (!string.IsNullOrEmpty(SlotVars[i])) lines.Add("slotVars" + (i + 1) + "=" + OneLine(SlotVars[i]));
             }
             return lines;
         }
@@ -1086,7 +1098,7 @@ namespace AC
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx;
             BreakOn = s.BreakOn; BreakEveryMin = s.BreakEveryMin; BreakForMin = s.BreakForMin;
             FollowWin = s.FollowWin; WinApp = s.WinApp; WinRect = s.WinRect;
-            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; }
+            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; }
             CurSlot = s.CurSlot; MacroGapMs = s.MacroGapMs; MacroSpeed = s.MacroSpeed;
             StopImgOn = s.StopImgOn; StopImg = s.StopImg;
         }

@@ -28,6 +28,7 @@ namespace AC
             int at = stepList.SelectedCount > 0 ? stepList.Selected.Max() + 1 : cfg.Steps.Count;
             var p = new StepPalette(at < cfg.Steps.Count ? "ADD A STEP BELOW STEP " + at : "ADD A STEP AT THE END", -1);
             p.Picked += k => BeginInvoke(new Action(() => InsertStepAt(at, k)));
+            p.PickedBlock += c => BeginInvoke(new Action(() => InsertLogicAt(at, c)));
             StepPalette.ShowAt(btnAddStep, PaletteSpot(btnAddStep, p), p);
         }
 
@@ -64,6 +65,7 @@ namespace AC
             SetStepKind(at, kind);
             if (undoStack.Count > undo) undoStack.RemoveAt(undoStack.Count - 1);   // one Undo takes the whole insert back
             UpdateUndoButton();
+            if (kind == StepKind.SetVar) BuildSetStep(at, true);
         }
 
         /// <summary>The step's kind was clicked: the same picker, to change it.</summary>
@@ -86,6 +88,7 @@ namespace AC
             int at = row.Index + 1;
             var p = new StepPalette("INSERT A STEP BELOW STEP " + (row.Index + 1), -1);
             p.Picked += k => BeginInvoke(new Action(() => InsertStepAt(at, k)));
+            p.PickedBlock += c => BeginInvoke(new Action(() => InsertLogicAt(at, c)));
             var sc = row.PointToScreen(Point.Empty);
             var wa = Screen.FromControl(this).WorkingArea;
             int y = row.Height;
@@ -123,7 +126,7 @@ namespace AC
                 {
                     bool allOff = pick.All(i => cfg.Steps[i].Off);
                     stepBar.Label = pick.Count + " picked";
-                    stepBar.Items = new[] { allOff ? "Turn on" : "Turn off", "Duplicate", "Wrap in repeat", "Waits ×", "Delete" };
+                    stepBar.Items = new[] { allOff ? "Turn on" : "Turn off", "Duplicate", "Put in block", "Waits ×", "Delete" };
                     stepBarActs = new[] { ActOff, ActDup, ActWrap, ActWaits, ActDelete };
                 }
                 stepBar.Danger = stepBarActs.Select(a => a == ActDelete).ToArray();
@@ -153,7 +156,7 @@ namespace AC
                 case ActDup: if (pick.Count == 1) DuplicateStep(pick[0]); else DuplicateSelected(); break;
                 case ActDelete: DeleteSteps(pick); break;
                 case ActOff: SetStepsOff(pick, !pick.All(i => cfg.Steps[i].Off)); break;
-                case ActWrap: WrapInRepeat(pick); break;
+                case ActWrap: ShowWrapMenu(stepBar, new Point(stepBar.Width / 2 - Theme.S(60), -Theme.S(8) - Theme.S(8 * 34)), pick); break;
                 case ActWaits: ShowWaitsMenu(pick); break;
             }
         }

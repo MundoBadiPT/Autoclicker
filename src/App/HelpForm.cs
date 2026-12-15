@@ -6,7 +6,7 @@ using System.Windows.Forms;
 namespace AC
 {
     /// <summary>
-    /// The help hub: two hands-on tours (Macro, Image) as big tiles on top, and a short guide to every other part below.
+    /// The help hub: three hands-on tours (Macro, Image, Logic) as big tiles on top, and a short guide to every other part below.
     /// <see cref="Picked"/> says which tour to start when it closes (-1: none).
     /// </summary>
     class HelpForm : Form
@@ -42,7 +42,8 @@ namespace AC
             new Sec { Glyph = "image", Title = "Image tab", Lines = new[] {
                 "Finds pictures on your screen and clicks them. Take the Image tour above to learn it hands-on." } },
             new Sec { Glyph = "record", Title = "Macro tab", Lines = new[] {
-                "Keyboard and mouse macros, " + Settings.SlotCount + " per session. Take the Macro tour above to build your first one." } },
+                "Keyboard and mouse macros, " + Settings.SlotCount + " per session. Take the Macro tour above to build your first one.",
+                "Blocks make it decide: If / Else, Loop, Wait until, Random and more. The Logic tour shows how." } },
             new Sec { Glyph = "bookmark", Title = "Sessions tab", Lines = new[] {
                 "A session saves your whole setup. Click a row to load it; the bar on top shows unsaved changes.",
                 "Star, sort, search, and filter by game. The ··· button opens a session's page: notes, schedule, auto-load and stats.",
@@ -85,22 +86,31 @@ namespace AC
             Controls.Add(close);
 
             // the two tours: big tiles, first thing you see (Fitts: large, together, near the top)
+            const int TileW = 170, TileGap = 11;
             var macro = new TourTile
             {
                 Glyph = "keyboard", Title = "Macro tour", Sub = "Build a practice macro: add steps, loop them, record and play.",
-                Meta = "Hands-on  ·  about 3 min", Done = (tours & 4) != 0, Bright = suggest == 0
+                Meta = "3 min", Done = (tours & 4) != 0, Bright = suggest == 0
             };
-            macro.Bounds = new Rectangle(Theme.S(24), Theme.S(84), Theme.S(260), Theme.S(140));
+            macro.Bounds = new Rectangle(Theme.S(24), Theme.S(84), Theme.S(TileW), Theme.S(140));
             macro.Pressed += (s, e) => { Picked = 0; Close(); };
             Controls.Add(macro);
             var image = new TourTile
             {
                 Glyph = "image", Title = "Image tour", Sub = "Capture a picture, test it, and choose where and how it clicks.",
-                Meta = "Hands-on  ·  about 3 min", Done = (tours & 8) != 0, Bright = suggest == 1
+                Meta = "3 min", Done = (tours & 8) != 0, Bright = suggest == 1
             };
-            image.Bounds = new Rectangle(Theme.S(W - 24 - 260), Theme.S(84), Theme.S(260), Theme.S(140));
+            image.Bounds = new Rectangle(Theme.S(24 + TileW + TileGap), Theme.S(84), Theme.S(TileW), Theme.S(140));
             image.Pressed += (s, e) => { Picked = 1; Close(); };
             Controls.Add(image);
+            var logic = new TourTile
+            {
+                Glyph = "route", Title = "Logic tour", Sub = "If / Else, loops, waits, variables: macros that decide.",
+                Meta = "3 min", Done = (tours & 16) != 0, Bright = false
+            };
+            logic.Bounds = new Rectangle(Theme.S(W - 24 - TileW), Theme.S(84), Theme.S(TileW), Theme.S(140));
+            logic.Pressed += (s, e) => { Picked = 2; Close(); };
+            Controls.Add(logic);
 
             var panel = new ScrollPanel();
             panel.Bounds = new Rectangle(Theme.S(24), Theme.S(270), Theme.S(W - 48) + Theme.S(8), Theme.S(H - 270 - 64));
@@ -141,7 +151,7 @@ namespace AC
                 new RectangleF(Theme.SF(60), Theme.SF(14), Theme.SF(W - 110), Theme.SF(26)), StringAlignment.Near);
             Theme.DrawText(g, "LEARN BY DOING", Theme.F(10.5f, true), Theme.Muted,
                 new RectangleF(Theme.SF(24), Theme.SF(58), Theme.SF(200), Theme.SF(20)), StringAlignment.Near);
-            Theme.DrawText(g, "The tour lights up each part of the real window. You try it, it checks.", Theme.F(11.5f), Theme.Faint,
+            Theme.DrawText(g, "Each tour lights up the real window. You try it, it checks.", Theme.F(11.5f), Theme.Faint,
                 new RectangleF(Theme.SF(150), Theme.SF(58), Theme.SF(W - 174), Theme.SF(20)), StringAlignment.Far);
             Theme.DrawText(g, "EVERYTHING ELSE, IN SHORT", Theme.F(10.5f, true), Theme.Muted,
                 new RectangleF(Theme.SF(24), Theme.SF(242), Theme.SF(300), Theme.SF(20)), StringAlignment.Near);

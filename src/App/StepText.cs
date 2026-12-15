@@ -11,6 +11,7 @@ namespace AC
 
         public static string Describe(MacroStep st, Func<int, string> slotName)
         {
+            if (Logic.IsLogic(st.Kind)) return Logic.Describe(st);
             string what;
             switch (st.Kind)
             {

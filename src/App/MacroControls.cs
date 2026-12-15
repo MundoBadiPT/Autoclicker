@@ -98,6 +98,13 @@ namespace AC
             unsure = false;
             if (st == null || st.Count == 0) return 0;
             speed = speed <= 0 ? 1 : speed;
+            {
+                // blocks: walk them (loops count their laps, If its first branch)
+                double sp = speed;
+                bool u;
+                var blk = Logic.EstimateMs(st, s => StepMs(s, gapMs, sp), out u);
+                if (blk.HasValue) { unsure = u || st.Any(s => !s.Off && (s.Kind == StepKind.Repeat || s.Kind == StepKind.If || s.Kind == StepKind.Counter || s.Kind == StepKind.FindAny)); return blk.Value; }
+            }
             double ms = 0;
             var loops = new Dictionary<int, int>();
             int pc = 0, guard = 0;
@@ -127,7 +134,19 @@ namespace AC
             return ms;
         }
 
-        /// <summary>"0.4 s", "6.2 s", "2 min 5 s".</summary>
+        /// <summary>One step's time for the estimate (the gap included).</summary>
+        static double StepMs(MacroStep s, double gapMs, double speed)
+        {
+            if (s.Off) return 0;
+            switch (s.Kind)
+            {
+                case StepKind.Wait: case StepKind.Hold: return (s.Ms + Math.Max(s.Ms, s.Ms2)) / 2.0 / speed + gapMs;
+                case StepKind.Click: case StepKind.Drag: return s.Ms / speed + gapMs;
+            }
+            return gapMs;
+        }
+
+                /// <summary>"0.4 s", "6.2 s", "2 min 5 s".</summary>
         public static string Text(double ms)
         {
             var cc = CultureInfo.CurrentCulture;
@@ -147,7 +166,7 @@ namespace AC
     /// </summary>
     class StepPalette : Control
     {
-        public static readonly string[] Groups = { "KEYS", "MOUSE", "WAIT", "LOGIC", "NUMBERS" };
+        public static readonly string[] Groups = { "KEYS", "MOUSE", "WAIT", "JUMPS", "NUMBERS" };
         static readonly int[][] Kinds =
         {
             new[] { 0, 1, 4, 2, 3 },
@@ -165,17 +184,39 @@ namespace AC
         readonly int current;
         int hov = -1, key = -1;
         public event Action<StepKind> Picked;
+        /// <summary>A block was picked: 0-9 a BlockType, 100 Call, 200+ a JumpType.</summary>
+        public event Action<int> PickedBlock;
 
-        const float TileW = 112, TileH = 40, Pad = 10, Head = 30, GroupHead = 20, Gap = 3;
+        const float TileW = 112, TileH = 40, Pad = 10, Head = 30, GroupHead = 20, Gap = 3, BlockHead = 26;
+
+        // the BLOCKS band under the step kinds (only when adding a step)
+        public static readonly int[] BlockCodes = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 8, 100, 200, 201, 202, 203 };
+        static readonly string[] BlockTitles = { "If / Else", "Loop", "While", "Until", "Wait until", "Random", "Choose", "Try", "Whenever", "Action", "Call action", "Break", "Next lap", "Stop", "Restart" };
+        static readonly string[] BlockSubs = { "do one thing or another", "repeat steps N times", "repeat while it's true", "repeat until it's true", "pause until it happens", "pick one by chance", "by value or by picture", "catch a step that fails", "watch in the background", "a named set of steps", "run an action", "leave the loop", "skip to the next lap", "end the macro", "back to the top" };
+        readonly bool blocks;
+        float BlocksTop { get { return Head + GroupHead + Kinds.Max(k => k.Length) * (TileH + Gap) - Gap + Pad; } }
+
+        static Color BlockTint(int code)
+        {
+            if (code < 100) return Logic.BlockColor((BlockType)code);
+            if (code == 100) return Logic.BlockColor(BlockType.Action);
+            return code == 202 ? Theme.Kinds[Math.Min(4, Theme.Kinds.Length - 1)] : Logic.BlockColor(BlockType.Loop);
+        }
+
+        RectangleF BlockTile(int i)
+        {
+            return new RectangleF(Theme.SF(Pad + (i % 5) * (TileW + Gap)), Theme.SF(BlocksTop + BlockHead + (i / 5) * (TileH + Gap)), Theme.SF(TileW), Theme.SF(TileH));
+        }
 
         public StepPalette(string title, int current)
         {
             this.title = title;
             this.current = current;
+            blocks = current < 0;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             BackColor = Theme.Card;
             int rows = Kinds.Max(k => k.Length);
-            Size = new Size(Theme.S(Pad * 2 + TileW * 5 + Gap * 4), Theme.S(Head + GroupHead + rows * (TileH + Gap) - Gap + Pad));
+            Size = new Size(Theme.S(Pad * 2 + TileW * 5 + Gap * 4), Theme.S(Head + GroupHead + rows * (TileH + Gap) - Gap + Pad + (current < 0 ? BlockHead + 3 * (TileH + Gap) - Gap + Pad : 0)));
             key = current >= 0 ? Array.FindIndex(All(), t => t == current) : 0;
         }
 
@@ -192,13 +233,14 @@ namespace AC
             for (int g = 0; g < Kinds.Length; g++)
                 for (int r = 0; r < Kinds[g].Length; r++, n++)
                     if (Tile(g, r).Contains(p)) return n;
+            if (blocks) for (int i = 0; i < BlockCodes.Length; i++) if (BlockTile(i).Contains(p)) return 1000 + i;
             return -1;
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             int i = At(e.Location);
-            if (i != hov) { hov = i; if (i >= 0) key = i; Cursor = i >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            if (i != hov) { hov = i; if (i >= 0 && i < 1000) key = i; Cursor = i >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
             base.OnMouseMove(e);
         }
 
@@ -211,7 +253,11 @@ namespace AC
             if (e.Button == MouseButtons.Left && i >= 0) Pick(i);
         }
 
-        void Pick(int i) { var h = Picked; if (h != null) h((StepKind)All()[i]); }
+        void Pick(int i)
+        {
+            if (i >= 1000) { var hb = PickedBlock; if (hb != null) hb(BlockCodes[i - 1000]); return; }
+            var h = Picked; if (h != null) h((StepKind)All()[i]);
+        }
 
         protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || k == Keys.Up || k == Keys.Down || base.IsInputKey(k); }
 
@@ -261,6 +307,24 @@ namespace AC
                     Theme.DrawText(g, Subs[kind], Theme.F(9.5f), Theme.Faint, tr, StringAlignment.Near);
                 }
             }
+            if (!blocks) return;
+            float by = Theme.SF(BlocksTop);
+            using (var pen = new Pen(Theme.Fade(Theme.Line, 0.8f), 1f)) g.DrawLine(pen, Theme.SF(Pad), by - Theme.SF(Pad / 2f), Width - Theme.SF(Pad), by - Theme.SF(Pad / 2f));
+            Theme.DrawText(g, "BLOCKS  ·  hold steps inside them: if / else, loops, waits", Theme.F(10f, true), Theme.Accent2,
+                new RectangleF(Theme.SF(Pad), by, Width - Theme.SF(Pad * 2), Theme.SF(BlockHead - 6)), StringAlignment.Near);
+            for (int i = 0; i < BlockCodes.Length; i++)
+            {
+                var rc = BlockTile(i);
+                var c = BlockTint(BlockCodes[i]);
+                bool hot = hov == 1000 + i;
+                using (var b = new SolidBrush(hot ? Theme.TrackHover : Theme.Fade(Theme.Track, 0.9f))) g.FillRectangle(b, rc);
+                using (var b = new SolidBrush(Theme.Fade(c, hot ? 0.22f : 0.12f))) g.FillRectangle(b, rc);
+                using (var b = new SolidBrush(c)) g.FillRectangle(b, rc.X, rc.Y, Theme.SF(3), rc.Height);
+                var tr = new RectangleF(rc.X + Theme.SF(9), rc.Y + Theme.SF(4), rc.Width - Theme.SF(12), Theme.SF(17));
+                Theme.DrawText(g, BlockTitles[i], Theme.F(11.5f, true), Theme.Text, tr, StringAlignment.Near);
+                tr.Offset(0, Theme.SF(15));
+                Theme.DrawText(g, BlockSubs[i], Theme.F(9.5f), Theme.Faint, tr, StringAlignment.Near);
+            }
         }
 
         /// <summary>Shows it under (or over, if there's no room) a control. It closes itself when a kind is picked.</summary>
@@ -270,6 +334,7 @@ namespace AC
             var host = new ToolStripControlHost(p) { AutoSize = false, Size = p.Size, Margin = Padding.Empty, Padding = Padding.Empty };
             dd.Items.Add(host);
             p.Picked += k => dd.Close();
+            p.PickedBlock += k => dd.Close();
             dd.Closed += (s, e) => anchor.BeginInvoke(new Action(dd.Dispose));
             dd.Show(anchor, at);
             p.Focus();
@@ -434,7 +499,7 @@ namespace AC
     /// <summary>An empty macro: ready-made starters in three levels (Simple, Advanced, Pro) to load and change.</summary>
     class StarterPanel : SkControl
     {
-        public static readonly string[] Groups = { "Simple", "Advanced", "Pro" };
+        public static readonly string[] Groups = { "Simple", "Advanced", "Pro", "Logic" };
         public static readonly MacroStarter[][] Sets =
         {
             new[]
@@ -494,6 +559,31 @@ namespace AC
                 new MacroStarter("Clicker with breaks", "Human-like clicks, short rests",
                     "Put your mouse on the spot, then press Start.",
                     "[Click] click left", "wait 80-160ms", "set n++", "if n < random(60, 140) goto \"Click\"", "[Rest] set n = 0", "wait 4000-12000ms"),
+            },
+            new[]
+            {
+                new MacroStarter("Heal when low", "If HP is low heal, else fight",
+                    "Pick a box over your health on step 1. Set your heal key.",
+                    "[Check] read hp from ? percent", "if hp < 40", "  press 1", "  wait 1500ms", "else", "  click left", "  wait 150-250ms", "end"),
+                new MacroStarter("Boss, chest or farm", "If / Else if / Else on pictures",
+                    "Capture pictures named Boss and Chest in the Image tab.",
+                    "if image \"Boss\"", "  press Q", "  wait 400-600ms", "  press E", "elseif image \"Chest\"", "  waitimage \"Chest\" appears+click limit 2000ms",
+                    "else", "  click left", "  wait 100-150ms", "end"),
+                new MacroStarter("Farm until full", "Clicks until the bag is full, sells",
+                    "Capture a picture named Sell. Change 50 to your bag size.",
+                    "set bag = 0", "until bag >= 50 limit 10m", "  click left", "  wait 250-350ms", "  set bag++", "end",
+                    "waitimage \"Sell\" appears+click limit 5000ms", "wait 1000ms"),
+                new MacroStarter("Wait for loot", "Waits up to 10 s, then moves on",
+                    "Capture a picture named Loot in the Image tab.",
+                    "click left", "waituntil image \"Loot\" limit 10s", "  click left", "  wait 300ms", "timedout", "  press Space", "end", "wait 500-800ms"),
+                new MacroStarter("Walk like a person", "Random weighted moves and rests",
+                    "Click your game, then press Start. Change the weights to taste.",
+                    "random", "option 40", "  hold W 800-1500ms", "option 30", "  hold A 400-900ms", "option 30", "  hold D 400-900ms", "end", "wait 1000-3000ms"),
+                new MacroStarter("Watch and react", "Fights; a watcher heals when hurt",
+                    "Pick a box over your health on step 9. Set your heal key on step 2.",
+                    "action Heal", "  press 1", "  wait 1500ms", "end",
+                    "whenever hp < 30 every 500ms", "  call Heal", "end",
+                    "loop 20 times", "  read hp from ? percent", "  click left", "  wait 150-250ms", "end"),
             },
         };
 
