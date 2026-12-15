@@ -160,6 +160,9 @@ namespace AC
                     case "up":
                         g.DrawLines(pen, new[] { new PointF(cx - h * 0.55f, cy + h * 0.28f), new PointF(cx, cy - h * 0.28f), new PointF(cx + h * 0.55f, cy + h * 0.28f) });
                         break;
+                    case "left":
+                        g.DrawLines(pen, new[] { new PointF(cx + h * 0.28f, cy - h * 0.55f), new PointF(cx - h * 0.28f, cy), new PointF(cx + h * 0.28f, cy + h * 0.55f) });
+                        break;
                     case "right":
                         g.DrawLines(pen, new[] { new PointF(cx - h * 0.28f, cy - h * 0.55f), new PointF(cx + h * 0.28f, cy), new PointF(cx - h * 0.28f, cy + h * 0.55f) });
                         break;

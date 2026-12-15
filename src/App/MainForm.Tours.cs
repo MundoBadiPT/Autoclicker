@@ -480,13 +480,15 @@ namespace AC
             L.Add(new TourStep
             {
                 Title = "Folders",
-                Body = "Keep pictures per game or task. Click a folder to see only its pictures. Capture puts new pictures in the folder you're looking at.",
+                Body = "Folders work like on your PC. Click one to open it, Back (or Backspace) to go up. Capture puts new pictures in the folder you're in.",
                 Points = new[]
                 {
-                    "Right-click a folder: rename it and more.",
+                    "Drag a picture onto a folder: moves it there.",
+                    "The trash button, or a folder's ··· menu: delete the folder.",
+                    "All: every picture from every folder at once.",
                     "Hidden: keeps a picture's file but never searches for it.",
                 },
-                Area = () => Spot(folderChips),
+                Area = () => Spot(folderBar, tileGrid),
                 Enter = top,
             });
             L.Add(new TourStep
