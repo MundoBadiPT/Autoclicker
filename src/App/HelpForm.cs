@@ -49,7 +49,7 @@ namespace AC
                 "Playlist runs sessions one after another. Deleted sessions wait 30 days in Recently deleted.",
                 "Starters: ready-made setups to begin with." } },
             new Sec { Glyph = "gear", Title = "Settings", Lines = new[] {
-                "Themes (or make your own), light mode by Windows or by time of day, bigger text, sounds and hotkeys.",
+                "Themes, light mode by Windows or by time of day, bigger text, sounds and hotkeys.",
                 "Auto-pause, stop when the game closes, the status badge, backups, portable mode, updates and Report a bug." } },
             new Sec { Glyph = "chart", Title = "Stats tab", Lines = new[] {
                 "Your totals and every run: runs per day, the hours you play, how runs end, and a trend.",

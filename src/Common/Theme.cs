@@ -166,28 +166,15 @@ namespace AC
                 Kinds = new[] { C(194, 65, 12), C(190, 24, 93), C(161, 98, 7), C(4, 120, 87), C(109, 40, 217) } },
         };
 
-        /// <summary>Saved theme index of your own theme (made in the theme maker). Older versions read it as the last theme.</summary>
-        public const int CustomIndex = 100;
+        /// <summary>A theme by its saved index (out of range: Aurora).</summary>
+        public static ThemeSet Get(int i) { return Themes[ValidIndex(i)]; }
 
-        /// <summary>Your own theme, or null when you haven't made one.</summary>
-        public static ThemeSet Custom = null;   // set by the app (the installer never uses it)
-
-        /// <summary>A theme by its saved index (CustomIndex is your own theme, or Aurora if there is none).</summary>
-        public static ThemeSet Get(int i)
-        {
-            if (i == CustomIndex) return Custom ?? Themes[0];
-            return Themes[Math.Max(0, Math.Min(Themes.Length - 1, i))];
-        }
-
-        /// <summary>A saved theme index made valid: a built-in theme, or CustomIndex.</summary>
-        public static int ValidIndex(int i)
-        {
-            return i == CustomIndex ? i : Math.Max(0, Math.Min(Themes.Length - 1, i));
-        }
+        /// <summary>A saved theme index made valid. Anything unknown (like the old "your own theme" index) is Aurora.</summary>
+        public static int ValidIndex(int i) { return i >= 0 && i < Themes.Length ? i : 0; }
 
         public static void UseTheme(int i)
         {
-            ThemeIndex = i == CustomIndex && Custom != null ? i : Math.Max(0, Math.Min(Themes.Length - 1, i == CustomIndex ? 0 : i));
+            ThemeIndex = ValidIndex(i);
             var t = Get(ThemeIndex);
             Bg = t.Bg; Card = t.Card; CardBorder = t.CardBorder; Track = t.Track; TrackHover = t.TrackHover; SwitchOff = t.SwitchOff;
             Text = t.Text; Muted = t.Muted; Faint = t.Faint; Raised = t.Raised; RaisedHover = t.RaisedHover; Light = t.Light;

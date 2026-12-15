@@ -229,7 +229,6 @@ namespace AC
         ToggleSwitch tglAwayK, tglAway, tglOverlay;
         Segmented segOverlayPos;
         AccentPicker segAccent;
-        ThemePicker themePick;
         OverlayForm overlay;
         // undo / redo for the macro editor
         readonly List<List<MacroStep>> undoStack = new List<List<MacroStep>>(), redoStack = new List<List<MacroStep>>();
@@ -303,7 +302,6 @@ namespace AC
             if (AppInfo.PortableDir == null) ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links (a portable copy leaves no trace)
             HandleCreated += (s, e) => BeginInvoke(new Action(ProcessImports));
             SyncBgCheck();
-            Theme.Custom = cfg.OwnTheme == null ? null : cfg.OwnTheme.Build();
             Theme.UseTheme(cfg.ThemeIdx);
             Theme.UseAccent(cfg.Accent);
             Theme.IconColors = cfg.IconColors();
@@ -635,7 +633,7 @@ namespace AC
             LayoutKeysPage();
             BuildSessionsPage(pages[TabSessions]);
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
-            setScroll.ContentHeight = 1812 + 168 + 36 * (Settings.SlotCount - 4) + 36 + 98 + 44;   // + session hotkey row, + Portable card, + Your theme row
+            setScroll.ContentHeight = 1812 - 34 + 36 * (Settings.SlotCount - 4) + 36 + 98;   // shorter theme row, + session hotkey row, + Portable card
             BuildSettingsPage(setScroll.Content);
             statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             BuildStatsPage(statScroll.Content);
@@ -1037,38 +1035,30 @@ namespace AC
             setSearch.TextChanged += (s, e) => SearchSettings(false);
             setSearch.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; SearchSettings(true); } };
             tips.SetToolTip(sb, "Type to jump to a setting. Enter goes to the next match.");
-            const float lookExtra = 168;   // the theme picker has three rows
-            const float ownRow = 44;       // the "Your theme" row
-            const float iconRow = 44;      // the "App icon" row
-            var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 258 + lookExtra + ownRow + iconRow, Theme.Bg);
-            themePick = look.Add(new ThemePicker(), 16, 36, 440, 78 + lookExtra);
-            themePick.SelectedIndex = cfg.ThemeIdx;
-            themePick.Changed += (s, e) => ApplyTheme(themePick.SelectedIndex);
-            look.Add(new TextLabel { Text = "Accent" }, 16, 126 + lookExtra, 80, 32);
-            segAccent = look.Add(new AccentPicker { AccessibleName = "Accent" }, 96, 126 + lookExtra, 360, 32);
+            const float lookExtra = 10;    // the App icon row (+44) less the theme row, shorter than the old picker (-34)
+            var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 258 + lookExtra, Theme.Bg);
+            look.Add(new TextLabel { Text = "Theme" }, 16, 36, 80, 44);
+            themeDrop = look.Add(new ThemeDrop(), 96, 36, 360, 44);
+            themeDrop.SelectedIndex = cfg.ThemeIdx;
+            themeDrop.Pressed += (s, e) => ShowThemeTable();
+            tips.SetToolTip(themeDrop, "Pick a theme. Each one comes with its accent (you can change it below).");
+            look.Add(new TextLabel { Text = "Accent" }, 16, 92, 80, 32);
+            segAccent = look.Add(new AccentPicker { AccessibleName = "Accent" }, 96, 92, 360, 32);
             segAccent.SelectedIndex = Math.Max(0, Math.Min(Theme.Accents.Length - 1, cfg.Accent));
             segAccent.Changed += (s, e) => ApplyAccent(segAccent.SelectedIndex);
-            look.Add(new TextLabel { Text = "Light mode" }, 16, 170 + lookExtra, 80, 32);
+            look.Add(new TextLabel { Text = "Light mode" }, 16, 136, 80, 32);
             segThemeAuto = look.Add(new Segmented("My pick", "Like Windows", "Light by day")
             {
                 FontPx = 11.5f,
                 Tooltips = new[] { "Always the theme you picked above",
                                    "Light when Windows is in light mode, your theme when it's dark",
                                    "Light from 7:00 to 19:00, your theme at night" }
-            }, 96, 170 + lookExtra, 360, 32);
+            }, 96, 136, 360, 32);
             segThemeAuto.Changed += (s, e) => { if (applying) return; cfg.ThemeAuto = segThemeAuto.SelectedIndex; cfg.Save(); RefreshTheme(); };
-            look.Add(new TextLabel { Text = "Text size" }, 16, 212 + lookExtra, 80, 32);
-            segScale = look.Add(new Segmented("Normal", "Large", "Larger") { FontPx = 11.5f, Tooltips = new[] { "100%", "115%", "130%" } }, 96, 212 + lookExtra, 360, 32);
+            look.Add(new TextLabel { Text = "Text size" }, 16, 178, 80, 32);
+            segScale = look.Add(new Segmented("Normal", "Large", "Larger") { FontPx = 11.5f, Tooltips = new[] { "100%", "115%", "130%" } }, 96, 178, 360, 32);
             segScale.Changed += (s, e) => { if (!applying) SetUiScale(segScale.SelectedIndex); };
-            look.Add(new TextLabel { Text = "Your theme" }, 16, 254 + lookExtra, 80, 32);
-            btnOwnTheme = look.Add(new PillButton { FontPx = 12f }, 96, 254 + lookExtra, 220, 32);
-            btnOwnTheme.Pressed += (s, e) => ShowThemeMaker();
-            var pasteTheme = look.Add(new PillButton { Text = "Paste a theme", Icon = "import", FontPx = 12f }, 324, 254 + lookExtra, 132, 32);
-            pasteTheme.Pressed += (s, e) => PasteTheme();
-            tips.SetToolTip(btnOwnTheme, "Pick your own glow colors and glass. Copy its code to share it.");
-            tips.SetToolTip(pasteTheme, "Someone shared a theme code? Copy it, then press this.");
-            UpdateOwnThemeButton();
-            BuildIconRow(look, 298 + lookExtra);
+            BuildIconRow(look, 220);
 
             var bg = At(pg, new Card { Title = "BACKGROUND" }, 0, 270, 472, 174, Theme.Bg);
             bgInfo = bg.Add(new InfoLabel { Title = "Keep running in the tray", Sub = "Closing the window keeps your hotkeys working." }, 16, 34, 380, 40);
@@ -1222,13 +1212,13 @@ namespace AC
             tglSoundDone.Changed += (s, e) => { cfg.SoundDone = tglSoundDone.Checked; cfg.Save(); if (tglSoundDone.Checked && !applying) PlaySound(sndDone); };
             tglAutoLoad.Changed += (s, e) => { cfg.AutoLoad = tglAutoLoad.Checked; cfg.Save(); };
 
-            // everything below the Look card moves down to make room for its extra rows of themes
-            foreach (Control c in pg.Controls) if (c != look) c.Top += Theme.S(lookExtra + ownRow + iconRow);
+            // everything below the Look card moves down to make room for its App icon row
+            foreach (Control c in pg.Controls) if (c != look) c.Top += Theme.S(lookExtra);
         }
 
         static readonly Dictionary<string, string> SearchWords = new Dictionary<string, string>
         {
-            { "LOOK", "theme dark light mode color colour accent text size font bigger larger scale day night windows own custom make maker glow glass paste share code app icon thumbnail logo taskbar shortcut" },
+            { "LOOK", "theme dark light mode color colour accent text size font bigger larger scale day night windows app icon thumbnail logo taskbar shortcut" },
             { "BACKGROUND", "tray startup start with windows boot hide minimize" },
             { "WINDOW", "always on top pin" },
             { "SOUNDS", "sound ping chime audio beep" },
@@ -3980,29 +3970,6 @@ namespace AC
             else if (cfg.ThemeAuto != 0 && i != eff) Flash(cfg.ThemeAuto == 1 ? "Saved. It shows when Windows is in dark mode." : "Saved. It shows at night (Light by day is on).");
             cfg.Save();
             Log.Info("Theme: " + Theme.Get(i).Name);
-        }
-
-        /// <summary>The title bar's theme menu: every theme, the current one ticked.</summary>
-        void ShowThemeMenu()
-        {
-            var m = DarkMenu();
-            for (int i = 0; i < Theme.Themes.Length; i++)
-            {
-                int k = i;
-                var t = Theme.Themes[i];
-                string label = (i == Theme.ThemeIndex ? "\u2713  " : "      ") + t.Name + (t.Light ? "  (light)" : "");
-                AddItem(m, label, () => { if (themePick.SelectedIndex != k) themePick.SelectedIndex = k; else ApplyTheme(k); }, true, i == cfg.ThemeIdx);
-            }
-            m.Items.Add(new ToolStripSeparator());
-            if (Theme.Custom != null)
-            {
-                bool own = Theme.ThemeIndex == Theme.CustomIndex;
-                AddItem(m, (own ? "\u2713  " : "      ") + Theme.Custom.Name + "  (yours)", () => UseOwnTheme(), true, cfg.ThemeIdx == Theme.CustomIndex);
-            }
-            AddItem(m, "      Make your own theme...", () => ShowThemeMaker());
-            m.Items.Add(new ToolStripSeparator());
-            AddItem(m, "Accent, light mode and text size...", () => { SelectTab(TabSettings); });
-            m.Show(themeChip, new Point(0, themeChip.Height + Theme.S(4)));
         }
 
         /// <summary>Shows a theme without changing your pick (used by "Like Windows" and "Light by day").</summary>
