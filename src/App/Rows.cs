@@ -356,8 +356,35 @@ namespace AC
 namespace AC
 {
     /// <summary>One macro step: number, action (click to change), its settings, and move/delete.</summary>
-    class StepRow : SkControl, IListRow
+    partial class StepRow : SkControl, IListRow, IRailRow
     {
+        // ---- logic blocks: set by the main window after it builds the row ----
+        /// <summary>How many blocks this row sits inside (it's indented that far).</summary>
+        public int Depth;
+        /// <summary>The colors of the blocks it sits inside, outermost first (the lines on its left).</summary>
+        public Color[] RailColors;
+        /// <summary>Inside a folded block: not shown.</summary>
+        public bool HiddenRow;
+        public int Indent { get { return Depth; } }
+        public Color[] Rails { get { return RailColors; } }
+        public bool Hidden { get { return HiddenRow; } }
+        /// <summary>The block's color (logic rows).</summary>
+        public Color LogicColor = Color.Empty;
+        /// <summary>A block header: how many steps it holds (-1: not a header).</summary>
+        public int InsideCount = -1;
+        /// <summary>Replaces the row's words (Random options show their chance this way).</summary>
+        public string Sentence;
+        /// <summary>While it runs: TRUE / FALSE / lap 2 of 5 on the header (null: nothing).</summary>
+        public string Chip;
+        public Color ChipColor;
+        /// <summary>While it runs: a branch the run didn't take (drawn faint).</summary>
+        public bool Dim;
+        /// <summary>The block is broken here (no End, an Else outside an If): a red edge.</summary>
+        public string Problem;
+        /// <summary>End rows: the branches the block can still get ("+ Else if", "+ Else").</summary>
+        public System.Collections.Generic.List<BranchType> AddBranches = new System.Collections.Generic.List<BranchType>();
+        bool IsLogicRow { get { return Logic.IsLogic(S.Kind); } }
+
         // ---- pick (Ctrl/Shift click) and drag by the number ----
         bool selectedRow;
         public bool Selected { get { return selectedRow; } set { selectedRow = value; } }
@@ -416,7 +443,7 @@ namespace AC
             return Theme.Kinds[Math.Min(i, Theme.Kinds.Length - 1)];
         }
 
-        public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color", "Image", "If", "Counter", "Find any", "Run macro", "Set", "Read", "Window" };
+        public static readonly string[] KindNames = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Color", "Image", "If", "Counter", "Find any", "Run macro", "Set", "Read", "Window", "Block", "Branch", "End", "Jump", "Call" };
         /// <summary>A macro's name by its number (set by the main window), for "Run macro" steps.</summary>
         public static Func<int, string> SlotName = k => "Macro " + (k + 1);
         static readonly string[] BtnNames = { "Left", "Right", "Middle" };
@@ -607,7 +634,7 @@ namespace AC
         }
         /// <summary>The bottom edge of the row, under the controls: click to insert a step below.</summary>
         RectangleF InsertStrip { get { return new RectangleF(Theme.SF(38), Height - Theme.SF(7), ControlsEnd - Theme.SF(38), Theme.SF(7)); } }
-        bool NoteFits { get { return noteW > 0 && ControlsEnd - noteW - Theme.SF(4) >= Theme.SF(MinEnd); } }
+        bool NoteFits { get { return noteW > 0 && ControlsEnd - noteW - Theme.SF(4) >= Theme.SF(MinEnd) - Ox; } }
         /// <summary>The note, as a tag after the details (click to edit).</summary>
         RectangleF NoteTag { get { return NoteFits ? new RectangleF(ControlsEnd - noteW, Mid(Theme.SF(22)), noteW, Theme.SF(22)) : RectangleF.Empty; } }
         /// <summary>Top of the controls: below the note line when the list shows notes.</summary>
@@ -617,7 +644,11 @@ namespace AC
         float Mid(float h) { return Top0 + (Height - Top0 - h) / 2f; }
         float PillY { get { return Mid(Theme.SF(28)); } }
         RectangleF Badge { get { return new RectangleF(Theme.SF(8), Mid(Theme.SF(24)), Theme.SF(24), Theme.SF(24)); } }
-        RectangleF KindPill { get { return new RectangleF(Theme.SF(38), PillY, Theme.SF(72), Theme.SF(28)); } }
+        RectangleF KindPill { get { return new RectangleF(Theme.SF(38), PillY, Theme.SF(72) - Ox, Theme.SF(28)); } }
+        /// <summary>Rows inside blocks are narrower: their details move left by this much (the kind pill gets smaller).</summary>
+        float Ox { get { return Math.Min(Depth * Theme.SF(10), Theme.SF(26)); } }
+        float XF(float n) { return Theme.SF(n) - Ox; }
+        int XI(float n) { return Theme.S(n) - (int)Math.Round(Ox); }
         /// <summary>The note line above the controls (only with <see cref="band"/>).</summary>
         RectangleF NoteRect { get { return band ? new RectangleF(Theme.SF(38), Theme.SF(1), Math.Max(Theme.SF(40), DetailsEnd - Theme.SF(38)), Theme.SF(15)) : RectangleF.Empty; } }
         /// <summary>Full-height columns on the right (Fitts: big targets): 0 on/off switch, 1 the menu.</summary>
@@ -631,21 +662,21 @@ namespace AC
                 switch (S.Kind)
                 {
                     case StepKind.Click: case StepKind.Drag: case StepKind.Scroll:
-                        return new RectangleF(Theme.SF(116), PillY, Theme.SF(62), Theme.SF(28));
+                        return new RectangleF(XF(116), PillY, Theme.SF(62), Theme.SF(28));
                     case StepKind.WaitColor:
-                        return new RectangleF(Theme.SF(242), PillY, DetailsEnd - Theme.SF(242), Theme.SF(28));
+                        return new RectangleF(XF(242), PillY, DetailsEnd - XF(242), Theme.SF(28));
                     case StepKind.WaitImage: case StepKind.FindAny:
-                        return new RectangleF(Theme.SF(230), PillY, DetailsEnd - Theme.SF(230), Theme.SF(28));
+                        return new RectangleF(XF(230), PillY, DetailsEnd - XF(230), Theme.SF(28));
                     case StepKind.RunMacro:
-                        return new RectangleF(Theme.SF(116), PillY, DetailsEnd - Theme.SF(116), Theme.SF(28));
+                        return new RectangleF(XF(116), PillY, DetailsEnd - XF(116), Theme.SF(28));
                     case StepKind.ReadNumber:
-                        return new RectangleF(Theme.SF(212), PillY, Theme.SF(46), Theme.SF(28));
+                        return new RectangleF(XF(212), PillY, Theme.SF(46), Theme.SF(28));
                     case StepKind.WaitWindow:
-                        return new RectangleF(Theme.SF(116), PillY, Theme.SF(92), Theme.SF(28));
+                        return new RectangleF(XF(116), PillY, Theme.SF(92), Theme.SF(28));
                     case StepKind.If:
-                        return new RectangleF(Theme.SF(116), PillY, Theme.SF(58), Theme.SF(28));
+                        return new RectangleF(XF(116), PillY, Theme.SF(58), Theme.SF(28));
                     case StepKind.Counter:
-                        return new RectangleF(Theme.SF(204), PillY, Theme.SF(56), Theme.SF(28));
+                        return new RectangleF(XF(204), PillY, Theme.SF(56), Theme.SF(28));
                 }
                 return RectangleF.Empty;
             }
@@ -656,8 +687,8 @@ namespace AC
         {
             get
             {
-                if (S.Kind == StepKind.WaitImage || S.Kind == StepKind.FindAny) return new RectangleF(Theme.SF(116), PillY, Theme.SF(110), Theme.SF(28));
-                if (S.Kind == StepKind.If && S.Button < 2) return new RectangleF(Theme.SF(178), PillY, Theme.SF(70), Theme.SF(28));
+                if (S.Kind == StepKind.WaitImage || S.Kind == StepKind.FindAny) return new RectangleF(XF(116), PillY, Theme.SF(110), Theme.SF(28));
+                if (S.Kind == StepKind.If && S.Button < 2) return new RectangleF(XF(178), PillY, Theme.SF(70), Theme.SF(28));
                 return RectangleF.Empty;
             }
         }
@@ -669,23 +700,23 @@ namespace AC
                 switch (S.Kind)
                 {
                     case StepKind.Click: case StepKind.Drag:
-                        return new RectangleF(Theme.SF(184), PillY, DetailsEnd - Theme.SF(184), Theme.SF(28));
+                        return new RectangleF(XF(184), PillY, DetailsEnd - XF(184), Theme.SF(28));
                     case StepKind.Move:
-                        return new RectangleF(Theme.SF(116), PillY, Math.Min(Theme.SF(170), DetailsEnd - Theme.SF(116)), Theme.SF(28));
+                        return new RectangleF(XF(116), PillY, Math.Min(Theme.SF(170), DetailsEnd - XF(116)), Theme.SF(28));
                     case StepKind.WaitColor:
-                        return new RectangleF(Theme.SF(116), PillY, Theme.SF(120), Theme.SF(28));
+                        return new RectangleF(XF(116), PillY, Theme.SF(120), Theme.SF(28));
                     case StepKind.If:
-                        if (S.Button == 2 || S.Button == 3) return new RectangleF(Theme.SF(178), PillY, Theme.SF(70), Theme.SF(28));
+                        if (S.Button == 2 || S.Button == 3) return new RectangleF(XF(178), PillY, Theme.SF(70), Theme.SF(28));
                         break;
                     case StepKind.ReadNumber:
-                        return new RectangleF(Theme.SF(116), PillY, Theme.SF(92), Theme.SF(28));
+                        return new RectangleF(XF(116), PillY, Theme.SF(92), Theme.SF(28));
                 }
                 return RectangleF.Empty;
             }
         }
 
         /// <summary>If "Math": the condition, like "hp &lt; 30" (click to edit).</summary>
-        RectangleF CondPill { get { return S.IsMathIf ? new RectangleF(Theme.SF(178), PillY, Theme.SF(70), Theme.SF(28)) : RectangleF.Empty; } }
+        RectangleF CondPill { get { return S.IsMathIf ? new RectangleF(XF(178), PillY, Theme.SF(70), Theme.SF(28)) : RectangleF.Empty; } }
 
         RectangleF ClearSpot
         {
@@ -700,7 +731,7 @@ namespace AC
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            int h = Theme.S(28), y = (int)Mid(h), x = Theme.S(116);
+            int h = Theme.S(28), y = (int)Mid(h), x = XI(116);
             int end = (int)DetailsEnd;
             switch (S.Kind)
             {
@@ -719,30 +750,30 @@ namespace AC
                     break;
                 case StepKind.Wait:
                     if (num != null) num.SetBounds(x, y, Theme.S(84), h);
-                    if (num2 != null) num2.SetBounds(Theme.S(218), y, Theme.S(84), h);
+                    if (num2 != null) num2.SetBounds(XI(218), y, Theme.S(84), h);
                     break;
                 case StepKind.If:
-                    if (num != null) num.SetBounds(Theme.S(264), y, Math.Max(Theme.S(58), end - Theme.S(264)), h);
+                    if (num != null) num.SetBounds(XI(264), y, Math.Max(Theme.S(58), end - XI(264)), h);
                     break;
                 case StepKind.Scroll:
-                    if (num != null) num.SetBounds(Theme.S(184), y, Theme.S(100), h);
+                    if (num != null) num.SetBounds(XI(184), y, Theme.S(100), h);
                     break;
                 case StepKind.Counter:
-                    if (num != null) num.SetBounds(Theme.S(116), y, Theme.S(84), h);
-                    if (num2 != null) num2.SetBounds(Theme.S(264), y, Math.Max(Theme.S(58), end - Theme.S(264)), h);
+                    if (num != null) num.SetBounds(XI(116), y, Theme.S(84), h);
+                    if (num2 != null) num2.SetBounds(XI(264), y, Math.Max(Theme.S(58), end - XI(264)), h);
                     break;
                 case StepKind.Repeat:
-                    if (num != null) num.SetBounds(Theme.S(152), y, Theme.S(80), h);
-                    if (num2 != null) num2.SetBounds(Theme.S(252), y, Math.Min(Theme.S(90), end - Theme.S(252)), h);
+                    if (num != null) num.SetBounds(XI(152), y, Theme.S(80), h);
+                    if (num2 != null) num2.SetBounds(XI(252), y, Math.Min(Theme.S(90), end - XI(252)), h);
                     break;
                 case StepKind.Type: case StepKind.SetVar:
                     if (text != null) text.SetBounds(x, y, Math.Max(Theme.S(60), end - x), h);
                     break;
                 case StepKind.ReadNumber:
-                    if (text != null) text.SetBounds(Theme.S(262), y, Math.Max(Theme.S(50), end - Theme.S(262)), h);
+                    if (text != null) text.SetBounds(XI(262), y, Math.Max(Theme.S(50), end - XI(262)), h);
                     break;
                 case StepKind.WaitWindow:
-                    if (text != null) text.SetBounds(Theme.S(214), y, Math.Max(Theme.S(50), end - Theme.S(214)), h);
+                    if (text != null) text.SetBounds(XI(214), y, Math.Max(Theme.S(50), end - XI(214)), h);
                     break;
                 default:
                     if (Kc != null) Kc.SetBounds(x, y, Math.Min(Theme.S(190), end - x), h);
@@ -772,6 +803,7 @@ namespace AC
 
         int ZoneAt(Point p)
         {
+            if (IsLogicRow) return LogicZoneAt(p);
             if (KindPill.Contains(p)) return 0;
             if (ClearSpot.Contains(p)) return 6;
             if (SpotPill.Contains(p)) return 5;
@@ -788,7 +820,9 @@ namespace AC
 
         static int IconZone(int k) { return k == 0 ? 8 : 4; }
 
-        bool ZoneOn(int z) { return z >= 0; }
+        bool ZoneOn(int z) { return z >= 0 && !(z == 8 && NoSwitch); }
+        /// <summary>Else / End rows can't be turned off on their own (turn off the block's header).</summary>
+        bool NoSwitch { get { return S.Kind == StepKind.Branch || S.Kind == StepKind.End; } }
 
         protected override bool Hit(Point p) { int z = ZoneAt(p); return z >= 0 && ZoneOn(z); }
 
@@ -822,6 +856,7 @@ namespace AC
                 else if (z == 1 && S.Kind == StepKind.WaitWindow) t = "Wait: until the window is open.  Wait + front: then bring it to the front.  To front: bring it to the front if it's open, don't wait";
                 else if (z == 1 && S.Kind == StepKind.RunMacro) t = "The macro to play (once, from its first step). Then this macro carries on.";
                 else if (z == 7 && S.Kind == StepKind.FindAny) t = "Its pictures, and the step each one goes to";
+                if (IsLogicRow) t = LogicTip(z);
                 tip.SetToolTip(this, t);
             }
             base.OnMouseMove(e);
@@ -870,6 +905,13 @@ namespace AC
                 case 10: Raise("range"); break;
                 case 11: Raise("cond"); break;
                 case 12: Raise("insert"); break;
+                case 13: Raise("limit"); break;
+                case 14: Raise("fold"); break;
+                case 15: Raise("ltext"); break;
+                default:
+                    int z = ZoneAt(p);
+                    if (z >= 20 && z - 20 < AddBranches.Count) Raise("addbr:" + (int)AddBranches[z - 20]);
+                    break;
             }
         }
 
@@ -978,14 +1020,37 @@ namespace AC
             using (var path = Theme.Round(r, Theme.SF(10)))
             {
                 using (var b = new SolidBrush(hover || zone >= 0 ? RowColors.RaisedHover : RowColors.Raised)) g.FillPath(b, path);
+                if (IsLogicRow && LogicColor != Color.Empty)
+                    using (var b = new SolidBrush(Theme.Fade(LogicColor, S.Kind == StepKind.Block ? 0.16f : S.Kind == StepKind.End ? 0.07f : 0.11f))) g.FillPath(b, path);
                 if (active) using (var pen = new Pen(Theme.Accent2, Theme.SF(1.5f))) g.DrawPath(pen, path);
+                else if (Problem != null) using (var pen = new Pen(Theme.Danger1, Theme.SF(1.5f))) g.DrawPath(pen, path);
             }
             DrawSelected(g);
+            if (IsLogicRow)
+            {
+                DrawBadge(g);
+                DrawLogic(g);
+                DrawTail(g);
+                if (Dim) using (var path = Theme.Round(r, Theme.SF(10))) using (var b = new SolidBrush(Theme.Fade(Theme.Bg, 0.55f))) g.FillPath(b, path);
+                return;
+            }
+            DrawBadge(g);
+            DrawStep(g);
+            DrawTail(g);
+            if (Dim) using (var path = Theme.Round(r, Theme.SF(10))) using (var b = new SolidBrush(Theme.Fade(Theme.Bg, 0.55f))) g.FillPath(b, path);
+        }
+
+        void DrawBadge(Graphics g)
+        {
 
             var bd = Badge;
             if (active) using (var b = Theme.Grad(bd, false)) Theme.FillDot(g, b, bd);
             else using (var b = new SolidBrush(Theme.Track)) Theme.FillDot(g, b, bd);
             Theme.DrawText(g, (Index + 1).ToString(), Theme.F(Index >= 99 ? 9.5f : 11.5f, true), active ? Color.White : S.Off ? Theme.Faint : Theme.Text, bd);
+        }
+
+        void DrawStep(Graphics g)
+        {
 
             var kp = KindPill;
             if (S.Off)
@@ -1084,7 +1149,7 @@ namespace AC
             }
 
             if (S.Kind == StepKind.If)
-                Theme.DrawText(g, "\u2192", Theme.F(12f, true), Theme.Muted, Strip(Theme.SF(249), Theme.SF(14)));
+                Theme.DrawText(g, "\u2192", Theme.F(12f, true), Theme.Muted, Strip(XF(249), Theme.SF(14)));
 
             var sp = SpotPill;
             if (!sp.IsEmpty)
@@ -1141,14 +1206,19 @@ namespace AC
             else if (S.Kind == StepKind.Repeat)
             {
                 if (Index == 0)
-                    Theme.DrawText(g, "Needs steps above it", Theme.F(11.5f), Theme.Faint, Strip(Theme.SF(116), DetailsEnd - Theme.SF(116)), StringAlignment.Near);
+                    Theme.DrawText(g, "Needs steps above it", Theme.F(11.5f), Theme.Faint, Strip(XF(116), DetailsEnd - XF(116)), StringAlignment.Near);
                 else
                 {
-                    Theme.DrawText(g, "from", Theme.F(11.5f), Theme.Muted, Strip(Theme.SF(116), Theme.SF(36)), StringAlignment.Near);
-                    Theme.DrawText(g, "×", Theme.F(13f, true), Theme.Muted, Strip(Theme.SF(234), Theme.SF(16)));
+                    Theme.DrawText(g, "from", Theme.F(11.5f), Theme.Muted, Strip(XF(116), Theme.SF(36)), StringAlignment.Near);
+                    Theme.DrawText(g, "×", Theme.F(13f, true), Theme.Muted, Strip(XF(234), Theme.SF(16)));
                 }
             }
 
+        }
+
+        /// <summary>The insert strip and the switch / menu columns on the right.</summary>
+        void DrawTail(Graphics g)
+        {
             if (zone == 12 && !Locked)
             {
                 var st = InsertStrip;
@@ -1166,7 +1236,7 @@ namespace AC
                 bool hz = zone == z && en;
                 if (hz) using (var b = new SolidBrush(Theme.Fade(Theme.TrackHover, 0.7f))) g.FillRectangle(b, ir);
                 Color c = !en ? Theme.Fade(Theme.Faint, 0.5f) : hz ? Theme.Text : Theme.Muted;
-                if (k == 0) DrawOnSwitch(g, ir, en);
+                if (k == 0) { if (!NoSwitch) DrawOnSwitch(g, ir, en); }
                 else
                 {
                     using (var pen = new Pen(Theme.Fade(Theme.Line, Alpha), 1f)) g.DrawLine(pen, ir.X, ir.Y + Theme.SF(8), ir.X, ir.Bottom - Theme.SF(8));
