@@ -8,7 +8,7 @@ using System.Reflection;
 
 namespace AC
 {
-    static class Theme
+    static partial class Theme
     {
         public static float Scale = 1f;
         public static int S(float v) { return (int)Math.Round(v * Scale); }
@@ -358,27 +358,13 @@ namespace AC
             }
         }
 
-        public static Icon AppIcon()
+        /// <summary>The icon file that ships in the exe (the default purple look).</summary>
+        static Icon ShippedIcon()
         {
             if (iconBytes == null) iconBytes = ReadRes("app.ico");
             if (iconBytes == null) return SystemIcons.Application;
             try { return new Icon(new MemoryStream(iconBytes)); }
             catch { return SystemIcons.Application; }
-        }
-
-        public static Bitmap AppBitmap(int size)
-        {
-            var bmp = new Bitmap(size, size);
-            byte[] png = ReadRes("app.png");
-            if (png == null) return bmp;
-            using (var src = new Bitmap(new MemoryStream(png)))
-            using (var g = Graphics.FromImage(bmp))
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.DrawImage(src, 0, 0, size, size);
-            }
-            return bmp;
         }
     }
 }

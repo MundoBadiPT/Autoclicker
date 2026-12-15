@@ -401,6 +401,9 @@ namespace AC
         public bool PauseAway = true, Overlay = true;
         public int OverlayPos = 1;          // 0 top left, 1 top middle, 2 top right
         public int Accent;                  // accent colors
+        public const int IconMatch = -1, IconOwn = 100;
+        public int IconPick = IconMatch;    // app icon colors: IconMatch follows the theme, 0+ an accent preset, IconOwn your own two colors
+        public System.Drawing.Color IconTop = System.Drawing.Color.FromArgb(124, 92, 255), IconBottom = System.Drawing.Color.FromArgb(34, 193, 238);
         public int ThemeIdx;                // whole-app theme (Theme.CustomIndex = your own theme)
         public CustomTheme OwnTheme;        // made in the theme maker (null if none)
         bool useOwnTheme;
@@ -550,6 +553,8 @@ namespace AC
                     case "overlay": Overlay = v == "1"; break;
                     case "overlayPos": if (isInt) OverlayPos = Math.Max(0, Math.Min(2, n)); break;
                     case "accent": if (isInt) Accent = Math.Max(0, Math.Min(Theme.Accents.Length - 1, n)); break;
+                    case "iconPick": if (isInt && (n == IconMatch || n == IconOwn || (n >= 0 && n < Theme.Accents.Length))) IconPick = n; break;
+                    case "iconColors": ParseIconColors(v); break;
                     case "theme": if (isInt) ThemeIdx = Math.Max(0, Math.Min(Theme.Themes.Length - 1, n)); break;
                     case "useOwnTheme": useOwnTheme = v == "1"; break;
                     case "ownTheme": OwnTheme = CustomTheme.Parse(v); break;
@@ -877,6 +882,29 @@ namespace AC
         /// <summary>Set after restoring a backup: nothing may overwrite the restored settings before the restart.</summary>
         public static bool Frozen;
 
+        /// <summary>The two colors to draw the app icon in, or null to follow the accent.</summary>
+        public System.Drawing.Color[] IconColors()
+        {
+            if (IconPick == IconOwn) return new[] { IconTop, IconBottom };
+            if (IconPick >= 0 && IconPick < Theme.Accents.Length) return new[] { Theme.Accents[IconPick].A, Theme.Accents[IconPick].B };
+            return null;
+        }
+
+        static string HexColor(System.Drawing.Color c) { return c.R.ToString("x2") + c.G.ToString("x2") + c.B.ToString("x2"); }
+
+        void ParseIconColors(string v)
+        {
+            var parts = (v ?? "").Split(',');
+            if (parts.Length != 2) return;
+            int a, b;
+            if (int.TryParse(parts[0], System.Globalization.NumberStyles.HexNumber, Inv, out a) &&
+                int.TryParse(parts[1], System.Globalization.NumberStyles.HexNumber, Inv, out b) && parts[0].Length == 6 && parts[1].Length == 6)
+            {
+                IconTop = System.Drawing.Color.FromArgb(a | unchecked((int)0xFF000000));
+                IconBottom = System.Drawing.Color.FromArgb(b | unchecked((int)0xFF000000));
+            }
+        }
+
         public void Save()
         {
             if (Frozen) return;
@@ -890,7 +918,7 @@ namespace AC
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "rapidGuard=" + (RapidGuard ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
-                    "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "theme=" + SavedThemeIdx, "useOwnTheme=" + (ThemeIdx == Theme.CustomIndex ? 1 : 0),
+                    "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + SavedThemeIdx, "useOwnTheme=" + (ThemeIdx == Theme.CustomIndex ? 1 : 0),
                     "ownTheme=" + (OwnTheme == null ? "" : OwnTheme.Code), "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion,

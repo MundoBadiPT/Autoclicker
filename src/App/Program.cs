@@ -54,6 +54,7 @@ namespace AC
                     Theme.Scale *= Settings.UiScales[Math.Max(0, Math.Min(2, st.UiScale))];
                     Theme.UseTheme(st.EffectiveTheme());
                     Theme.UseAccent(st.Accent);
+                    Theme.IconColors = st.IconColors();
                 }
                 catch { }
                 Application.AddMessageFilter(new WheelRedirect());

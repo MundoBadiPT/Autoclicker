@@ -10,10 +10,19 @@ namespace AC
         public PillButton Toggle;
         public IconButton Expand;
         TextLabel count, status, vars;
-        readonly Bitmap icon;
+        Bitmap icon;
         public const int W = 320, H = 68, VarsH = 24;
 
         public event Action ToggleRequested, ExpandRequested, Moved;
+
+        /// <summary>Redraws the small icon in the current icon colors.</summary>
+        public void RefreshIcon()
+        {
+            var old = icon;
+            icon = Theme.AppBitmap(Theme.S(16));
+            if (old != null) old.Dispose();
+            Invalidate();
+        }
 
         public MiniForm()
         {

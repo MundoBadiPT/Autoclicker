@@ -128,7 +128,7 @@ namespace AC
     partial class MainForm : Form, IGlassHost
     {
         readonly Settings cfg;
-        readonly Bitmap titleIcon;
+        Bitmap titleIcon;
         readonly ToolTip tips = new ToolTip();
         readonly Tray tray = new Tray();
         readonly KeyHook keys = new KeyHook();
@@ -301,6 +301,7 @@ namespace AC
             Theme.Custom = cfg.OwnTheme == null ? null : cfg.OwnTheme.Build();
             Theme.UseTheme(cfg.ThemeIdx);
             Theme.UseAccent(cfg.Accent);
+            Theme.IconColors = cfg.IconColors();
             StepRow.ImageThumb = name => { var t = targets.FirstOrDefault(x => x.Name == name); return t != null ? t.Thumb : null; };
             StepRow.SlotName = k => k >= 0 && k < Settings.SlotCount ? cfg.SlotNames[k] : "Macro " + (k + 1);
             if (!cfg.Loaded) cfg.LastVersion = AppInfo.Version;                       // fresh install: nothing new to show
@@ -316,6 +317,7 @@ namespace AC
             DoubleBuffered = true;
             ClientSize = new Size(Theme.S(W), Theme.S(H));
             titleIcon = Theme.AppBitmap(Theme.S(20));
+            shownIconKey = Theme.LogoKey;
 
             BuildUi();
             ApplyAll();
@@ -401,6 +403,7 @@ namespace AC
             base.OnShown(e);
             ActiveControl = null;
             if (cfg.Mini) BeginInvoke(new Action(EnterMini));
+            SyncShortcutIcons();   // an update puts the shortcuts back to the exe's icon: give them yours again
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -998,7 +1001,8 @@ namespace AC
             tips.SetToolTip(sb, "Type to jump to a setting. Enter goes to the next match.");
             const float lookExtra = 168;   // the theme picker has three rows
             const float ownRow = 44;       // the "Your theme" row
-            var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 258 + lookExtra + ownRow, Theme.Bg);
+            const float iconRow = 44;      // the "App icon" row
+            var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 258 + lookExtra + ownRow + iconRow, Theme.Bg);
             themePick = look.Add(new ThemePicker(), 16, 36, 440, 78 + lookExtra);
             themePick.SelectedIndex = cfg.ThemeIdx;
             themePick.Changed += (s, e) => ApplyTheme(themePick.SelectedIndex);
@@ -1026,6 +1030,7 @@ namespace AC
             tips.SetToolTip(btnOwnTheme, "Pick your own glow colors and glass. Copy its code to share it.");
             tips.SetToolTip(pasteTheme, "Someone shared a theme code? Copy it, then press this.");
             UpdateOwnThemeButton();
+            BuildIconRow(look, 298 + lookExtra);
 
             var bg = At(pg, new Card { Title = "BACKGROUND" }, 0, 270, 472, 174, Theme.Bg);
             bgInfo = bg.Add(new InfoLabel { Title = "Keep running in the tray", Sub = "Closing the window keeps your hotkeys working." }, 16, 34, 380, 40);
@@ -1169,12 +1174,12 @@ namespace AC
             tglAutoLoad.Changed += (s, e) => { cfg.AutoLoad = tglAutoLoad.Checked; cfg.Save(); };
 
             // everything below the Look card moves down to make room for its extra rows of themes
-            foreach (Control c in pg.Controls) if (c != look) c.Top += Theme.S(lookExtra + ownRow);
+            foreach (Control c in pg.Controls) if (c != look) c.Top += Theme.S(lookExtra + ownRow + iconRow);
         }
 
         static readonly Dictionary<string, string> SearchWords = new Dictionary<string, string>
         {
-            { "LOOK", "theme dark light mode color colour accent text size font bigger larger scale day night windows own custom make maker glow glass paste share code" },
+            { "LOOK", "theme dark light mode color colour accent text size font bigger larger scale day night windows own custom make maker glow glass paste share code app icon thumbnail logo taskbar shortcut" },
             { "BACKGROUND", "tray startup start with windows boot hide minimize" },
             { "WINDOW", "always on top pin" },
             { "SOUNDS", "sound ping chime audio beep" },
@@ -3911,6 +3916,7 @@ namespace AC
             Theme.UseAccent(i);
             Recolor(before, new[] { Theme.Accent1, Theme.Accent2 });
             cfg.Save();
+            RefreshAppIcon();
         }
 
         /// <summary>Switches the whole app to another theme, live.</summary>
@@ -3957,6 +3963,7 @@ namespace AC
             Theme.UseAccent(cfg.Accent);
             BackColor = Theme.Bg;
             Recolor(before, Theme.Palette());
+            RefreshAppIcon();
         }
 
         int themeCheckTick;
