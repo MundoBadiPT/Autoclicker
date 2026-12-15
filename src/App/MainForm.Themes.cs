@@ -5,53 +5,32 @@ namespace AC
 {
     partial class MainForm
     {
-        PillButton btnOwnTheme;
+        ThemeDrop themeDrop;
 
-        /// <summary>Opens the theme maker, starting from your own theme or the current one.</summary>
-        void ShowThemeMaker(CustomTheme start = null)
+        /// <summary>Drops the theme table under the Settings theme button.</summary>
+        void ShowThemeTable()
         {
-            if (start == null) start = cfg.OwnTheme ?? CustomTheme.From(Theme.ThemeIndex == Theme.CustomIndex ? 0 : Theme.ThemeIndex);
-            using (var f = new ThemeMakerForm(start))
-            {
-                if (f.ShowDialog(this) != DialogResult.OK || f.Result == null) return;
-                SetOwnTheme(f.Result);
-            }
+            var list = new ThemeTable(cfg.ThemeIdx, Math.Max(themeDrop.Width, Theme.S(456)));
+            list.Picked += k => BeginInvoke(new Action(() => PickTheme(k)));
+            themeDrop.Open = true;
+            var dd = ThemeTable.ShowUnder(themeDrop, list);
+            dd.Closed += (s, e) => themeDrop.Open = false;
         }
 
-        /// <summary>Saves your own theme and switches to it.</summary>
-        void SetOwnTheme(CustomTheme t)
+        /// <summary>The title bar's theme chip: the same table, with a way to the rest of the look settings.</summary>
+        void ShowThemeMenu()
         {
-            cfg.OwnTheme = t;
-            Theme.Custom = t.Build();
-            UpdateOwnThemeButton();
-            UseOwnTheme(true);
-            Flash("Using your theme: " + Theme.Custom.Name);
+            var list = new ThemeTable(cfg.ThemeIdx, Theme.S(456), "Accent, light mode and app size...");
+            list.Picked += k => BeginInvoke(new Action(() => PickTheme(k)));
+            list.Footer += () => BeginInvoke(new Action(() => SelectTab(TabSettings)));
+            ThemeTable.ShowUnder(themeChip, list);
         }
 
-        /// <summary>Switches to your own theme (it comes with its accent).</summary>
-        void UseOwnTheme(bool rebuilt = false)
+        /// <summary>Uses a theme picked in either table.</summary>
+        void PickTheme(int k)
         {
-            if (Theme.Custom == null) { ShowThemeMaker(); return; }
-            if (themePick.SelectedIndex != Theme.CustomIndex) { themePick.SelectedIndex = Theme.CustomIndex; return; }   // Changed applies it
-            ApplyTheme(Theme.CustomIndex);
-            if (rebuilt && Theme.ThemeIndex == Theme.CustomIndex) SwitchTheme(Theme.CustomIndex);   // same index, new colors
-        }
-
-        /// <summary>A theme code from the clipboard: opens it in the maker so you can look before using it.</summary>
-        void PasteTheme()
-        {
-            string text = "";
-            try { text = Clipboard.GetText(); } catch { }
-            var t = CustomTheme.Parse(text);
-            if (t == null) { Flash("Copy a theme code first (it starts with \"" + CustomTheme.Prefix + "\")."); return; }
-            ShowThemeMaker(t);
-        }
-
-        void UpdateOwnThemeButton()
-        {
-            if (btnOwnTheme == null) return;
-            btnOwnTheme.Text = Theme.Custom == null ? "Make your own..." : "Edit " + Theme.Custom.Name + "...";
-            btnOwnTheme.Invalidate();
+            themeDrop.SelectedIndex = k;
+            ApplyTheme(k);
         }
     }
 }

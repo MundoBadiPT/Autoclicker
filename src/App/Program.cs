@@ -12,6 +12,7 @@ namespace AC
         // the installer asks it to exit before updating/uninstalling.
         public const string ShowEventName = "Autoclicker.Show.5b8e";
         public const string ExitEventName = "Autoclicker.Exit.5b8e";
+        public const string InstanceName = "Autoclicker.SingleInstance.5b8e";
 
         [STAThread]
         static void Main(string[] args)
@@ -25,13 +26,21 @@ namespace AC
             AppInfo.DetectPortable(Application.ExecutablePath);
             bool background = args.Any(a => a.Trim('-', '/').Equals("background", StringComparison.OrdinalIgnoreCase));
             bool restart = args.Any(a => a.Trim('-', '/').Equals("restart", StringComparison.OrdinalIgnoreCase));
+            bool showUpdate = args.Any(a => a.Trim('-', '/').Equals("show-update", StringComparison.OrdinalIgnoreCase));
+
+            // started by the background update check task: check quietly, notify if there's something new, exit
+            if (args.Any(a => a.Trim('-', '/').Equals("check-update", StringComparison.OrdinalIgnoreCase)))
+            {
+                try { BgCheck.Run(); } catch (Exception ex) { Log.Error(ex, "background update check"); }
+                return;
+            }
 
             // a shared session or link to import: left in a file for whichever window picks it up
             string import = ShareLinks.FromArgs(args);
             if (import != null) ShareLinks.Leave(import);
 
             bool first;
-            using (var mtx = new Mutex(true, "Autoclicker.SingleInstance.5b8e", out first))
+            using (var mtx = new Mutex(true, InstanceName, out first))
             {
                 if (!first && restart)
                 {
@@ -46,12 +55,12 @@ namespace AC
                 }
 
                 Updater.CleanOldExe();
-                using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = Math.Max(1f, g.DpiX / 96f);
+                using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Dpi = Theme.Scale = Math.Max(1f, g.DpiX / 96f);
                 Log.Startup(AppInfo.Name + " started:");
                 try
                 {
                     var st = Settings.Load();
-                    Theme.Scale *= Settings.UiScales[Math.Max(0, Math.Min(2, st.UiScale))];
+                    Theme.Scale = Theme.Dpi * st.UiZoom / 100f;
                     Theme.UseTheme(st.EffectiveTheme());
                     Theme.UseAccent(st.Accent);
                     Theme.IconColors = st.IconColors();
@@ -62,7 +71,7 @@ namespace AC
                 using (var showEvt = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName))
                 using (var exitEvt = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName))
                 {
-                    var form = new MainForm(background);
+                    var form = new MainForm(background && !showUpdate) { OpenUpdateOnStart = showUpdate };
                     var listener = new Thread(() =>
                     {
                         while (true)

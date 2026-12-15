@@ -11,6 +11,8 @@ namespace AC
     static partial class Theme
     {
         public static float Scale = 1f;
+        /// <summary>The screen's own scale (Windows display scaling). Scale = Dpi x the app size you picked.</summary>
+        public static float Dpi = 1f;
         public static int S(float v) { return (int)Math.Round(v * Scale); }
         public static float SF(float v) { return v * Scale; }
 
@@ -166,28 +168,15 @@ namespace AC
                 Kinds = new[] { C(194, 65, 12), C(190, 24, 93), C(161, 98, 7), C(4, 120, 87), C(109, 40, 217) } },
         };
 
-        /// <summary>Saved theme index of your own theme (made in the theme maker). Older versions read it as the last theme.</summary>
-        public const int CustomIndex = 100;
+        /// <summary>A theme by its saved index (out of range: Aurora).</summary>
+        public static ThemeSet Get(int i) { return Themes[ValidIndex(i)]; }
 
-        /// <summary>Your own theme, or null when you haven't made one.</summary>
-        public static ThemeSet Custom = null;   // set by the app (the installer never uses it)
-
-        /// <summary>A theme by its saved index (CustomIndex is your own theme, or Aurora if there is none).</summary>
-        public static ThemeSet Get(int i)
-        {
-            if (i == CustomIndex) return Custom ?? Themes[0];
-            return Themes[Math.Max(0, Math.Min(Themes.Length - 1, i))];
-        }
-
-        /// <summary>A saved theme index made valid: a built-in theme, or CustomIndex.</summary>
-        public static int ValidIndex(int i)
-        {
-            return i == CustomIndex ? i : Math.Max(0, Math.Min(Themes.Length - 1, i));
-        }
+        /// <summary>A saved theme index made valid. Anything unknown (like the old "your own theme" index) is Aurora.</summary>
+        public static int ValidIndex(int i) { return i >= 0 && i < Themes.Length ? i : 0; }
 
         public static void UseTheme(int i)
         {
-            ThemeIndex = i == CustomIndex && Custom != null ? i : Math.Max(0, Math.Min(Themes.Length - 1, i == CustomIndex ? 0 : i));
+            ThemeIndex = ValidIndex(i);
             var t = Get(ThemeIndex);
             Bg = t.Bg; Card = t.Card; CardBorder = t.CardBorder; Track = t.Track; TrackHover = t.TrackHover; SwitchOff = t.SwitchOff;
             Text = t.Text; Muted = t.Muted; Faint = t.Faint; Raised = t.Raised; RaisedHover = t.RaisedHover; Light = t.Light;
@@ -248,17 +237,35 @@ namespace AC
         public static readonly Color Good = Color.FromArgb(61, 220, 151);
 
         static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
+        // which size each font was made for, so a size change can swap it for the same font at the new size
+        static readonly Dictionary<Font, KeyValuePair<float, bool>> fontSizes = new Dictionary<Font, KeyValuePair<float, bool>>(new SameObject<Font>());
 
         public static Font F(float px, bool semibold = false)
         {
-            string key = px.ToString(System.Globalization.CultureInfo.InvariantCulture) + (semibold ? "s" : "r");
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string key = px.ToString(inv) + (semibold ? "s" : "r") + "@" + Scale.ToString(inv);
             Font f;
             if (!fonts.TryGetValue(key, out f))
             {
                 f = new Font(semibold ? "Segoe UI Semibold" : "Segoe UI", px * Scale, FontStyle.Regular, GraphicsUnit.Pixel);
                 fonts[key] = f;
+                fontSizes[f] = new KeyValuePair<float, bool>(px, semibold);
             }
             return f;
+        }
+
+        /// <summary>The same app font at the current size, or null if f isn't one of the app's fonts.</summary>
+        public static Font Rescaled(Font f)
+        {
+            KeyValuePair<float, bool> k;
+            if (f == null || !fontSizes.TryGetValue(f, out k)) return null;
+            return F(k.Key, k.Value);
+        }
+
+        sealed class SameObject<T> : IEqualityComparer<T> where T : class
+        {
+            public bool Equals(T a, T b) { return ReferenceEquals(a, b); }
+            public int GetHashCode(T o) { return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(o); }
         }
 
         public static void Hi(Graphics g)

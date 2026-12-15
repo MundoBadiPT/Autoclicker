@@ -13,6 +13,17 @@ namespace AC
     class Page : Panel
     {
         public Page() { DoubleBuffered = true; BackColor = Theme.Bg; }
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            // on the window's edge: let the window take it, so the edge can be dragged to resize
+            if (m.Msg == 0x84 && m.Result == (IntPtr)1)
+            {
+                var mf = FindForm() as MainForm;
+                long lp = m.LParam.ToInt64();
+                if (mf != null && mf.OnResizeEdge(new Point((short)(lp & 0xffff), (short)((lp >> 16) & 0xffff)))) m.Result = (IntPtr)(-1);   // HTTRANSPARENT
+            }
+        }
         protected override void OnPaintBackground(PaintEventArgs e) { if (!Backdrop.Paint(e.Graphics, this)) base.OnPaintBackground(e); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -23,10 +34,11 @@ namespace AC
     }
 
     /// <summary>A page that scrolls when its content is taller than the window (mouse wheel or drag the bar).</summary>
-    class ScrollPanel : Control, IWheelTarget
+    class ScrollPanel : Control, IWheelTarget, IRescale
     {
         public readonly Page Content = new Page();
         int contentH, scroll;
+        float contentL;   // content height in unscaled pixels
         bool dragging;
         int dragY, dragScroll;
 
@@ -40,7 +52,15 @@ namespace AC
         }
 
         /// <summary>Content height in unscaled pixels.</summary>
-        public float ContentHeight { set { contentH = Theme.S(value); PlaceContent(); } }
+        public float ContentHeight { set { contentL = value; contentH = Theme.S(value); PlaceContent(); } }
+
+        /// <summary>The app size changed: keep the same content and scroll place at the new size.</summary>
+        public void Rescale(float from, float to)
+        {
+            scroll = (int)Math.Round(scroll * to / from);
+            contentH = Theme.S(contentL);
+            PlaceContent();
+        }
         /// <summary>Content width in unscaled pixels (the tabs' pages are 472).</summary>
         public float ContentWidth { set { contentW = value; PlaceContent(); } }
         float contentW = 472;
@@ -185,7 +205,7 @@ namespace AC
         // updates
         PillButton btnUpdateBadge, btnCheckNow;
         ThemeChip themeChip;
-        Segmented segUpdateEvery, segThemeAuto, segScale;
+        Segmented segUpdateEvery, segThemeAuto;
         ToggleSwitch tglGameClosed, tglTouch, tglFollowWin, tglBreak;
         Stepper stepBreakEvery, stepBreakFor;
         InfoLabel winInfo;
@@ -197,7 +217,11 @@ namespace AC
         readonly TextLabel[] lblSlotKey = new TextLabel[Settings.SlotCount];
         TextLabel lblVersion;
         Updater.Release pendingUpdate;
-        bool checkingUpdate, updateWaiting, updatePrompted, updateOpen, balloonIsUpdate;
+        bool checkingUpdate, updateWaiting, updatePrompted, updateOpen, balloonIsUpdate, balloonIsWhatsNew, whatsNewNoted;
+        readonly int startedAt = Environment.TickCount;
+
+        /// <summary>You're not looking at the app: hidden in the tray, minimized, or another window is in front.</summary>
+        bool NotInFront { get { return !Visible || WindowState == FormWindowState.Minimized || Form.ActiveForm == null; } }
         readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer { Interval = 5000 };
         readonly System.Windows.Forms.Timer clearStepsTimer = new System.Windows.Forms.Timer { Interval = 3000 };
 
@@ -207,7 +231,7 @@ namespace AC
         InputBox stopAtBox;
 
         // Settings tab: sounds, hotkeys, auto-load
-        ToggleSwitch tglSoundFound, tglSoundDone, tglAutoLoad;
+        ToggleSwitch tglSoundFound, tglSoundDone, tglAutoLoad, tglBgCheck;
         KeyCapture kcStart, kcFixed, kcAdd, kcPause, capturing;
         IconButton btnMini, btnHelp;
         bool tutorialPending;
@@ -225,7 +249,6 @@ namespace AC
         ToggleSwitch tglAwayK, tglAway, tglOverlay;
         Segmented segOverlayPos;
         AccentPicker segAccent;
-        ThemePicker themePick;
         OverlayForm overlay;
         // undo / redo for the macro editor
         readonly List<List<MacroStep>> undoStack = new List<List<MacroStep>>(), redoStack = new List<List<MacroStep>>();
@@ -298,7 +321,7 @@ namespace AC
             cfg = Settings.Load();
             if (AppInfo.PortableDir == null) ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links (a portable copy leaves no trace)
             HandleCreated += (s, e) => BeginInvoke(new Action(ProcessImports));
-            Theme.Custom = cfg.OwnTheme == null ? null : cfg.OwnTheme.Build();
+            SyncBgCheck();
             Theme.UseTheme(cfg.ThemeIdx);
             Theme.UseAccent(cfg.Accent);
             Theme.IconColors = cfg.IconColors();
@@ -322,6 +345,7 @@ namespace AC
             BuildUi();
             ApplyAll();
             PlaceWindow();
+            InitZoom();
 
             tray.IsRunning = () => ClickEngine.IsRunning;
             tray.StartKey = () => Settings.KeyName(cfg.HkStart);
@@ -331,6 +355,13 @@ namespace AC
             tray.SessionRequested += si => LoadSession(si, Visible);
             tray.BalloonClicked += () =>
             {
+                if (balloonIsWhatsNew)
+                {
+                    balloonIsWhatsNew = false;
+                    ShowFromTray();
+                    if (whatsNewPending && !ClickEngine.IsRunning && !updateOpen) ShowWhatsNew();
+                    return;
+                }
                 if (!balloonIsUpdate || pendingUpdate == null) return;
                 ShowFromTray();
                 ShowUpdate();
@@ -450,6 +481,7 @@ namespace AC
                 lg.InterpolationColors = cb;
                 g.FillRectangle(lg, line);
             }
+            PaintGrip(g);
             using (var pen = new Pen(Theme.CardBorder, 1f))
                 g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
         }
@@ -581,6 +613,7 @@ namespace AC
             tips.SetToolTip(themeChip, "Theme: pick a look (more in Settings)");
             btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 446, 9, 94, 26);
             btnUpdateBadge.Visible = false;
+            zoomBadge = Put(new ZoomBadge(), 262, 9, 120, 26);
             btnUpdateBadge.Pressed += (s, e) => ShowUpdate();
             tips.SetToolTip(btnPin, "Keep this window on top");
             tips.SetToolTip(btnMin, "Minimize");
@@ -623,7 +656,7 @@ namespace AC
             LayoutKeysPage();
             BuildSessionsPage(pages[TabSessions]);
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
-            setScroll.ContentHeight = 1812 + 168 + 36 * (Settings.SlotCount - 4) + 36 + 98 + 44;   // + session hotkey row, + Portable card, + Your theme row
+            setScroll.ContentHeight = 1812 - 34 + 36 * (Settings.SlotCount - 4) + 36 + 98;   // shorter theme row, + session hotkey row, + Portable card
             BuildSettingsPage(setScroll.Content);
             statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             BuildStatsPage(statScroll.Content);
@@ -1025,38 +1058,36 @@ namespace AC
             setSearch.TextChanged += (s, e) => SearchSettings(false);
             setSearch.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; SearchSettings(true); } };
             tips.SetToolTip(sb, "Type to jump to a setting. Enter goes to the next match.");
-            const float lookExtra = 168;   // the theme picker has three rows
-            const float ownRow = 44;       // the "Your theme" row
-            const float iconRow = 44;      // the "App icon" row
-            var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 258 + lookExtra + ownRow + iconRow, Theme.Bg);
-            themePick = look.Add(new ThemePicker(), 16, 36, 440, 78 + lookExtra);
-            themePick.SelectedIndex = cfg.ThemeIdx;
-            themePick.Changed += (s, e) => ApplyTheme(themePick.SelectedIndex);
-            look.Add(new TextLabel { Text = "Accent" }, 16, 126 + lookExtra, 80, 32);
-            segAccent = look.Add(new AccentPicker { AccessibleName = "Accent" }, 96, 126 + lookExtra, 360, 32);
+            const float lookExtra = 10;    // the App icon row (+44) less the theme row, shorter than the old picker (-34)
+            var look = At(pg, new Card { Title = "LOOK" }, 0, 0, 472, 258 + lookExtra, Theme.Bg);
+            look.Add(new TextLabel { Text = "Theme" }, 16, 36, 80, 44);
+            themeDrop = look.Add(new ThemeDrop(), 96, 36, 360, 44);
+            themeDrop.SelectedIndex = cfg.ThemeIdx;
+            themeDrop.Pressed += (s, e) => ShowThemeTable();
+            tips.SetToolTip(themeDrop, "Pick a theme. Each one comes with its accent (you can change it below).");
+            look.Add(new TextLabel { Text = "Accent" }, 16, 92, 80, 32);
+            segAccent = look.Add(new AccentPicker { AccessibleName = "Accent" }, 96, 92, 360, 32);
             segAccent.SelectedIndex = Math.Max(0, Math.Min(Theme.Accents.Length - 1, cfg.Accent));
             segAccent.Changed += (s, e) => ApplyAccent(segAccent.SelectedIndex);
-            look.Add(new TextLabel { Text = "Light mode" }, 16, 170 + lookExtra, 80, 32);
+            look.Add(new TextLabel { Text = "Light mode" }, 16, 136, 80, 32);
             segThemeAuto = look.Add(new Segmented("My pick", "Like Windows", "Light by day")
             {
                 FontPx = 11.5f,
                 Tooltips = new[] { "Always the theme you picked above",
                                    "Light when Windows is in light mode, your theme when it's dark",
                                    "Light from 7:00 to 19:00, your theme at night" }
-            }, 96, 170 + lookExtra, 360, 32);
+            }, 96, 136, 360, 32);
             segThemeAuto.Changed += (s, e) => { if (applying) return; cfg.ThemeAuto = segThemeAuto.SelectedIndex; cfg.Save(); RefreshTheme(); };
-            look.Add(new TextLabel { Text = "Text size" }, 16, 212 + lookExtra, 80, 32);
-            segScale = look.Add(new Segmented("Normal", "Large", "Larger") { FontPx = 11.5f, Tooltips = new[] { "100%", "115%", "130%" } }, 96, 212 + lookExtra, 360, 32);
-            segScale.Changed += (s, e) => { if (!applying) SetUiScale(segScale.SelectedIndex); };
-            look.Add(new TextLabel { Text = "Your theme" }, 16, 254 + lookExtra, 80, 32);
-            btnOwnTheme = look.Add(new PillButton { FontPx = 12f }, 96, 254 + lookExtra, 220, 32);
-            btnOwnTheme.Pressed += (s, e) => ShowThemeMaker();
-            var pasteTheme = look.Add(new PillButton { Text = "Paste a theme", Icon = "import", FontPx = 12f }, 324, 254 + lookExtra, 132, 32);
-            pasteTheme.Pressed += (s, e) => PasteTheme();
-            tips.SetToolTip(btnOwnTheme, "Pick your own glow colors and glass. Copy its code to share it.");
-            tips.SetToolTip(pasteTheme, "Someone shared a theme code? Copy it, then press this.");
-            UpdateOwnThemeButton();
-            BuildIconRow(look, 298 + lookExtra);
+            look.Add(new TextLabel { Text = "App size" }, 16, 178, 80, 32);
+            stepZoom = look.Add(new Stepper { Decimals = 0, StepFn = v => ZoomStep, Suffix = "%", FontPx = 13f, AccessibleNameText = "App size" }, 96, 178, 140, 32);
+            stepZoom.SetRange(Settings.ZoomMin, Settings.ZoomMax);
+            stepZoom.ValueChanged += (s, e) => { if (!applying) SetZoom((int)stepZoom.Value); };
+            var zoomReset = look.Add(new PillButton { Text = "100%", FontPx = 12f }, 244, 178, 64, 32);
+            zoomReset.Pressed += (s, e) => SetZoom(100);
+            look.Add(new TextLabel { Text = "Ctrl + scroll, or drag the window's edge", TextFont = Theme.F(11f), Color = Theme.Faint, Wrap = true }, 316, 176, 140, 36);
+            tips.SetToolTip(stepZoom, "How big the whole app is. Ctrl + scroll over the window, or Ctrl + plus / minus, does it too.");
+            tips.SetToolTip(zoomReset, "Back to normal size (Ctrl + 0)");
+            BuildIconRow(look, 220);
 
             var bg = At(pg, new Card { Title = "BACKGROUND" }, 0, 270, 472, 174, Theme.Bg);
             bgInfo = bg.Add(new InfoLabel { Title = "Keep running in the tray", Sub = "Closing the window keeps your hotkeys working." }, 16, 34, 380, 40);
@@ -1153,7 +1184,7 @@ namespace AC
             tips.SetToolTip(btnRestore, "Loads a backup. Your current data is backed up first, just in case.");
 
             BuildPortableCard(pg, 1656 + slotRows);
-            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1754 + slotRows, 472, 200, Theme.Bg);
+            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1754 + slotRows, 472, 244, Theme.Bg);
             upd.Add(new InfoLabel { Title = "Check for updates", Sub = "Always asks first. Never stops a run." }, 16, 34, 200, 40);
             segUpdateEvery = upd.Add(new Segmented("30 min", "1 hour", "1 day", "Never") { FontPx = 11.5f }, 216, 38, 240, 32);
             segUpdateEvery.Changed += (s, e) =>
@@ -1162,6 +1193,7 @@ namespace AC
                 cfg.UpdateEvery = segUpdateEvery.SelectedIndex;
                 cfg.AutoUpdate = cfg.UpdateEvery != 3;
                 cfg.Save();
+                SyncBgCheck();
             };
             lblVersion = upd.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, IsLink = true }, 16, 82, 206, 30);
             btnLogs = upd.Add(new PillButton { Text = "Open logs", Icon = "folder" }, 224, 82, 100, 30);
@@ -1185,11 +1217,21 @@ namespace AC
             btnChangelog.Pressed += (s, e) => ShowChangelog();
             tips.SetToolTip(btnChangelog, "What changed in every version");
             upd.Add(new TextLabel { Text = "F1: tutorial", TextFont = Theme.F(11.5f), Color = Theme.Faint, Align = StringAlignment.Far }, 290, 118, 166, 30);
+            var bgCheckInfo = upd.Add(new InfoLabel { Title = "Check when it's closed", Sub = "A Windows task checks on this schedule and notifies you." }, 16, 154, 380, 40);
+            tglBgCheck = upd.Add(new ToggleSwitch(), 412, 162, 44, 24);
+            tglBgCheck.Changed += (s, e) =>
+            {
+                if (applying) return;
+                cfg.BgCheck = tglBgCheck.Checked;
+                cfg.Save();
+                SyncBgCheck();
+            };
+            if (AppInfo.PortableDir != null) bgCheckInfo.Visible = tglBgCheck.Visible = false;   // a portable copy leaves no trace
             upd.Add(new TextLabel
             {
                 Text = "Privacy: " + AppInfo.Name + " only goes online to check GitHub for updates, and when you press Report a bug. It never sends your keys, clicks or screen anywhere.",
                 TextFont = Theme.F(11.5f), Color = Theme.Faint, Wrap = true, VAlign = StringAlignment.Near
-            }, 16, 156, 440, 36);
+            }, 16, 200, 440, 36);
 
             tglBackground.Changed += (s, e) => { cfg.Background = tglBackground.Checked; cfg.Save(); };
             tglHide.Changed += (s, e) => { cfg.HideWhileClicking = tglHide.Checked; cfg.Save(); };
@@ -1199,13 +1241,13 @@ namespace AC
             tglSoundDone.Changed += (s, e) => { cfg.SoundDone = tglSoundDone.Checked; cfg.Save(); if (tglSoundDone.Checked && !applying) PlaySound(sndDone); };
             tglAutoLoad.Changed += (s, e) => { cfg.AutoLoad = tglAutoLoad.Checked; cfg.Save(); };
 
-            // everything below the Look card moves down to make room for its extra rows of themes
-            foreach (Control c in pg.Controls) if (c != look) c.Top += Theme.S(lookExtra + ownRow + iconRow);
+            // everything below the Look card moves down to make room for its App icon row
+            foreach (Control c in pg.Controls) if (c != look) c.Top += Theme.S(lookExtra);
         }
 
         static readonly Dictionary<string, string> SearchWords = new Dictionary<string, string>
         {
-            { "LOOK", "theme dark light mode color colour accent text size font bigger larger scale day night windows own custom make maker glow glass paste share code app icon thumbnail logo taskbar shortcut" },
+            { "LOOK", "theme dark light mode color colour accent text size app size zoom resize font bigger larger smaller scale day night windows app icon thumbnail logo taskbar shortcut" },
             { "BACKGROUND", "tray startup start with windows boot hide minimize" },
             { "WINDOW", "always on top pin" },
             { "SOUNDS", "sound ping chime audio beep" },
@@ -1214,7 +1256,7 @@ namespace AC
             { "SESSIONS", "auto load linked session" },
             { "BACKUP", "backup restore export save zip copy move pc" },
             { "PORTABLE", "portable usb stick copy folder next to exe" },
-            { "UPDATES", "update updates version logs log bug report changelog privacy github tutorial help" },
+            { "UPDATES", "update updates version logs log bug report changelog privacy github tutorial help closed background task notification skip" },
         };
 
         /// <summary>Settings search: outlines every card that matches and scrolls to it (Enter: next match).</summary>
@@ -1812,8 +1854,9 @@ namespace AC
             tglRecMouse.Checked = cfg.RecordMouse;
             applying = true;
             segUpdateEvery.SelectedIndex = cfg.UpdateEvery;
+            tglBgCheck.Checked = cfg.BgCheck;
             segThemeAuto.SelectedIndex = cfg.ThemeAuto;
-            segScale.SelectedIndex = cfg.UiScale;
+            stepZoom.Value = cfg.UiZoom;
             applying = false;
             tglGameClosed.Checked = cfg.StopGameClosed;
             tglTouch.Checked = cfg.PauseOnTouch;
@@ -2851,6 +2894,13 @@ namespace AC
                 Keys k = keyData & Keys.KeyCode;
                 int t = k >= Keys.D1 && k <= Keys.D7 ? k - Keys.D1 : k >= Keys.NumPad1 && k <= Keys.NumPad7 ? k - Keys.NumPad1 : -1;
                 if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); return true; }
+                if (capturing == null && stepCap == null)
+                {
+                    // Ctrl + plus / minus / 0: app size, like in a browser
+                    if (k == Keys.Oemplus || k == Keys.Add) { SetZoom(SnapZoom(cfg.UiZoom) + ZoomStep); return true; }
+                    if (k == Keys.OemMinus || k == Keys.Subtract) { SetZoom(SnapZoom(cfg.UiZoom) - ZoomStep); return true; }
+                    if (k == Keys.D0 || k == Keys.NumPad0) { SetZoom(100); return true; }
+                }
                 if (k == Keys.S && !ClickEngine.IsRunning) { QuickSave(); return true; }
                 if (k == Keys.T && pages[TabKeys].Visible && capturing == null && stepCap == null) { ShowTextView(); return true; }
                 if (k == Keys.F && pages[TabKeys].Visible && capturing == null && stepCap == null) { OpenFind(); return true; }
@@ -3958,29 +4008,6 @@ namespace AC
             Log.Info("Theme: " + Theme.Get(i).Name);
         }
 
-        /// <summary>The title bar's theme menu: every theme, the current one ticked.</summary>
-        void ShowThemeMenu()
-        {
-            var m = DarkMenu();
-            for (int i = 0; i < Theme.Themes.Length; i++)
-            {
-                int k = i;
-                var t = Theme.Themes[i];
-                string label = (i == Theme.ThemeIndex ? "\u2713  " : "      ") + t.Name + (t.Light ? "  (light)" : "");
-                AddItem(m, label, () => { if (themePick.SelectedIndex != k) themePick.SelectedIndex = k; else ApplyTheme(k); }, true, i == cfg.ThemeIdx);
-            }
-            m.Items.Add(new ToolStripSeparator());
-            if (Theme.Custom != null)
-            {
-                bool own = Theme.ThemeIndex == Theme.CustomIndex;
-                AddItem(m, (own ? "\u2713  " : "      ") + Theme.Custom.Name + "  (yours)", () => UseOwnTheme(), true, cfg.ThemeIdx == Theme.CustomIndex);
-            }
-            AddItem(m, "      Make your own theme...", () => ShowThemeMaker());
-            m.Items.Add(new ToolStripSeparator());
-            AddItem(m, "Accent, light mode and text size...", () => { SelectTab(TabSettings); });
-            m.Show(themeChip, new Point(0, themeChip.Height + Theme.S(4)));
-        }
-
         /// <summary>Shows a theme without changing your pick (used by "Like Windows" and "Light by day").</summary>
         void SwitchTheme(int i)
         {
@@ -4145,24 +4172,7 @@ namespace AC
             finally { updateOpen = false; }
         }
 
-        // ---------------- text size, restart, backup ----------------
-
-        void SetUiScale(int i)
-        {
-            if (i == cfg.UiScale) return;
-            if (ClickEngine.IsRunning || recording)
-            {
-                Flash("Stop the run first, then change the text size");
-                applying = true; segScale.SelectedIndex = cfg.UiScale; applying = false;
-                return;
-            }
-            cfg.UiScale = i;
-            cfg.Save();
-            Flash("Restarting with the new text size...");
-            var t = new System.Windows.Forms.Timer { Interval = 600 };
-            t.Tick += (s, e) => { t.Stop(); t.Dispose(); RestartApp(); };
-            t.Start();
-        }
+        // ---------------- restart, backup ----------------
 
         bool restartingApp, restoring;
 
@@ -4631,7 +4641,7 @@ namespace AC
 
         void TrayNote(string title, string text)
         {
-            balloonIsUpdate = false;
+            balloonIsUpdate = balloonIsWhatsNew = false;
             tray.Balloon(title, text);
         }
 
@@ -4649,17 +4659,14 @@ namespace AC
             btnCheckNow.Invalidate();
         }
 
-        static readonly TimeSpan[] UpdateEvery = { TimeSpan.FromMinutes(30), TimeSpan.FromHours(1), TimeSpan.FromDays(1) };
-
         /// <summary>Time for an automatic check? (every 30 min / hour / day, or never)</summary>
-        bool UpdateDue()
-        {
-            if (cfg.UpdateEvery < 0 || cfg.UpdateEvery >= UpdateEvery.Length) return false;
-            DateTime last;
-            if (!DateTime.TryParse(cfg.LastUpdateCheck, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out last)) return true;
-            var since = DateTime.UtcNow - last;
-            return since < TimeSpan.Zero || since >= UpdateEvery[cfg.UpdateEvery];
-        }
+        bool UpdateDue() { return BgCheck.Due(cfg.UpdateEvery, cfg.LastUpdateCheck); }
+
+        /// <summary>Opened from the background check's notification: check now and show the update prompt.</summary>
+        public bool OpenUpdateOnStart;
+
+        /// <summary>The background check (a Windows task) runs while "Check for updates" isn't Never and its switch is on.</summary>
+        void SyncBgCheck() { BgCheck.Sync(cfg.BgCheck && cfg.UpdateEvery != 3); }
 
         void CheckForUpdate(bool manual)
         {
@@ -4703,17 +4710,20 @@ namespace AC
             if (manual) { ShowUpdate(); return; }
             if (updatePrompted || string.Equals(cfg.SkipVersion, r.Tag, StringComparison.OrdinalIgnoreCase)) return;
             updateWaiting = true;    // shown when you're in Autoclicker and it isn't busy (Tick)
-            if (!Visible)
+            // not looking at the app (tray, minimized or playing): a Windows notification instead of waiting for you to click in
+            if (NotInFront)
             {
                 tray.Balloon(AppInfo.Name + " " + r.Ver + " is out", "Click here to see what's new and update.");
                 balloonIsUpdate = true;
+                balloonIsWhatsNew = false;
             }
         }
 
         void ShowUpdate()
         {
             var r = pendingUpdate;
-            if (r == null || updateOpen) return;
+            if (r == null) return;
+            if (updateOpen) { updateWaiting = true; return; }   // another box (What's new) is open: show it right after
             bool running = ClickEngine.IsRunning;
             if (deferredSetup != null)
             {
@@ -5252,8 +5262,18 @@ namespace AC
             if (tutorialPending && !running && !recording && !updateOpen && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowTutorial();
             ShowInviteIfDue(running);
-            if (whatsNewPending && !running && !recording && !updateOpen && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
+            // opened from the background check's notification: check now (the prompt comes first, What's new after)
+            if (OpenUpdateOnStart && !updateOpen && !checkingUpdate) { OpenUpdateOnStart = false; CheckForUpdate(true); }
+            if (whatsNewPending && !running && !recording && !updateOpen && !checkingUpdate && !updateWaiting && !OpenUpdateOnStart && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowWhatsNew();
+            else if (whatsNewPending && !whatsNewNoted && !updateOpen && NotInFront && Environment.TickCount - startedAt > 4000)
+            {
+                // updated while you were away or playing: say so once, the notes open when you click it or come back
+                whatsNewNoted = true;
+                tray.Balloon(AppInfo.Name + " was updated to " + AppInfo.Version, "Click here to see what's new.");
+                balloonIsWhatsNew = true;
+                balloonIsUpdate = false;
+            }
             if (updateWaiting && !running && !recording && stepCap == null && capturing == null
                 && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowUpdate();

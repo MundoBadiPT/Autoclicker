@@ -345,6 +345,9 @@ namespace AC
 
     public interface IWheelTarget { void Wheel(int delta); }
 
+    /// <summary>A control that keeps sizes of its own (beyond its bounds and fonts) and needs to fix them when the app size changes.</summary>
+    public interface IRescale { void Rescale(float from, float to); }
+
     /// <summary>Vertical list of row controls with smooth wheel scrolling and a slim dark scrollbar.</summary>
     /// <summary>A list row that can be picked (Ctrl/Shift click) and dragged by its number.</summary>
     public interface IListRow
@@ -354,7 +357,7 @@ namespace AC
         bool OnHandle(Point p);
     }
 
-    public class ScrollList : Control, IWheelTarget
+    public class ScrollList : Control, IWheelTarget, IRescale
     {
         readonly List<Control> rows = new List<Control>();
         /// <summary>Rows can be dragged to a new place by their number.</summary>
@@ -502,6 +505,20 @@ namespace AC
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Clamp(); LayoutRows(); }
 
+        float rowL, gapL;   // RowH and Gap in unscaled pixels (worked out the first time the app size changes)
+
+        public void Rescale(float from, float to)
+        {
+            if (rowL == 0 || (int)Math.Round(rowL * from) != RowH) rowL = RowH / from;
+            if ((int)Math.Round(gapL * from) != Gap) gapL = Gap / from;
+            RowH = (int)Math.Round(rowL * to);
+            Gap = (int)Math.Round(gapL * to);
+            scroll = (int)Math.Round(scroll * to / from);
+            Clamp();
+            LayoutRows();
+            Invalidate();
+        }
+
         public void Wheel(int delta)
         {
             int before = scroll;
@@ -626,6 +643,9 @@ namespace AC
     /// <summary>Sends mouse-wheel to whatever is under the cursor (scroll lists without clicking them first).</summary>
     class WheelRedirect : IMessageFilter
     {
+        /// <summary>Ctrl + wheel over a window: (control under the mouse, wheel delta). Return true when it was used.</summary>
+        public static Func<Control, int, bool> CtrlWheel;
+
         public bool PreFilterMessage(ref Message m)
         {
             if (m.Msg != 0x020A) return false;
@@ -633,9 +653,11 @@ namespace AC
             var pos = new Point((short)(lp & 0xffff), (short)((lp >> 16) & 0xffff));
             IntPtr h = Native.WindowFromPoint(pos);
             Control c = h == IntPtr.Zero ? null : Control.FromChildHandle(h);
+            int delta = (short)((m.WParam.ToInt64() >> 16) & 0xffff);
+            var zoom = CtrlWheel;
+            if (c != null && (m.WParam.ToInt64() & 0x0008) != 0 && zoom != null && zoom(c, delta)) return true;   // MK_CONTROL
             while (c != null && !(c is IWheelTarget)) c = c.Parent;
             if (c == null) return false;
-            int delta = (short)((m.WParam.ToInt64() >> 16) & 0xffff);
             ((IWheelTarget)c).Wheel(delta);
             return true;
         }
@@ -702,125 +724,6 @@ namespace AC
 
 namespace AC
 {
-    /// <summary>Row of theme tiles, each a tiny picture of the app in that theme.</summary>
-    public class ThemePicker : SkControl
-    {
-        int sel, hov = -1;
-        public event EventHandler Changed;
-        public float Gap = 8;
-
-        public int SelectedIndex
-        {
-            get { return sel; }
-            set
-            {
-                value = Theme.ValidIndex(value);   // Theme.CustomIndex: your own theme (no tile ticked)
-                if (sel == value) return;
-                sel = value;
-                Invalidate();
-                var h = Changed; if (h != null) h(this, EventArgs.Empty);
-            }
-        }
-
-        /// <summary>Themes per row (more wrap onto the next row).</summary>
-        public int Columns = 6;
-
-        RectangleF Tile(int i)
-        {
-            int n = Theme.Themes.Length, cols = Math.Max(1, Math.Min(Columns, n)), rows = (n + cols - 1) / cols;
-            float gap = Theme.SF(Gap);
-            float w = (Width - gap * (cols - 1)) / cols, h = (Height - gap * (rows - 1)) / rows;
-            return new RectangleF((i % cols) * (w + gap), (i / cols) * (h + gap), w, h);
-        }
-
-        int At(Point p)
-        {
-            for (int i = 0; i < Theme.Themes.Length; i++) if (Tile(i).Contains(p)) return i;
-            return -1;
-        }
-
-        protected override bool Hit(Point p) { return At(p) >= 0; }
-
-        protected override void OnMouseMove(System.Windows.Forms.MouseEventArgs e)
-        {
-            int i = At(e.Location);
-            if (i != hov) { hov = i; Invalidate(); }
-            base.OnMouseMove(e);
-        }
-
-        protected override void OnMouseLeave(EventArgs e) { hov = -1; Invalidate(); base.OnMouseLeave(e); }
-
-        protected override void OnPress(Point p) { int i = At(p); if (i >= 0) SelectedIndex = i; }
-
-        protected override void Draw(Graphics g)
-        {
-            for (int i = 0; i < Theme.Themes.Length; i++)
-            {
-                var t = Theme.Themes[i];
-                var tile = Tile(i);
-                float nameH = Theme.SF(20);
-                var pv = new RectangleF(tile.X + 1, tile.Y + 1, tile.Width - 2, tile.Height - nameH - 2);
-                bool on = i == sel, hot = i == hov && !Locked;
-                DrawMini(g, t, pv, on, hot);
-                Theme.DrawText(g, t.Name, Theme.F(11f, on), on ? Theme.Text : hot ? Theme.Text : Theme.Muted,
-                    new RectangleF(tile.X, tile.Bottom - nameH, tile.Width, nameH));
-            }
-        }
-
-        /// <summary>A tiny picture of the app in a theme: its glows, a start button and a glass card.</summary>
-        internal static void DrawMini(Graphics g, Theme.ThemeSet t, RectangleF pv, bool on, bool hot)
-        {
-            {
-                var a = Theme.Accents[Math.Max(0, Math.Min(Theme.Accents.Length - 1, t.Accent))];
-
-                if (on)
-                {
-                    var glow = pv;
-                    glow.Inflate(Theme.SF(1), Theme.SF(1));
-                    using (var p = Theme.Round(glow, Theme.SF(10)))
-                    using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(glow, Theme.Accent1, Theme.Accent2, 35f))
-                    using (var pen = new Pen(b, Theme.SF(2.5f)))
-                        g.DrawPath(pen, p);
-                }
-                // the mini window
-                using (var p = Theme.Round(pv, Theme.SF(9)))
-                {
-                    Backdrop.Preview(g, p, pv, t);
-                    using (var pen = new Pen(on ? Color.Transparent : hot ? Theme.Muted : t.CardBorder, 1f)) g.DrawPath(pen, p);
-                }
-                float pad = Theme.SF(6);
-                // round start button
-                float d = pv.Height * 0.42f;
-                var btn = new RectangleF(pv.X + pad, pv.Y + (pv.Height - d) / 2f, d, d);
-                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(btn, a.A, a.B, 35f)) Theme.FillDot(g, b, btn);
-                // a card with a gradient pill and two text lines
-                var card = new RectangleF(btn.Right + pad * 0.8f, pv.Y + pad, pv.Right - btn.Right - pad * 1.8f, pv.Height - pad * 2);
-                using (var p = Theme.Round(card, Theme.SF(4)))
-                {
-                    using (var b = new SolidBrush(t.Glass.A > 0 ? t.Glass : t.Card)) g.FillPath(b, p);
-                    using (var pen = new Pen(t.Line.A > 0 ? t.Line : t.CardBorder, 1f)) g.DrawPath(pen, p);
-                }
-                var pill = new RectangleF(card.X + Theme.SF(3), card.Y + Theme.SF(3), card.Width * 0.55f, Theme.SF(6));
-                using (var p = Theme.Round(pill, Theme.SF(3)))
-                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(pill.X - 1, pill.Y, pill.Width + 2, pill.Height), a.A, a.B, 0f))
-                    g.FillPath(b, p);
-                using (var b = new SolidBrush(t.Muted))
-                {
-                    g.FillRectangle(b, card.X + Theme.SF(3), pill.Bottom + Theme.SF(4), card.Width * 0.7f, Theme.SF(2));
-                    g.FillRectangle(b, card.X + Theme.SF(3), pill.Bottom + Theme.SF(9), card.Width * 0.45f, Theme.SF(2));
-                }
-                if (on)
-                {
-                    float cd = Theme.SF(14);
-                    var chk = new RectangleF(pv.Right - cd - Theme.SF(3), pv.Bottom - cd - Theme.SF(3), cd, cd);
-                    using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(chk, Theme.Accent1, Theme.Accent2, 35f)) Theme.FillDot(g, b, chk);
-                    using (var pen = new Pen(Color.White, Theme.SF(1.6f)))
-                        g.DrawLines(pen, new[] { new PointF(chk.X + cd * 0.27f, chk.Y + cd * 0.52f), new PointF(chk.X + cd * 0.44f, chk.Y + cd * 0.69f), new PointF(chk.X + cd * 0.74f, chk.Y + cd * 0.33f) });
-                }
-            }
-        }
-    }
-
     /// <summary>Title bar chip that shows the current theme (its two accent dots and name). Click to switch.</summary>
     public class ThemeChip : SkControl
     {

@@ -14,6 +14,7 @@ namespace AC
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = Math.Max(1f, g.DpiX / 96f);
+            SavedLook.ApplySaved();   // the app's theme and accent; the base theme on a first install
 
             bool uninstall = args.Any(a => a.Trim('/', '-').Equals("uninstall", StringComparison.OrdinalIgnoreCase));
             bool update = !uninstall && args.Any(a => a.Trim('/', '-').Equals("update", StringComparison.OrdinalIgnoreCase));

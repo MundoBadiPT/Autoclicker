@@ -225,6 +225,7 @@ namespace AC
             try { Registry.CurrentUser.DeleteSubKeyTree(UninstKey, false); } catch { }
             try { using (var rk = Registry.CurrentUser.OpenSubKey(RunKey, true)) if (rk != null) rk.DeleteValue("Autoclicker", false); } catch { }
             ShareLinks.Unregister();
+            try { BgTask.Remove(); } catch { }
             try { if (Directory.Exists(SettingsDir)) Directory.Delete(SettingsDir, true); } catch { }
             TryDelete(AppExe);
             if (!IsInsideDir(Self))
