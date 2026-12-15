@@ -59,10 +59,25 @@ namespace AC
 
         const string SampleSha256 = "bbd7e54165631e1d48b2a51c10f6214eeb65efafbd8e451e288cc534a5dae733";
 
+        /// <summary>Set by Install: the app was hidden in the tray when it closed, so reopen it there.</summary>
+        public static bool ReopenInTray;
+
         public static void Install(bool desktopShortcut)
         {
             Directory.CreateDirectory(Dir);
             CloseRunningApp();
+            ReopenInTray = false;
+            try
+            {
+                string flag = AppInfo.ReopenInTrayFlag;
+                if (File.Exists(flag))
+                {
+                    // only a fresh note counts: one left by an old crash shouldn't hide the app forever
+                    ReopenInTray = DateTime.UtcNow - File.GetLastWriteTimeUtc(flag) < TimeSpan.FromMinutes(2);
+                    File.Delete(flag);
+                }
+            }
+            catch { }
 
             string tmp = AppExe + ".new";
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Autoclicker.exe"))
@@ -144,9 +159,62 @@ namespace AC
             try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
         }
 
-        public static void Launch()
+        public static void Launch(bool inTray = false)
         {
-            Process.Start(new ProcessStartInfo(AppExe) { UseShellExecute = true, WorkingDirectory = Dir });
+            Process.Start(new ProcessStartInfo(AppExe, inTray ? "--background" : "") { UseShellExecute = true, WorkingDirectory = Dir });
+        }
+
+        /// <summary>
+        /// The screen the app is on: its window if it's showing, else where it last saved its position.
+        /// The installer opens there, not on whichever screen the mouse happens to be.
+        /// </summary>
+        public static System.Drawing.Rectangle? AppScreen()
+        {
+            try
+            {
+                foreach (var p in Process.GetProcessesByName("Autoclicker"))
+                    using (p)
+                    {
+                        IntPtr h = p.MainWindowHandle;
+                        if (h != IntPtr.Zero && Native.IsWindowVisible(h) && !Native.IsIconic(h))
+                            return System.Windows.Forms.Screen.FromHandle(h).WorkingArea;
+                    }
+            }
+            catch { }
+            try
+            {
+                string ini = Path.Combine(AppInfo.DataDir, "settings.ini");
+                if (!File.Exists(ini)) return null;
+                int x = int.MinValue, y = int.MinValue, n;
+                foreach (var line in File.ReadAllLines(ini))
+                {
+                    if (line.StartsWith("winX=") && int.TryParse(line.Substring(5), out n)) x = n;
+                    else if (line.StartsWith("winY=") && int.TryParse(line.Substring(5), out n)) y = n;
+                }
+                if (x == int.MinValue || y == int.MinValue) return null;
+                return System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(x + 40, y + 40)).WorkingArea;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>Another setup is already open: bring it to the front.</summary>
+        public static void FocusOtherSetup()
+        {
+            int me = Process.GetCurrentProcess().Id;
+            foreach (var p in Process.GetProcesses())
+                using (p)
+                    try
+                    {
+                        if (p.Id == me || p.MainWindowHandle == IntPtr.Zero) continue;
+                        string t = p.MainWindowTitle ?? "";
+                        if (t == AppInfo.Name + " Setup" || t == "Uninstall " + AppInfo.Name)
+                        {
+                            Native.ShowWindow(p.MainWindowHandle, 9);   // SW_RESTORE
+                            Native.SetForegroundWindow(p.MainWindowHandle);
+                            return;
+                        }
+                    }
+                    catch { }
         }
 
         public static void Uninstall()

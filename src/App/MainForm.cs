@@ -484,6 +484,29 @@ namespace AC
             Close();
         }
 
+        bool updateExit;
+        int updateExitTries;
+
+        /// <summary>
+        /// The installer is replacing the app (it asked us to exit, or we started it). Close without questions:
+        /// a "Save changes?" box could hide behind the installer, which force-closes the app after a few seconds.
+        /// Unsaved session changes are kept in the settings either way. Any open dialog is closed first.
+        /// </summary>
+        public void ExitForUpdate()
+        {
+            updateExit = true;
+            if (IsDisposed) return;
+            var modal = Application.OpenForms.Cast<Form>().Where(f => f != this && !f.IsDisposed && f.Modal).ToList();
+            if (modal.Count > 0 && updateExitTries++ < 5)
+            {
+                foreach (var f in modal) try { f.Close(); } catch { }
+                BeginInvoke(new Action(ExitForUpdate));   // once the dialog's own loop has ended
+                return;
+            }
+            if (recording) StopRecording();
+            ExitApp();
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (!exiting && cfg.Background && e.CloseReason == CloseReason.UserClosing)
@@ -492,7 +515,7 @@ namespace AC
                 HideToTray();
                 return;
             }
-            if (!restoring && !restartingApp && (exiting || e.CloseReason == CloseReason.UserClosing) && !AskSaveBeforeClose())
+            if (!restoring && !restartingApp && !updateExit && (exiting || e.CloseReason == CloseReason.UserClosing) && !AskSaveBeforeClose())
             {
                 e.Cancel = true;
                 return;
@@ -513,6 +536,9 @@ namespace AC
                 catch (Exception ex) { Log.Error(ex, "update on close"); }
                 deferredSetup = null;
             }
+            // hidden in the tray while an update replaces the app: the installer reopens it in the tray
+            if (updateExit && !Visible && !InMini && AppInfo.PortableDir == null)
+                try { File.WriteAllText(AppInfo.ReopenInTrayFlag, ""); } catch { }
             tray.Dispose();
             if (mini != null) mini.Dispose();
             if (overlay != null) overlay.Dispose();
@@ -4719,8 +4745,7 @@ namespace AC
             }
             else if (result == UpdateForm.Choice.Installing)
             {
-                if (recording) StopRecording();
-                ExitApp();   // the installer replaces the app and opens the new version
+                ExitForUpdate();   // the installer replaces the app and opens the new version
             }
             else if (result == UpdateForm.Choice.AfterRun || result == UpdateForm.Choice.OnClose)
             {
@@ -4744,10 +4769,9 @@ namespace AC
             try
             {
                 if (!System.IO.File.Exists(path)) throw new Exception("the downloaded file is gone");
-                if (recording) StopRecording();
                 Log.Info("Installing the downloaded update");
                 Updater.RunInstaller(path);
-                ExitApp();
+                ExitForUpdate();
             }
             catch (Exception ex)
             {
