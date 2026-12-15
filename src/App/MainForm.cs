@@ -1058,9 +1058,13 @@ namespace AC
                     while (File.Exists(dest)) dest = Path.Combine(destDir, baseN + " (" + k++ + ")" + ext);
                 }
                 File.Move(t.Path, dest);
+                string newName = Path.GetFileNameWithoutExtension(dest);
+                bool renamed = newName != t.Name;
+                if (renamed) CopyPictureSettings(t.Name, newName);   // a picture with its name was there: it keeps its own settings
                 RefreshTargets();
                 cfg.Save();
                 if (detT == t) ReopenDetails(dest);
+                if (renamed) Flash("A picture named \"" + t.Name + "\" was already there, so this one is now \"" + newName + "\"");
             }
             catch (Exception ex) { Flash("Couldn't move the picture: " + ex.Message); }
         }
@@ -3002,7 +3006,7 @@ namespace AC
                 add("Copy " + pick.Count + " steps", () => CopySteps(pick.Select(k => cfg.Steps[k]).ToList()), true);
                 add("Duplicate " + pick.Count + " steps", DuplicateSelected, cfg.Steps.Count + pick.Count <= 500);
                 add("Paste below", () => PasteSteps(pick.Last() + 1, false), HasCodeOnClipboard());
-                bool allOff = pick.All(k => cfg.Steps[k].Off);
+                bool allOff = pick.Where(k => cfg.Steps[k].HasSwitch).All(k => cfg.Steps[k].Off);
                 add((allOff ? "Turn on " : "Turn off (skip) ") + pick.Count + " steps", () => SetStepsOff(pick, !allOff), true);
                 add("Put them in a block...", () => ShowWrapMenu(row, MenuPoint(row), pick), true);
                 m.Items.Add(new ToolStripSeparator());
@@ -3060,7 +3064,9 @@ namespace AC
         {
             if (ClickEngine.IsRunning || recording || which.Count == 0) return;
             var sel = stepList.Selected.ToList();
-            foreach (int k in which) if (k >= 0 && k < cfg.Steps.Count) cfg.Steps[k].Off = off;
+            which = which.Where(k => k >= 0 && k < cfg.Steps.Count && cfg.Steps[k].HasSwitch).ToList();   // Else / End rows go with their block
+            if (which.Count == 0) return;
+            foreach (int k in which) cfg.Steps[k].Off = off;
             RebuildSteps();
             if (sel.Count > 1) stepList.SetSelection(sel);
             cfg.Save();

@@ -124,7 +124,7 @@ namespace AC
                 }
                 else
                 {
-                    bool allOff = pick.All(i => cfg.Steps[i].Off);
+                    bool allOff = pick.Where(i => cfg.Steps[i].HasSwitch).All(i => cfg.Steps[i].Off);
                     stepBar.Label = pick.Count + " picked";
                     stepBar.Items = new[] { allOff ? "Turn on" : "Turn off", "Duplicate", "Put in block", "Waits ×", "Delete" };
                     stepBarActs = new[] { ActOff, ActDup, ActWrap, ActWaits, ActDelete };

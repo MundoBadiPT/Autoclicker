@@ -601,9 +601,9 @@ namespace AC
                 Decide(w, "Whenever " + Short(Logic.RowText(steps[w])) + ": true, ran it");
                 string old;
                 lock (liveLock) liveChips.TryGetValue(w, out old);
-                int times = 1;
-                if (old != null && old.StartsWith("ran ", StringComparison.Ordinal)) int.TryParse(old.Substring(4).Split(' ')[0], out times);
-                Chip(w, "ran " + (old != null && old.StartsWith("ran ", StringComparison.Ordinal) ? times + 1 : 1) + "×");
+                int times = 0;   // the chip reads "ran 3×": count on from it
+                if (old != null && old.StartsWith("ran ", StringComparison.Ordinal)) int.TryParse(old.Substring(4).TrimEnd('×', ' '), out times);
+                Chip(w, "ran " + (times + 1) + "×");
                 return w + 1;
             }
             return -1;
