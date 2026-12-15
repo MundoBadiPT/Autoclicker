@@ -45,15 +45,22 @@ namespace AC
                     using (h) h.Set();
             }
             catch { }
+            // Give it time to save and close by itself. Forcing a program closed is something antivirus
+            // behavior checks watch for, so that's only the last resort for a copy that's stuck.
             int me = Process.GetCurrentProcess().Id;
+            var deadline = DateTime.UtcNow.AddSeconds(10);
             foreach (var p in Process.GetProcessesByName("Autoclicker").Concat(Process.GetProcessesByName(AppInfo.InterimName)))
             {
-                try
-                {
-                    if (p.Id == me) continue;
-                    if (!p.WaitForExit(2500)) { p.Kill(); p.WaitForExit(2500); }
-                }
-                catch { }
+                using (p)
+                    try
+                    {
+                        if (p.Id == me) continue;
+                        int left = (int)Math.Max(500, (deadline - DateTime.UtcNow).TotalMilliseconds);
+                        if (p.WaitForExit(left)) continue;
+                        p.Kill();
+                        p.WaitForExit(2500);
+                    }
+                    catch { }
             }
         }
 
@@ -265,15 +272,7 @@ namespace AC
 
         static void CreateShortcut(string lnk, string target)
         {
-            Type t = Type.GetTypeFromProgID("WScript.Shell");
-            object shell = Activator.CreateInstance(t);
-            object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
-            Type st = sc.GetType();
-            st.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { target });
-            st.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { Path.GetDirectoryName(target) });
-            st.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { target + ",0" });
-            st.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { AppInfo.Name });
-            st.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+            ShellLink.Create(lnk, target, Path.GetDirectoryName(target), AppInfo.Name, target, 0);
         }
     }
 }

@@ -160,18 +160,9 @@ namespace AC
                 iconLoc = file + ",0";
             }
             int changed = 0;
-            Type shellType = Type.GetTypeFromProgID("WScript.Shell");
-            if (shellType != null)
-            {
-                object shell = Activator.CreateInstance(shellType);
-                try
-                {
-                    foreach (string lnk in ShortcutFiles())
-                        try { if (SetShortcutIcon(shell, lnk, exe, iconLoc)) { changed++; ShellNotify(lnk); } }
-                        catch { }
-                }
-                finally { try { Marshal.ReleaseComObject(shell); } catch { } }
-            }
+            foreach (string lnk in ShortcutFiles())
+                try { if (SetShortcutIcon(lnk, exe, iconLoc)) { changed++; ShellNotify(lnk); } }
+                catch { }
             // tidy up icon files that no shortcut uses any more
             try
             {
@@ -208,23 +199,17 @@ namespace AC
         }
 
         /// <summary>Points one shortcut at the icon, only if it opens this app. True when it changed.</summary>
-        static bool SetShortcutIcon(object shell, string lnk, string exe, string iconLoc)
+        static bool SetShortcutIcon(string lnk, string exe, string iconLoc)
         {
-            object sc = shell.GetType().InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
-            try
-            {
-                var t = sc.GetType();
-                string target = t.InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc, null) as string;
-                if (string.IsNullOrEmpty(target) || !SamePath(target, exe)) return false;
-                string now = t.InvokeMember("IconLocation", BindingFlags.GetProperty, null, sc, null) as string ?? "";
-                if (string.Equals(now, iconLoc, StringComparison.OrdinalIgnoreCase)) return false;
-                // a shortcut with no icon set shows the exe's own icon: leave it that way when we want that
-                if (iconLoc == exe + ",0" && (now == "" || now == ",0")) return false;
-                t.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { iconLoc });
-                t.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
-                return true;
-            }
-            finally { try { Marshal.ReleaseComObject(sc); } catch { } }
+            string target, now;
+            if (!ShellLink.Read(lnk, out target, out now)) return false;
+            if (string.IsNullOrEmpty(target) || !SamePath(target, exe)) return false;
+            if (string.Equals(now, iconLoc, StringComparison.OrdinalIgnoreCase)) return false;
+            // a shortcut with no icon set shows the exe's own icon: leave it that way when we want that
+            if (iconLoc == exe + ",0" && (now == "" || now == ",0")) return false;
+            int comma = iconLoc.LastIndexOf(',');
+            ShellLink.SetIcon(lnk, iconLoc.Substring(0, comma), int.Parse(iconLoc.Substring(comma + 1)));
+            return true;
         }
 
         static bool SamePath(string a, string b)
