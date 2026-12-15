@@ -15,13 +15,26 @@ namespace AC
         public int Until;     // Environment.TickCount after which it fades out (0 = stays)
     }
 
+    /// <summary>A folder in the picture grid: open it like a folder on your PC.</summary>
+    class FolderTile
+    {
+        public string Key = "";        // the folder's path, like "Farm\Trees" ("" = the top)
+        public string Label = "";
+        public string Sub = "";
+        public bool Up;                // the "back up one folder" tile
+        public bool Hidden;            // the Hidden folder: drawn dim
+        public List<Bitmap> Peek = new List<Bitmap>();   // a few of its pictures, shown peeking out
+    }
+
     /// <summary>
-    /// The pictures as a grid of big tiles. Click a tile to turn it on or off, drag one to change the order
-    /// (the first picture found wins), and use the ··· corner (or right-click) for its menu.
+    /// The pictures as a grid of big tiles, with the folders first, like a folder on your PC.
+    /// Click a folder to open it. Click a picture to turn it on or off, drag it to change the order
+    /// (the first picture found wins) or drop it on a folder to move it there. Use the ··· corner (or right-click) for a menu.
     /// </summary>
     class TileGrid : SkControl, IWheelTarget
     {
         public List<Template> Items = new List<Template>();
+        public List<FolderTile> Folders = new List<FolderTile>();
         public Func<Template, bool> IsOn = t => false;
         public Func<Template, int> Order = t => 0;          // 1, 2, 3... for pictures that are on (0 = no number)
         public Func<Template, string> Sub = t => "";        // the small line under the name
@@ -31,50 +44,72 @@ namespace AC
         public event Action<Template> Toggle;
         public event Action<Template, Point> Menu;
         public event Action<int, int> Moved;                 // from, to (indexes in Items)
+        public event Action<FolderTile> FolderOpen;
+        public event Action<FolderTile, Point> FolderMenu;
+        public event Action<Template, FolderTile> DroppedInFolder;
+        public event Action<Template, FolderTile> DeleteKey;  // the Delete key on a picture or a folder
+        public event Action BackKey;                          // Backspace: up one folder
 
         public const int Cols = 3;
         public static float TileH { get { return Theme.SF(110); } }
         static float Gap { get { return Theme.SF(8); } }
         float scroll;
-        int hov = -1, hovZone = -1, kf = -1;   // zone 0 tile, 1 the ··· corner
-        int downIdx = -1, dropIdx = -1;
+        int hov = -1, hovZone = -1, kf = -1;   // cell indexes (folders first, then pictures); zone 0 tile, 1 the ··· corner
+        int downIdx = -1, dropIdx = -1, dropFolder = -1;
         Point downPt;
         bool dragging;
 
-        protected override bool KeyFocusable { get { return Items.Count > 0; } }
+        int F { get { return Folders.Count; } }
+        int Cells { get { return Folders.Count + Items.Count; } }
+        bool IsFolderCell(int c) { return c >= 0 && c < F; }
+        bool IsPicCell(int c) { return c >= F && c < Cells; }
+
+        protected override bool KeyFocusable { get { return Cells > 0; } }
         float BarW { get { return Theme.SF(10); } }
         float TileW { get { return (Width - BarW - Gap * (Cols - 1)) / Cols; } }
-        float ContentH { get { int rows = (Items.Count + Cols - 1) / Cols; return rows == 0 ? 0 : rows * TileH + (rows - 1) * Gap; } }
+        float ContentH { get { int rows = (Cells + Cols - 1) / Cols; return rows == 0 ? 0 : rows * TileH + (rows - 1) * Gap; } }
         float MaxScroll { get { return Math.Max(0, ContentH - Height); } }
 
-        public RectangleF TileRect(int i)
+        RectangleF CellRect(int i)
         {
             int r = i / Cols, c = i % Cols;
             return new RectangleF(c * (TileW + Gap), r * (TileH + Gap) - scroll, TileW, TileH);
         }
+
+        /// <summary>Where picture <paramref name="i"/> (an index in Items) is drawn.</summary>
+        public RectangleF TileRect(int i) { return CellRect(F + i); }
 
         RectangleF MoreRect(RectangleF t) { float s = Theme.SF(30); return new RectangleF(t.Right - s, t.Bottom - s, s, s); }
         static RectangleF ThumbRect(RectangleF t) { return new RectangleF(t.X + Theme.SF(6), t.Y + Theme.SF(6), t.Width - Theme.SF(12), Theme.SF(60)); }
 
         int IndexAt(Point p)
         {
-            for (int i = 0; i < Items.Count; i++) if (TileRect(i).Contains(p)) return i;
+            for (int i = 0; i < Cells; i++) if (CellRect(i).Contains(p)) return i;
             return -1;
         }
 
-        public void SetItems(List<Template> items)
+        public void SetItems(List<Template> items) { SetItems(Folders, items); }
+
+        public void SetItems(List<FolderTile> folders, List<Template> items)
         {
+            Folders = folders ?? new List<FolderTile>();
             Items = items ?? new List<Template>();
             scroll = Math.Min(scroll, MaxScroll);
-            if (kf >= Items.Count) kf = Items.Count - 1;
+            if (kf >= Cells) kf = Cells - 1;
             hov = -1;
             Invalidate();
         }
 
-        public void ScrollTo(int i)
+        /// <summary>Back to the top (after opening another folder).</summary>
+        public void ScrollHome() { scroll = 0; kf = Cells > 0 ? 0 : -1; Invalidate(); }
+
+        /// <summary>Scrolls picture <paramref name="i"/> (an index in Items) into view.</summary>
+        public void ScrollTo(int i) { if (i >= 0 && i < Items.Count) ScrollToCell(F + i); }
+
+        void ScrollToCell(int c)
         {
-            if (i < 0 || i >= Items.Count) return;
-            var r = TileRect(i);
+            if (c < 0 || c >= Cells) return;
+            var r = CellRect(c);
             if (r.Top < 0) scroll += r.Top;
             else if (r.Bottom > Height) scroll += r.Bottom - Height;
             scroll = Math.Max(0, Math.Min(MaxScroll, scroll));
@@ -93,7 +128,7 @@ namespace AC
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (downIdx >= 0 && e.Button == MouseButtons.Left && !Locked && Items.Count > 1)
+            if (IsPicCell(downIdx) && e.Button == MouseButtons.Left && !Locked && (Items.Count > 1 || F > 0))
             {
                 if (!dragging && (Math.Abs(e.X - downPt.X) > Theme.S(6) || Math.Abs(e.Y - downPt.Y) > Theme.S(6))) dragging = true;
                 if (dragging)
@@ -101,25 +136,26 @@ namespace AC
                     // scroll when dragging near the top or bottom edge
                     if (e.Y < Theme.S(12)) scroll = Math.Max(0, scroll - Theme.SF(8));
                     else if (e.Y > Height - Theme.S(12)) scroll = Math.Min(MaxScroll, scroll + Theme.SF(8));
-                    int d = DropAt(e.Location);
-                    if (d != dropIdx) dropIdx = d;
+                    int over = IndexAt(e.Location);
+                    dropFolder = IsFolderCell(over) ? over : -1;
+                    dropIdx = dropFolder >= 0 ? -1 : DropAt(e.Location);
                     Cursor = Cursors.SizeAll;
                     Invalidate();
                     return;
                 }
             }
             int h = IndexAt(e.Location);
-            int z = h >= 0 && MoreRect(TileRect(h)).Contains(e.Location) ? 1 : 0;
+            int z = h >= 0 && !(IsFolderCell(h) && Folders[h].Up) && MoreRect(CellRect(h)).Contains(e.Location) ? 1 : 0;
             if (h != hov || z != hovZone) { hov = h; hovZone = z; Invalidate(); }
         }
 
-        /// <summary>The slot a dragged tile goes to: the tile under the mouse (or the last one).</summary>
+        /// <summary>The picture slot a dragged tile goes to: the picture tile nearest the mouse.</summary>
         int DropAt(Point p)
         {
             int best = -1; double bd = double.MaxValue;
-            for (int i = 0; i < Items.Count; i++)
+            for (int i = F; i < Cells; i++)
             {
-                var r = TileRect(i);
+                var r = CellRect(i);
                 double dx = p.X - (r.X + r.Width / 2), dy = p.Y - (r.Y + r.Height / 2);
                 double d = dx * dx + dy * dy;
                 if (d < bd) { bd = d; best = i; }
@@ -136,7 +172,7 @@ namespace AC
             downIdx = IndexAt(e.Location);
             downPt = e.Location;
             dragging = false;
-            dropIdx = -1;
+            dropIdx = dropFolder = -1;
             if (downIdx >= 0) kf = downIdx;
         }
 
@@ -150,19 +186,31 @@ namespace AC
             if (Locked) { Invalidate(); return; }
             if (drag)
             {
-                int to = dropIdx; dropIdx = -1;
+                int to = dropIdx, inF = dropFolder; dropIdx = dropFolder = -1;
                 Invalidate();
-                if (was >= 0 && to >= 0 && to != was) { var h = Moved; if (h != null) h(was, to); }
+                if (IsPicCell(was) && IsFolderCell(inF)) { var hf = DroppedInFolder; if (hf != null) hf(Items[was - F], Folders[inF]); return; }
+                if (IsPicCell(was) && IsPicCell(to) && to != was) { var h = Moved; if (h != null) h(was - F, to - F); }
                 return;
             }
             Invalidate();
             int i = IndexAt(e.Location);
             if (i < 0 || i != was) return;
-            if (e.Button == MouseButtons.Right || MoreRect(TileRect(i)).Contains(e.Location)) { RaiseMenu(i, e.Location); return; }
-            if (e.Button == MouseButtons.Left) { var h = Toggle; if (h != null) h(Items[i]); }
+            bool menu = e.Button == MouseButtons.Right || (!(IsFolderCell(i) && Folders[i].Up) && MoreRect(CellRect(i)).Contains(e.Location));
+            if (menu) { RaiseMenu(i, e.Location); return; }
+            if (e.Button == MouseButtons.Left) Activate(i);
         }
 
-        void RaiseMenu(int i, Point p) { var h = Menu; if (h != null) h(Items[i], p); }
+        void Activate(int c)
+        {
+            if (IsFolderCell(c)) { var h = FolderOpen; if (h != null) h(Folders[c]); }
+            else if (IsPicCell(c)) { var h = Toggle; if (h != null) h(Items[c - F]); }
+        }
+
+        void RaiseMenu(int c, Point p)
+        {
+            if (IsFolderCell(c)) { if (Folders[c].Up) return; var h = FolderMenu; if (h != null) h(Folders[c], p); }
+            else if (IsPicCell(c)) { var h = Menu; if (h != null) h(Items[c - F], p); }
+        }
 
         protected override bool IsInputKey(Keys k)
         {
@@ -172,7 +220,20 @@ namespace AC
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
-            if (Items.Count > 0 && !Locked)
+            if (!Locked && e.Modifiers == Keys.None && e.KeyCode == Keys.Back)
+            {
+                var h = BackKey; if (h != null) h();
+                e.Handled = e.SuppressKeyPress = true;
+                return;
+            }
+            if (!Locked && e.Modifiers == Keys.None && e.KeyCode == Keys.Delete && kf >= 0 && kf < Cells && !(IsFolderCell(kf) && Folders[kf].Up))
+            {
+                var h = DeleteKey;
+                if (h != null) h(IsPicCell(kf) ? Items[kf - F] : null, IsFolderCell(kf) ? Folders[kf] : null);
+                e.Handled = e.SuppressKeyPress = true;
+                return;
+            }
+            if (Cells > 0 && !Locked)
             {
                 int k = Math.Max(0, kf);
                 int n = k;
@@ -183,10 +244,10 @@ namespace AC
                 else if (e.KeyCode == Keys.Down) n = k + Cols;
                 if (n != k || (kf < 0 && (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right || e.KeyCode == Keys.Up || e.KeyCode == Keys.Down)))
                 {
-                    n = Math.Max(0, Math.Min(Items.Count - 1, n));
-                    if (alt && kf >= 0 && n != kf) { var h = Moved; int from = kf; kf = n; if (h != null) h(from, n); }
-                    else kf = n;
-                    ScrollTo(kf);
+                    n = Math.Max(0, Math.Min(Cells - 1, n));
+                    if (alt && IsPicCell(kf) && IsPicCell(n) && n != kf) { var h = Moved; int from = kf; kf = n; if (h != null) h(from - F, n - F); }
+                    else if (!alt) kf = n;
+                    ScrollToCell(kf);
                     e.Handled = e.SuppressKeyPress = true;
                     return;
                 }
@@ -194,39 +255,36 @@ namespace AC
             base.OnKeyDown(e);
         }
 
-        protected override void OnKeyActivate()
-        {
-            if (kf < 0 || kf >= Items.Count) return;
-            var h = Toggle; if (h != null) h(Items[kf]);
-        }
+        protected override void OnKeyActivate() { if (kf >= 0 && kf < Cells) Activate(kf); }
 
         protected override void OnMenuKey()
         {
-            if (kf < 0 || kf >= Items.Count) return;
-            var r = TileRect(kf);
+            if (kf < 0 || kf >= Cells) return;
+            var r = CellRect(kf);
             RaiseMenu(kf, new Point((int)r.X + Theme.S(20), (int)r.Bottom));
         }
 
-        public Template Focus0 { get { return kf >= 0 && kf < Items.Count ? Items[kf] : null; } }
+        public Template Focus0 { get { return IsPicCell(kf) ? Items[kf - F] : null; } }
 
         protected override void Draw(Graphics g)
         {
-            if (Items.Count == 0)
+            if (Cells == 0 || (Items.Count == 0 && F == 1 && Folders[0].Up))
             {
-                Theme.DrawText(g, EmptyText, Theme.F(12.5f), Theme.Muted, new RectangleF(Theme.SF(20), 0, Width - Theme.SF(40), Height), StringAlignment.Center, StringAlignment.Center, true);
+                for (int i = 0; i < F; i++) DrawFolder(g, i, CellRect(i));
+                float top = F > 0 ? TileH + Gap : 0;
+                Theme.DrawText(g, EmptyText, Theme.F(12.5f), Theme.Muted, new RectangleF(Theme.SF(20), top, Width - Theme.SF(40), Height - top), StringAlignment.Center, StringAlignment.Center, true);
                 return;
             }
-            var clip = g.Clip;
-            for (int i = 0; i < Items.Count; i++)
+            for (int i = 0; i < Cells; i++)
             {
-                var r = TileRect(i);
+                var r = CellRect(i);
                 if (r.Bottom < 0 || r.Top > Height) continue;
-                DrawTile(g, i, r);
+                if (i < F) DrawFolder(g, i, r); else DrawTile(g, i, r);
             }
             // where a dragged tile will land
             if (dragging && dropIdx >= 0 && downIdx >= 0)
             {
-                var r = TileRect(dropIdx);
+                var r = CellRect(dropIdx);
                 float x = dropIdx > downIdx ? r.Right + Gap / 2 : r.Left - Gap / 2;
                 using (var b = new SolidBrush(Theme.Accent2)) g.FillRectangle(b, x - Theme.SF(1.5f), r.Top, Theme.SF(3), r.Height);
             }
@@ -240,9 +298,77 @@ namespace AC
             }
         }
 
+        void DrawFolder(Graphics g, int i, RectangleF r)
+        {
+            var f = Folders[i];
+            bool hot = i == hov && !Locked && !dragging;
+            bool drop = dragging && i == dropFolder;
+            float a = Locked && !Live ? 0.4f : 1f;
+            using (var p = new GraphicsPath()) { p.AddRectangle(r); Theme.FillGlassHover(g, p, hot || drop, a); }
+            if (drop) using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.22f))) g.FillRectangle(b, r);
+            var th = ThumbRect(r);
+            Color tint = f.Hidden || f.Up ? Theme.Muted : Theme.Accent1;
+            // the folder: a back with a tab, a few pictures peeking out, then the front
+            float fw = Math.Min(th.Width * 0.62f, Theme.SF(92)), fh = th.Height - Theme.SF(6);
+            float fx = th.X + (th.Width - fw) / 2, fy = th.Y + Theme.SF(4);
+            var back = new RectangleF(fx, fy + Theme.SF(7), fw, fh - Theme.SF(7));
+            using (var b = new SolidBrush(Theme.Fade(tint, 0.38f * a)))
+            {
+                g.FillRectangle(b, back);
+                g.FillPolygon(b, new[] { new PointF(fx, fy + Theme.SF(7)), new PointF(fx, fy), new PointF(fx + fw * 0.36f, fy),
+                                         new PointF(fx + fw * 0.44f, fy + Theme.SF(7)) });
+            }
+            if (!f.Up && f.Peek.Count > 0)
+            {
+                var ip = g.InterpolationMode;
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                int n = Math.Min(3, f.Peek.Count);
+                float pw = Theme.SF(26), ph = Theme.SF(22), step = Theme.SF(20);
+                float px0 = fx + (fw - (pw + step * (n - 1))) / 2;
+                for (int k = 0; k < n; k++)
+                {
+                    var bm = f.Peek[k];
+                    if (bm == null) continue;
+                    var pr = new RectangleF(px0 + k * step, back.Y + Theme.SF(4) + (k % 2) * Theme.SF(2), pw, ph);
+                    using (var bb = new SolidBrush(Theme.Fade(Color.FromArgb(26, 29, 46), 0.95f * a))) g.FillRectangle(bb, pr);
+                    float s = Math.Min((pr.Width - 2) / bm.Width, (pr.Height - 2) / bm.Height);
+                    float w = bm.Width * s, h = bm.Height * s;
+                    var ia = new System.Drawing.Imaging.ImageAttributes();
+                    if (a < 1f) ia.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = a });
+                    g.DrawImage(bm, new Rectangle((int)(pr.X + (pr.Width - w) / 2), (int)(pr.Y + (pr.Height - h) / 2), Math.Max(1, (int)w), Math.Max(1, (int)h)), 0, 0, bm.Width, bm.Height, GraphicsUnit.Pixel, ia);
+                    ia.Dispose();
+                    using (var pen = new Pen(Theme.Fade(Color.White, 0.5f * a), 1f)) g.DrawRectangle(pen, pr.X, pr.Y, pr.Width, pr.Height);
+                }
+                g.InterpolationMode = ip;
+            }
+            var front = new RectangleF(fx, back.Y + fh * 0.36f, fw, back.Bottom - (back.Y + fh * 0.36f));
+            using (var b = new LinearGradientBrush(front, Theme.Fade(tint, 0.85f * a), Theme.Fade(tint, 0.62f * a), 90f)) g.FillRectangle(b, front);
+            if (f.Up) Glyphs.Draw(g, "up", front.X + front.Width / 2, front.Y + front.Height / 2, Theme.SF(14), Theme.Fade(Color.White, a));
+            else if (f.Hidden) Glyphs.Draw(g, "eye", front.X + front.Width / 2, front.Y + front.Height / 2, Theme.SF(13), Theme.Fade(Color.White, 0.85f * a));
+            // name, then the small line
+            float ty = th.Bottom + Theme.SF(6);
+            var more = MoreRect(r);
+            float tw = r.Width - Theme.SF(16) - (f.Up ? 0 : more.Width);
+            Theme.DrawText(g, f.Label, Theme.F(12.5f, true), Theme.Fade(f.Hidden || f.Up ? Theme.Muted : Theme.Text, a),
+                new RectangleF(r.X + Theme.SF(8), ty, tw, Theme.SF(18)), StringAlignment.Near);
+            Theme.DrawText(g, drop ? "Drop to move it here" : f.Sub, Theme.F(10.5f, drop), Theme.Fade(drop ? Theme.Accent2 : Theme.Muted, a),
+                new RectangleF(r.X + Theme.SF(8), ty + Theme.SF(18), tw, Theme.SF(16)), StringAlignment.Near);
+            if (!f.Up)
+            {
+                bool mh = hot && hovZone == 1;
+                if (mh) using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.25f))) g.FillRectangle(b, more);
+                Glyphs.Draw(g, "more", more.X + more.Width / 2, more.Y + more.Height / 2, Theme.SF(14), Theme.Fade(mh ? Theme.Text : Theme.Muted, a));
+            }
+            bool focus = i == kf && Focused && ShowFocusCues;
+            if (drop || focus)
+                using (var pen = new Pen(Theme.Accent2, Theme.SF(2f))) g.DrawRectangle(pen, r.X + 1f, r.Y + 1f, r.Width - 2f, r.Height - 2f);
+            else
+                using (var pen = new Pen(Theme.Fade(Theme.Text, 0.1f * a), 1f)) { if (f.Up) pen.DashStyle = DashStyle.Dash; g.DrawRectangle(pen, r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f); }
+        }
+
         void DrawTile(Graphics g, int i, RectangleF r)
         {
-            var t = Items[i];
+            var t = Items[i - F];
             bool on = IsOn(t);
             bool hot = i == hov && !Locked && !dragging;
             bool moving = dragging && i == downIdx;
@@ -432,6 +558,303 @@ namespace AC
                 }
                 Theme.DrawText(g, text, Theme.F(12f, true), Theme.Fade(sel ? Theme.Text : Theme.Muted, Alpha), r);
             }
+        }
+    }
+
+    /// <summary>
+    /// The Image tab's address bar, like a folder window on your PC: Back, where you are (click a part to go there),
+    /// All pictures, delete this folder, and + Folder at the right edge.
+    /// </summary>
+    class FolderBar : SkControl
+    {
+        public const string AllKey = "*";
+        /// <summary>The folder you're in: "" the top, "Farm\Trees", "Hidden", or AllKey (every picture).</summary>
+        public string Current = "";
+        public string RootLabel = "Pictures";
+        public ToolTip Tips;
+        public event Action<string> Navigate;
+        public event Action NewFolder;
+        public event Action<Point> DeleteFolder;
+        public event Action<string, Point> CrumbMenu;
+
+        // part kinds: 0 back, 1 crumb, 2 all, 3 delete, 4 new folder, 5 "…" (folders not shown)
+        struct Part { public RectangleF R; public int Kind; public string Key, Text; }
+        readonly List<Part> parts = new List<Part>();
+        int hov = -1;
+
+        bool InFolder { get { return Current.Length > 0 && Current != AllKey; } }
+        bool CanDelete { get { return InFolder; } }
+
+        static string Up(string key)
+        {
+            if (key == AllKey) return "";
+            int i = key.LastIndexOf('\\');
+            return i < 0 ? "" : key.Substring(0, i);
+        }
+
+        void Lay(Graphics g)
+        {
+            parts.Clear();
+            float h = Height, gap = Theme.SF(6), pad = Theme.SF(12);
+            var fb = Theme.F(12f, true);
+            Func<string, float> wOf = s => (float)Math.Ceiling(g.MeasureString(s, fb).Width) + pad * 2;
+            // right edge first: + Folder at the very edge, then delete, then All
+            float right = Width;
+            if (Current != AllKey && !Current.StartsWith(Template.HiddenGroup, StringComparison.Ordinal))
+            {
+                float w = wOf("+ Folder") + Theme.SF(4);
+                right -= w;
+                parts.Add(new Part { R = new RectangleF(right, 0, w, h), Kind = 4, Text = "+ Folder" });
+                right -= gap;
+            }
+            if (CanDelete)
+            {
+                right -= h;
+                parts.Add(new Part { R = new RectangleF(right, 0, h, h), Kind = 3 });
+                right -= gap;
+            }
+            {
+                float w = wOf("All");
+                right -= w;
+                parts.Add(new Part { R = new RectangleF(right, 0, w, h), Kind = 2, Text = "All", Key = AllKey });
+                right -= gap;
+            }
+            // left: Back, then the crumbs
+            parts.Add(new Part { R = new RectangleF(0, 0, h, h), Kind = 0, Key = Up(Current) });
+            float x = h + gap, room = right - Theme.SF(4);
+            var crumbs = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("", RootLabel) };
+            if (Current == AllKey) crumbs.Add(new KeyValuePair<string, string>(AllKey, "All pictures"));
+            else if (Current.Length > 0)
+            {
+                string acc = "";
+                foreach (var n in Current.Split('\\'))
+                {
+                    acc = acc.Length == 0 ? n : acc + "\\" + n;
+                    crumbs.Add(new KeyValuePair<string, string>(acc, n));
+                }
+            }
+            float sep = Theme.SF(16), dotsW = wOf("…") - pad;
+            Func<int, float> cw = i => (float)Math.Ceiling(g.MeasureString(crumbs[i].Value, fb).Width) + pad;
+            // too long: keep the first and the last ones, the middle becomes "…"
+            int skipFrom = -1, skipTo = -1;
+            float total = 0;
+            for (int i = 0; i < crumbs.Count; i++) total += cw(i) + (i > 0 ? sep : 0);
+            if (x + total > room && crumbs.Count > 2)
+            {
+                skipFrom = 1; skipTo = 1;
+                while (skipTo < crumbs.Count - 2)
+                {
+                    float t = cw(0) + sep + dotsW;
+                    for (int i = skipTo + 1; i < crumbs.Count; i++) t += sep + cw(i);
+                    if (x + t <= room) break;
+                    skipTo++;
+                }
+            }
+            for (int i = 0; i < crumbs.Count; i++)
+            {
+                if (skipFrom >= 0 && i >= skipFrom && i <= skipTo)
+                {
+                    if (i == skipFrom)
+                    {
+                        if (i > 0) x += sep;
+                        parts.Add(new Part { R = new RectangleF(x, 0, dotsW, h), Kind = 5, Key = crumbs[skipTo].Key, Text = "…" });
+                        x += dotsW;
+                    }
+                    continue;
+                }
+                if (i > 0) x += sep;
+                float w = Math.Min(cw(i), Math.Max(Theme.SF(30), room - x));
+                parts.Add(new Part { R = new RectangleF(x, 0, w, h), Kind = 1, Key = crumbs[i].Key, Text = crumbs[i].Value });
+                x += w;
+            }
+        }
+
+        int At(Point p) { for (int i = 0; i < parts.Count; i++) if (parts[i].R.Contains(p)) return i; return -1; }
+
+        bool IsOn(Part p)
+        {
+            if (p.Kind == 0) return Current.Length > 0;
+            if (p.Kind == 1) return p.Key != Current;
+            return true;
+        }
+
+        protected override bool Hit(Point p) { int i = At(p); return i >= 0 && IsOn(parts[i]); }
+
+        string TipOf(Part p)
+        {
+            switch (p.Kind)
+            {
+                case 0: return "Back up one folder (Backspace)";
+                case 1: return p.Key == Current ? "You're here" : "Go to " + p.Text;
+                case 2: return Current == AllKey ? "Back to folders" : "See every picture at once, from all folders";
+                case 3: return "Delete this folder";
+                case 4: return "Make a new folder here";
+                case 5: return "More folders on the way here";
+            }
+            return null;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int h = At(e.Location);
+            if (h != hov)
+            {
+                hov = h;
+                if (Tips != null) Tips.SetToolTip(this, h >= 0 ? TipOf(parts[h]) : null);
+                Invalidate();
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { hov = -1; base.OnMouseLeave(e); }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (Locked || e.Button != MouseButtons.Right) return;
+            int k = At(e.Location);
+            if (k >= 0 && parts[k].Kind == 1 && parts[k].Key.Length > 0 && parts[k].Key != AllKey) { var h = CrumbMenu; if (h != null) h(parts[k].Key, e.Location); }
+        }
+
+        protected override void OnPress(Point pt)
+        {
+            int k = At(pt);
+            if (k < 0) return;
+            var p = parts[k];
+            if (!IsOn(p)) return;
+            switch (p.Kind)
+            {
+                case 0: case 1: case 5: { var h = Navigate; if (h != null) h(p.Key); break; }
+                case 2: { var h = Navigate; if (h != null) h(Current == AllKey ? "" : AllKey); break; }
+                case 3: { var h = DeleteFolder; if (h != null) h(new Point((int)p.R.X, Height)); break; }
+                case 4: { var h = NewFolder; if (h != null) h(); break; }
+            }
+        }
+
+        /// <summary>Enter: up one folder.</summary>
+        protected override void OnKeyActivate() { if (Current.Length > 0) { var h = Navigate; if (h != null) h(Up(Current)); } }
+
+        protected override void Draw(Graphics g)
+        {
+            Lay(g);
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var p = parts[i];
+                var r = p.R;
+                bool on = IsOn(p);
+                bool hot = i == hov && on && !Locked;
+                float a = Alpha * (on || p.Kind == 1 ? 1f : 0.45f);
+                switch (p.Kind)
+                {
+                    case 0:
+                    case 3:
+                    case 4:
+                    case 2:
+                        bool sel = p.Kind == 2 && Current == AllKey;
+                        if (sel)
+                        {
+                            using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.32f * Alpha))) g.FillRectangle(b, r);
+                            using (var pen = new Pen(Theme.Fade(Theme.Accent1, Alpha), Theme.SF(1.5f))) g.DrawRectangle(pen, r.X + 0.75f, r.Y + 0.75f, r.Width - 1.5f, r.Height - 1.5f);
+                        }
+                        else
+                        {
+                            using (var gp = new GraphicsPath()) { gp.AddRectangle(r); Theme.FillGlassHover(g, gp, hot, a); }
+                            if (p.Kind == 3 && hot) using (var b = new SolidBrush(Color.FromArgb((int)(60 * a), 239, 68, 68))) g.FillRectangle(b, r);
+                            using (var pen = new Pen(Theme.Fade(Theme.Text, 0.12f * a), 1f))
+                            {
+                                if (p.Kind == 4) pen.DashStyle = DashStyle.Dash;
+                                g.DrawRectangle(pen, r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f);
+                            }
+                        }
+                        float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+                        if (p.Kind == 0) Glyphs.Draw(g, "left", cx, cy, Theme.SF(14), Theme.Fade(Theme.Text, a));
+                        else if (p.Kind == 3) Glyphs.Draw(g, "trash", cx, cy, Theme.SF(14), Theme.Fade(hot ? Color.FromArgb(248, 113, 113) : Theme.Muted, a));
+                        else Theme.DrawText(g, p.Text, Theme.F(12f, true), Theme.Fade(sel || hot ? Theme.Text : Theme.Muted, a), r);
+                        break;
+                    default:
+                        // a crumb: plain words, underlined on hover; the folder you're in is bold and bright
+                        bool here = p.Kind == 1 && p.Key == Current;
+                        if (hot) using (var gp = new GraphicsPath()) { gp.AddRectangle(r); Theme.FillGlassHover(g, gp, true, Alpha); }
+                        Theme.DrawText(g, p.Text, Theme.F(12f, true), Theme.Fade(here ? Theme.Text : hot ? Theme.Accent2 : Theme.Muted, Alpha), r);
+                        break;
+                }
+            }
+            // › between crumbs
+            Part prev = new Part { Kind = -1 };
+            foreach (var p in parts)
+            {
+                if ((p.Kind == 1 || p.Kind == 5) && (prev.Kind == 1 || prev.Kind == 5))
+                {
+                    float mx = (prev.R.Right + p.R.Left) / 2;
+                    Glyphs.Draw(g, "right", mx, Height / 2f, Theme.SF(9), Theme.Fade(Theme.Faint, Alpha));
+                }
+                if (p.Kind == 1 || p.Kind == 5) prev = p;
+            }
+        }
+    }
+
+    /// <summary>A frame flashed on screen for a moment around an area (where pictures are looked for). Clicks go through it.</summary>
+    static class AreaFlash
+    {
+        static Form open;
+
+        public static void Show(Rectangle area, string label)
+        {
+            if (area.Width <= 0 || area.Height <= 0) return;
+            if (open != null && !open.IsDisposed) open.Close();
+            var f = new FlashForm(area, label);
+            open = f;
+            f.Show();
+        }
+
+        class FlashForm : Form
+        {
+            readonly string label;
+            readonly Timer timer = new Timer { Interval = 1800 };
+
+            public FlashForm(Rectangle area, string label)
+            {
+                this.label = label;
+                FormBorderStyle = FormBorderStyle.None;
+                ShowInTaskbar = false;
+                TopMost = true;
+                StartPosition = FormStartPosition.Manual;
+                Bounds = area;
+                BackColor = Color.Magenta;
+                TransparencyKey = Color.Magenta;
+                timer.Tick += (s, e) => Close();
+                timer.Start();
+            }
+
+            protected override bool ShowWithoutActivation { get { return true; } }
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    var cp = base.CreateParams;
+                    cp.ExStyle |= 0x20 | 0x80 | 0x08000000 | 0x80000;   // click-through, tool window, no activate, layered
+                    return cp;
+                }
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                float w = Math.Max(3f, Theme.SF(4));
+                using (var pen = new Pen(Theme.Accent2, w)) g.DrawRectangle(pen, w / 2, w / 2, Width - w, Height - w);
+                using (var pen = new Pen(Color.White, 1f)) g.DrawRectangle(pen, w, w, Width - 2 * w - 1, Height - 2 * w - 1);
+                if (!string.IsNullOrEmpty(label))
+                {
+                    var font = Theme.F(13f, true);
+                    var sz = g.MeasureString(label + "  " + Width + " × " + Height, font);
+                    var r = new RectangleF(w, w, sz.Width + Theme.SF(16), sz.Height + Theme.SF(8));
+                    using (var b = new SolidBrush(Theme.Accent2)) g.FillRectangle(b, r);
+                    TextRenderer.DrawText(g, label + "  " + Width + " × " + Height, font, Rectangle.Round(r), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                }
+            }
+
+            protected override void Dispose(bool disposing) { if (disposing) timer.Dispose(); base.Dispose(disposing); }
         }
     }
 

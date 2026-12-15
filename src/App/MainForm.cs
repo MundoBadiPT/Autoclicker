@@ -911,16 +911,26 @@ namespace AC
 
         bool Fits(Template t)
         {
-            var a = SearchArea();
+            var a = PictureArea(t);
             return t.W <= a.Width && t.H <= a.Height;
+        }
+
+        /// <summary>Where a picture is looked for: the tab's area, cut down to the picture's own box if it has one.</summary>
+        Rectangle PictureArea(Template t)
+        {
+            var a = SearchArea();
+            var own = t == null ? Rectangle.Empty : cfg.Opt(t.Name).Area;
+            if (own.IsEmpty) return a;
+            if (LookKey() == "window") return own;   // the window moves: checked on every look while it runs
+            var both = Rectangle.Intersect(a, own);
+            return both.Width > 0 && both.Height > 0 ? both : Rectangle.Empty;
         }
 
         bool InView(Template t)
         {
             string g = cfg.ImgGroup ?? "";
-            if (g == Template.HiddenGroup) return t.Group == Template.HiddenGroup;
-            if (g.Length == 0) return t.Group != Template.HiddenGroup;
-            return t.Group == g;
+            if (g == FolderBar.AllKey) return !Template.IsHidden(t.Group);   // All pictures: every folder at once
+            return string.Equals(t.Group, g, StringComparison.OrdinalIgnoreCase);   // like a folder on your PC: only what's right in it
         }
 
         bool ActiveForSearch(Template t) { return cfg.IsImgOn(t.Name) && t.Group != Template.HiddenGroup && Fits(t); }
@@ -948,13 +958,11 @@ namespace AC
                 else
                 {
                     int n = 1;
-                    while (File.Exists(Path.Combine(Template.Folder, "Target " + n + ".png"))) n++;
+                    while (File.Exists(Path.Combine(Template.Folder, "Target " + n + ".png"))
+                           || targets.Any(t => string.Equals(t.Name, "Target " + n, StringComparison.OrdinalIgnoreCase))) n++;
                     name = "Target " + n;
                 }
-                string destDir = Template.Folder;
-                if (cfg.ImgGroup.Length > 0 && cfg.ImgGroup != Template.HiddenGroup)
-                    destDir = Path.Combine(Template.Folder, cfg.ImgGroup);
-                Directory.CreateDirectory(destDir);
+                string destDir = AddFolder();
                 crop.Save(Path.Combine(destDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
                 if (forStep) { cfg.SetImgOn(name, false); }   // only for the macro, not for Find image
                 else { cfg.SetImgOn(name, true); segMode.SelectedIndex = 3; }
@@ -991,32 +999,15 @@ namespace AC
             m.Items.Add(it);
         }
 
-        void ShowGroupMenu(Control at, Point p)
-        {
-            if (ClickEngine.IsRunning) return;
-            var groups = Template.Groups();
-            bool anyHidden = targets.Any(t => t.Group == Template.HiddenGroup);
-            var m = DarkMenu();
-            AddItem(m, "All folders", () => SelectGroup(""), true, cfg.ImgGroup.Length == 0);
-            foreach (var g in groups)
-            {
-                if (g == Template.HiddenGroup) continue;
-                string gg = g;
-                AddItem(m, "   " + g, () => SelectGroup(gg), true, cfg.ImgGroup == g);
-            }
-            if (anyHidden) AddItem(m, "Hidden", () => SelectGroup(Template.HiddenGroup), true, cfg.ImgGroup == Template.HiddenGroup);
-            m.Items.Add(new ToolStripSeparator());
-            AddItem(m, "New folder...", () => NewFolder(null));
-            AddItem(m, "Open images folder", OpenImagesFolder);
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
-            m.Show(at, p);
-        }
-
+        /// <summary>Opens a folder ("" = the top, FolderBar.AllKey = every picture).</summary>
         void SelectGroup(string g)
         {
-            cfg.ImgGroup = g ?? "";
+            g = g ?? "";
+            bool changed = g != (cfg.ImgGroup ?? "");
+            cfg.ImgGroup = g;
             cfg.Save();
             RefreshTargets();
+            if (changed && tileGrid != null) tileGrid.ScrollHome();
         }
 
         static string CleanFolderName(string n)
@@ -1029,23 +1020,33 @@ namespace AC
             return n.Length > 40 ? n.Substring(0, 40) : n;
         }
 
-        /// <summary>Asks for a folder name, creates it, and (if <paramref name="move"/> is set) moves that image into it.</summary>
+        /// <summary>
+        /// Asks for a folder name and makes it inside the folder you're in (you stay there and see it as a tile).
+        /// With <paramref name="move"/> set, that picture moves into it.
+        /// </summary>
         void NewFolder(Template move)
         {
+            string here = cfg.ImgGroup ?? "";
+            if (here == FolderBar.AllKey || Template.IsHidden(here)) here = "";
+            if (here.Length > 0 && here.Split('\\').Length >= Template.MaxDepth) { Flash("Folders can go " + Template.MaxDepth + " deep. Make this one higher up."); return; }
             string raw = PromptForm.Ask(this, "New folder", "Folder name, like Farm", "");
             string name = CleanFolderName(raw);
             if (name == null) { if (raw != null) Flash("That folder name can't be used"); return; }
-            try { Directory.CreateDirectory(Path.Combine(Template.Folder, name)); }
+            string key = here.Length == 0 ? name : here + "\\" + name;
+            bool existed = Directory.Exists(Template.DirOf(key));
+            try { Directory.CreateDirectory(Template.DirOf(key)); }
             catch (Exception ex) { Flash("Couldn't make the folder: " + ex.Message); return; }
-            if (move != null) MoveTarget(move, name);
-            else { SelectGroup(name); Flash("Folder \"" + name + "\" ready. Capture into it, or move pictures here."); }
+            if (move != null) { MoveTarget(move, key); Flash("Moved \"" + move.Name + "\" to " + name); return; }
+            if (cfg.ImgGroup == FolderBar.AllKey || Template.IsHidden(cfg.ImgGroup ?? "")) SelectGroup(here);
+            else RefreshTargets();
+            Flash(existed ? "There's already a folder named \"" + name + "\" here" : "Made \"" + name + "\". Drag pictures onto it, or click it to open it.");
         }
 
         void MoveTarget(Template t, string group)
         {
             try
             {
-                string destDir = group.Length == 0 ? Template.Folder : Path.Combine(Template.Folder, group);
+                string destDir = Template.DirOf(group);
                 Directory.CreateDirectory(destDir);
                 string dest = Path.Combine(destDir, Path.GetFileName(t.Path));
                 if (string.Equals(Path.GetFullPath(dest), Path.GetFullPath(t.Path), StringComparison.OrdinalIgnoreCase)) return;
@@ -5113,8 +5114,8 @@ namespace AC
             segOnce.Locked = run;
             segLook.Locked = run;
             screenMap.Locked = run;
-            folderChips.Locked = run;
-            foreach (var b in new SkControl[] { btnPaste, btnImportPic, btnTestAll, segScan, stepImgAfter }) b.Locked = run;
+            folderBar.Locked = run;
+            foreach (var b in new SkControl[] { btnPaste, btnImportPic, btnTestAll, btnShowArea, segScan, stepImgAfter }) b.Locked = run;
             tglReturn.Locked = run;
             tileGrid.Locked = run;
             if (run && detScroll != null && detScroll.Visible) BeginInvoke(new Action(ClosePictureDetails));

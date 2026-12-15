@@ -34,16 +34,81 @@ namespace AC
         public const string HiddenGroup = "Hidden";
 
         /// <summary>Immediate subfolder names under the Images folder (Hidden last if present).</summary>
-        public static List<string> Groups()
+        public static List<string> Groups() { return SubFolders(""); }
+
+        /// <summary>Folders can hold folders, like on your PC. This deep at most.</summary>
+        public const int MaxDepth = 6;
+
+        /// <summary>The Hidden folder, or a folder inside it.</summary>
+        public static bool IsHidden(string group)
+        {
+            return group == HiddenGroup || (group ?? "").StartsWith(HiddenGroup + "\\", StringComparison.Ordinal);
+        }
+
+        /// <summary>A folder's full path on disk ("" = the Images folder itself).</summary>
+        public static string DirOf(string group)
+        {
+            return string.IsNullOrEmpty(group) ? Folder : System.IO.Path.Combine(Folder, group.Replace('\\', System.IO.Path.DirectorySeparatorChar));
+        }
+
+        /// <summary>The folder a folder sits in ("" for top-level ones).</summary>
+        public static string ParentOf(string group)
+        {
+            int i = (group ?? "").LastIndexOf('\\');
+            return i < 0 ? "" : group.Substring(0, i);
+        }
+
+        /// <summary>A folder's own name (its last part).</summary>
+        public static string NameOf(string group)
+        {
+            int i = (group ?? "").LastIndexOf('\\');
+            return i < 0 ? group ?? "" : group.Substring(i + 1);
+        }
+
+        /// <summary>The same folder, or one inside it.</summary>
+        public static bool IsInside(string group, string folder)
+        {
+            group = group ?? "";
+            if (string.IsNullOrEmpty(folder)) return true;
+            return string.Equals(group, folder, StringComparison.OrdinalIgnoreCase)
+                || group.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>The folders right inside a folder, by name, as paths like "Farm\\Trees" ("" = the top).</summary>
+        public static List<string> SubFolders(string group)
         {
             var list = new List<string>();
             try
             {
                 Directory.CreateDirectory(Folder);
-                foreach (var d in Directory.GetDirectories(Folder).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-                    list.Add(System.IO.Path.GetFileName(d));
+                string dir = DirOf(group);
+                if (!Directory.Exists(dir)) return list;
+                foreach (var d in Directory.GetDirectories(dir).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                {
+                    string n = System.IO.Path.GetFileName(d);
+                    list.Add(string.IsNullOrEmpty(group) ? n : group + "\\" + n);
+                }
             }
             catch { }
+            return list;
+        }
+
+        /// <summary>Every folder (not Hidden), parents before the folders inside them.</summary>
+        public static List<string> AllFolders()
+        {
+            var list = new List<string>();
+            Action<string, int> walk = null;
+            walk = (g, depth) =>
+            {
+                if (depth > MaxDepth) return;
+                foreach (var s in SubFolders(g))
+                {
+                    if (IsHidden(s)) continue;
+                    list.Add(s);
+                    walk(s, depth + 1);
+                }
+            };
+            walk("", 1);
             return list;
         }
 
@@ -58,12 +123,27 @@ namespace AC
             try
             {
                 Directory.CreateDirectory(Folder);
-                LoadFrom(Folder, "", list, known);
-                foreach (var d in Directory.GetDirectories(Folder).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-                    LoadFrom(d, System.IO.Path.GetFileName(d), list, known);
+                LoadTree(Folder, "", 0, list, known);
             }
             catch { }
             return list;
+        }
+
+        /// <summary>A folder's pictures, then the folders inside it (Hidden keeps only its own pictures, as before).</summary>
+        static void LoadTree(string dir, string group, int depth, List<Template> list, Dictionary<string, Template> known)
+        {
+            LoadFrom(dir, group, list, known);
+            if (depth >= MaxDepth || group == HiddenGroup) return;
+            try
+            {
+                foreach (var d in Directory.GetDirectories(dir).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                {
+                    if ((new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) != 0) continue;   // no loops through links
+                    string n = System.IO.Path.GetFileName(d);
+                    LoadTree(d, group.Length == 0 ? n : group + "\\" + n, depth + 1, list, known);
+                }
+            }
+            catch { }
         }
 
         static void LoadFrom(string dir, string group, List<Template> list, Dictionary<string, Template> known)
@@ -233,7 +313,7 @@ namespace AC
 
         /// <summary>Looks for each target in order inside <paramref name="area"/>. Returns the screen point to click.</summary>
         public unsafe bool Find(IList<Template> targets, Rectangle area, int level, Rectangle exclude, out Point center, out Template which,
-                                Func<Template, int> levelOf = null, Func<Template, bool> skip = null)
+                                Func<Template, int> levelOf = null, Func<Template, bool> skip = null, Func<Template, Rectangle> areaOf = null)
         {
             center = Point.Empty;
             which = null;
@@ -263,10 +343,25 @@ namespace AC
                         int lv = Math.Max(0, Math.Min(2, levelOf(t)));
                         tol = Tol[lv]; miss = Miss[lv];
                     }
+                    // a picture with its own area: look only in that part of the screen shot
+                    var sub = new Rectangle(0, 0, area.Width, area.Height);
+                    if (areaOf != null)
+                    {
+                        var own = areaOf(t);
+                        if (!own.IsEmpty)
+                        {
+                            own.Offset(-area.X, -area.Y);
+                            sub = Rectangle.Intersect(sub, own);
+                            if (sub.Width <= 0 || sub.Height <= 0) continue;   // its area is outside where we look
+                        }
+                    }
+                    int* s0 = scr + sub.Y * stride + sub.X;
+                    var ex2 = ex; ex2.Offset(-sub.X, -sub.Y);
                     Point p;
                     bool ok = t.IsColor
-                        ? FindColor(scr, area.Width, area.Height, stride, t.Color, tol, ex, out p)
-                        : FindImage(scr, area.Width, area.Height, stride, t, tol, miss, ex, out p);
+                        ? FindColor(s0, sub.Width, sub.Height, stride, t.Color, tol, ex2, out p)
+                        : FindImage(s0, sub.Width, sub.Height, stride, t, tol, miss, ex2, out p);
+                    if (ok) p.Offset(sub.X, sub.Y);
                     if (ok)
                     {
                         LastScore = t.IsColor ? 100 : Score(scr, stride, p.X - t.W / 2, p.Y - t.H / 2, t, tol);

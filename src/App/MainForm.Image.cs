@@ -13,16 +13,16 @@ namespace AC
     {
         ScrollPanel imgScroll;
         TileGrid tileGrid;
-        FolderChips folderChips;
+        FolderBar folderBar;
         ScreenMap screenMap;
         Segmented segLook, segScan;
         TextLabel lookInfo;
-        PillButton btnPaste, btnImportPic, btnTestAll;
+        PillButton btnPaste, btnImportPic, btnTestAll, btnShowArea;
         Card cardImgMore;
         Stepper stepImgAfter;
         string[] lookKeys = new string[0];
         readonly Dictionary<string, PicNote> picNotes = new Dictionary<string, PicNote>(StringComparer.OrdinalIgnoreCase);
-        const float ImgWhereY = 412, ImgWhereH = 334;
+        const float ImgWhereY = 456, ImgWhereH = 264;
 
         void BuildImagePage(Page pg)
         {
@@ -30,7 +30,7 @@ namespace AC
             var page = imgScroll.Content;
 
             // ---- the pictures
-            var card = At(page, new Card { Title = "PICTURES TO FIND" }, 0, 0, 472, 400, Theme.Bg);
+            var card = At(page, new Card { Title = "PICTURES TO FIND" }, 0, 0, 472, 444, Theme.Bg);
             imgInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted, Wrap = true }, 16, 32, 440, 38);
             imgInfo.Pressed += (s, e) => { if (imgInfo.IsLink && !ClickEngine.IsRunning) { segMode.SelectedIndex = 3; RefreshImgSummary(); } };
             btnCapture = card.Add(new PillButton { Text = "Capture", Icon = "crosshair", Primary = true }, 16, 74, 146, 38);
@@ -47,17 +47,20 @@ namespace AC
             btnImportPic.Pressed += (s, e) => ImportPictures();
             btnTestAll.Pressed += (s, e) => TestAllPictures();
 
-            folderChips = card.Add(new FolderChips(), 16, 120, 440, 30);
-            folderChips.Picked += k => SelectGroup(k);
-            folderChips.NewFolder += () => NewFolder(null);
-            folderChips.MoreMenu += p => ShowGroupMenu(folderChips, p);
-            folderChips.ChipMenu += (k, p) => ShowChipMenu(k, p);
-            tips.SetToolTip(folderChips, "Show one folder. Capturing puts the picture in the folder you're viewing.");
+            // where to look: right under the buttons, so it's the first thing you set
+            BuildLookSeg(card, 120);
+
+            folderBar = card.Add(new FolderBar { Tips = tips }, 16, 162, 440, 32);
+            folderBar.Navigate += k => SelectGroup(k);
+            folderBar.NewFolder += () => NewFolder(null);
+            folderBar.DeleteFolder += p => DeleteFolder(cfg.ImgGroup);
+            folderBar.CrumbMenu += (k, p) => ShowFolderMenu(k, folderBar, p);
+            folderBar.AccessibleName = "Folders";
 
             tileGrid = card.Add(new TileGrid
             {
                 EmptyText = "Nothing to find yet.\nPress Capture and drag a box around it, paste a screenshot, or import picture files."
-            }, 16, 158, 440, 228);
+            }, 16, 202, 440, 226);
             tileGrid.IsOn = t => cfg.IsImgOn(t.Name);
             tileGrid.Order = t => SearchOrder(t);
             tileGrid.Sub = t => TileSub(t);
@@ -65,26 +68,30 @@ namespace AC
             tileGrid.Toggle += t => TogglePicture(t);
             tileGrid.Menu += (t, p) => ShowTargetMenu(t, tileGrid, p);
             tileGrid.Moved += (a, b) => MovePicture(a, b);
+            tileGrid.FolderOpen += f => SelectGroup(f.Key);
+            tileGrid.FolderMenu += (f, p) => ShowFolderMenu(f.Key, tileGrid, p);
+            tileGrid.DroppedInFolder += (t, f) => DropInFolder(t, f);
+            tileGrid.DeleteKey += (t, f) => { if (t != null) DeletePicture(t); else if (f != null) DeleteFolder(f.Key); };
+            tileGrid.BackKey += () => { if (cfg.ImgGroup.Length > 0) SelectGroup(cfg.ImgGroup == FolderBar.AllKey ? "" : Template.ParentOf(cfg.ImgGroup)); };
             tileGrid.AccessibleName = "Pictures";
 
             // ---- where and how
             var where = At(page, new Card { Title = "WHERE AND HOW" }, 0, ImgWhereY, 472, ImgWhereH, Theme.Bg);
-            BuildLookSeg(where);
-            screenMap = where.Add(new ScreenMap(), 16, 110, 200, 96);
+            screenMap = where.Add(new ScreenMap(), 16, 40, 200, 96);
             screenMap.ScreenClicked += i => { if (i < PointMap.ScreenNumbers.Length) SetLook("screen:" + PointMap.ScreenNumbers[i]); };
             tips.SetToolTip(screenMap, "Click a screen to look only there");
-            lookInfo = where.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Wrap = true }, 228, 108, 228, 56);
-            btnArea = where.Add(new PillButton { Text = "Draw a box", Icon = "crosshair" }, 228, 170, 228, 36);
-            btnArea.FontPx = 12.5f;
-            tips.SetToolTip(btnArea, "Drag a box over the part of the screen to look in (faster)");
-            btnArea.Pressed += (s, e) => PickSearchArea();
+            lookInfo = where.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Wrap = true }, 228, 38, 228, 56);
+            btnShowArea = where.Add(new PillButton { Text = "Show me where", Icon = "eye" }, 228, 100, 228, 36);
+            btnShowArea.FontPx = 12.5f;
+            tips.SetToolTip(btnShowArea, "Flashes a frame on your screen around where it looks");
+            btnShowArea.Pressed += (s, e) => ShowLookArea();
 
-            where.Add(new TextLabel { Text = "Match" }, 16, 216, 200, 32);
-            segLevel = where.Add(new Segmented("Exact", "Close", "Loose"), 236, 216, 220, 32);
-            where.Add(new TextLabel { Text = "When found" }, 16, 254, 200, 32);
-            segOnce = where.Add(new Segmented("Click once", "Keep clicking"), 236, 254, 220, 32);
-            var lblRet = where.Add(new TextLabel { Text = "Put mouse back after clicking", IsLink = true }, 16, 292, 300, 30);
-            tglReturn = where.Add(new ToggleSwitch(), 412, 295, 44, 24);
+            where.Add(new TextLabel { Text = "Match" }, 16, 146, 200, 32);
+            segLevel = where.Add(new Segmented("Exact", "Close", "Loose"), 236, 146, 220, 32);
+            where.Add(new TextLabel { Text = "When found" }, 16, 184, 200, 32);
+            segOnce = where.Add(new Segmented("Click once", "Keep clicking"), 236, 184, 220, 32);
+            var lblRet = where.Add(new TextLabel { Text = "Put mouse back after clicking", IsLink = true }, 16, 222, 300, 30);
+            tglReturn = where.Add(new ToggleSwitch(), 412, 225, 44, 24);
             lblRet.Pressed += (s, e) => { if (!tglReturn.Locked) tglReturn.Checked = !tglReturn.Checked; };
             tips.SetToolTip(segLevel, "Exact: same pixels.  Close: small color changes are OK.  Loose: allows more differences.");
             tips.SetToolTip(segOnce, "Click once: one click each time it appears.  Keep clicking: clicks at your speed while it's visible.");
@@ -141,22 +148,22 @@ namespace AC
             imgScroll.ContentHeight = ImgWhereY + ImgWhereH + 12 + cardImgMore.WantHeight + 12;
         }
 
-        /// <summary>The Look in choices: All screens, each screen (up to 3), Window, Box. Rebuilt when screens change.</summary>
-        void BuildLookSeg(Card where)
+        /// <summary>The Look in row: All screens, each screen (up to 3), Window, Box, and Draw a box at its right end.</summary>
+        void BuildLookSeg(Card card, float y)
         {
             var nums = PointMap.ScreenNumbers;
             var keys = new List<string> { "all" };
-            var labels = new List<string> { nums.Length > 1 ? "All screens" : "Whole screen" };
+            var labels = new List<string> { nums.Length > 1 ? "All" : "Whole screen" };
             if (nums.Length > 1)
                 foreach (var n in nums.Take(3)) { keys.Add("screen:" + n); labels.Add("Screen " + n); }
             keys.Add("window"); labels.Add("Window");
             keys.Add("box"); labels.Add("Box");
             lookKeys = keys.ToArray();
-            where.Add(new TextLabel { Text = "Look in" }, 16, 32, 200, 30);
-            segLook = where.Add(new Segmented(labels.ToArray()), 16, 66, 440, 34);
+            segLook = card.Add(new Segmented(labels.ToArray()), 16, y, 334, 34);
             segLook.FontPx = 12f;
             segLook.Tooltips = lookKeys.Select(k => k == "all" ? "Look on every screen" : k == "window" ? "Look only inside the window in front (your game), wherever it is"
                                                    : k == "box" ? "Look only inside a box you draw" : "Look only on this screen").ToArray();
+            segLook.AccessibleName = "Look in";
             segLook.Changed += (s, e) =>
             {
                 string k = lookKeys[Math.Max(0, Math.Min(lookKeys.Length - 1, segLook.SelectedIndex))];
@@ -164,6 +171,18 @@ namespace AC
                 if (k == "box" && cfg.ImgArea.IsEmpty) { PickSearchArea(); return; }
                 SetLook(k);
             };
+            btnArea = card.Add(new PillButton { Text = "Draw a box", Icon = "crosshair" }, 356, y, 100, 34);
+            btnArea.FontPx = 12f;
+            tips.SetToolTip(btnArea, "Drag a box over the part of the screen to look in (faster)");
+            btnArea.Pressed += (s, e) => PickSearchArea();
+        }
+
+        /// <summary>Flashes a frame on screen around where the tab looks (the window in front: its inside).</summary>
+        void ShowLookArea()
+        {
+            string k = LookKey();
+            if (k == "window") { Flash("It looks inside whichever window is in front when it runs: click your game after pressing Start."); return; }
+            AreaFlash.Show(SearchArea(), k == "box" ? "Your box" : k == "all" ? "Everywhere" : "Screen " + k.Substring(7));
         }
 
         /// <summary>Where to look, with older settings (a box or the whole screen) read the same as before.</summary>
@@ -209,7 +228,7 @@ namespace AC
                           : k == "all" ? "Looks on " + (PointMap.Screens.Length > 1 ? "every screen" : "the whole screen") + ": " + a.Width + " × " + a.Height + "."
                           : "Looks on screen " + k.Substring(7) + ": " + a.Width + " × " + a.Height + ".";
             lookInfo.Invalidate();
-            btnArea.Text = k == "box" ? "Draw the box again" : "Draw a box";
+            btnArea.Text = k == "box" ? "Redraw" : "Draw a box";
             btnArea.Invalidate();
         }
 
@@ -269,9 +288,14 @@ namespace AC
             var loaded = Template.LoadAll(old);   // unchanged pictures are reused, not read from disk again
             cfg.MigrateImgEnabled(loaded.Select(t => t.Name));
             targets = SortBySearchOrder(loaded);
-            if (cfg.ImgGroup.Length > 0 && cfg.ImgGroup != Template.HiddenGroup && !targets.Any(t => t.Group == cfg.ImgGroup) && !Template.Groups().Contains(cfg.ImgGroup))
-                cfg.ImgGroup = "";   // the folder we were viewing is gone
-            tileGrid.SetItems(targets.Where(InView).ToList());
+            // the folder we were in is gone (deleted or renamed outside): go to the nearest one that's still there
+            string g = cfg.ImgGroup ?? "";
+            while (g.Length > 0 && g != FolderBar.AllKey && !Directory.Exists(Template.DirOf(g))) g = Template.ParentOf(g);
+            cfg.ImgGroup = g;
+            tileGrid.EmptyText = g.Length == 0 ? "Nothing to find yet.\nPress Capture and drag a box around it, paste a screenshot, or import picture files."
+                               : g == FolderBar.AllKey ? "No pictures yet."
+                               : "This folder is empty.\nCapture, Paste and Import put pictures here. Or open another folder and drag a picture onto this one.";
+            tileGrid.SetItems(FolderTiles(), targets.Where(InView).ToList());
             tileGrid.Locked = ClickEngine.IsRunning;
             var kept = new HashSet<Template>(targets);
             foreach (var o in old)
@@ -308,9 +332,9 @@ namespace AC
 
         string TileSub(Template t)
         {
-            if (!Fits(t)) return "Bigger than the area";
+            if (!Fits(t)) return cfg.Opt(t.Name).Area.IsEmpty ? "Bigger than the area" : "Box outside the area";
             if (!cfg.IsImgOn(t.Name)) return t.Group == Template.HiddenGroup ? "Hidden" : "Off";
-            string where = cfg.ImgGroup.Length == 0 && t.Group.Length > 0 ? t.Group + " · " : "";
+            string where = cfg.ImgGroup == FolderBar.AllKey && t.Group.Length > 0 ? Template.NameOf(t.Group) + " · " : "";
             return where + (OptLine(t) ?? (t.IsColor ? "Color" : t.W + " × " + t.H));
         }
 
@@ -338,7 +362,7 @@ namespace AC
             all.Insert(to > from ? at + 1 : at, moving);
             cfg.ImgOrder = all.Select(t => t.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             targets = all;
-            tileGrid.SetItems(targets.Where(InView).ToList());
+            tileGrid.SetItems(FolderTiles(), targets.Where(InView).ToList());
             tileGrid.ScrollTo(tileGrid.Items.IndexOf(moving));
             UpdateImgInfo();
             cfg.Save();
@@ -346,27 +370,62 @@ namespace AC
 
         void UpdateImgInfo()
         {
-            RefreshFolderChips();
+            RefreshFolderBar();
             RefreshImgSummary();
             SyncLookUi();
             tileGrid.Invalidate();
             UpdatePositionUi();
         }
 
-        void RefreshFolderChips()
+        void RefreshFolderBar()
         {
-            var chips = new List<FolderChips.Chip> { new FolderChips.Chip { Key = "", Label = "All", Count = targets.Count(t => t.Group != Template.HiddenGroup) } };
-            foreach (var g in Template.Groups())
+            folderBar.Current = cfg.ImgGroup ?? "";
+            folderBar.Invalidate();
+        }
+
+        /// <summary>The folder tiles for the folder you're in: Back first, then its folders, then Hidden (at the top, if it has pictures).</summary>
+        List<FolderTile> FolderTiles()
+        {
+            var list = new List<FolderTile>();
+            string cur = cfg.ImgGroup ?? "";
+            if (cur == FolderBar.AllKey) return list;
+            if (cur.Length > 0)
+            {
+                string up = Template.ParentOf(cur);
+                list.Add(new FolderTile { Key = up, Up = true, Label = "Back", Sub = "Up to " + (up.Length == 0 ? "Pictures" : Template.NameOf(up)) });
+            }
+            if (Template.IsHidden(cur)) return list;
+            foreach (var g in Template.SubFolders(cur))
             {
                 if (g == Template.HiddenGroup) continue;
-                string gg = g;
-                chips.Add(new FolderChips.Chip { Key = g, Label = g, Count = targets.Count(t => t.Group == gg) });
+                list.Add(MakeFolderTile(g));
             }
-            int hidden = targets.Count(t => t.Group == Template.HiddenGroup);
-            if (hidden > 0 || cfg.ImgGroup == Template.HiddenGroup) chips.Add(new FolderChips.Chip { Key = Template.HiddenGroup, Label = "Hidden", Count = hidden });
-            folderChips.Chips = chips;
-            folderChips.Selected = cfg.ImgGroup ?? "";
-            folderChips.Invalidate();
+            if (cur.Length == 0 && targets.Any(t => t.Group == Template.HiddenGroup))
+            {
+                var h = MakeFolderTile(Template.HiddenGroup);
+                h.Hidden = true;
+                h.Sub = h.Sub + " · skipped";
+                list.Add(h);
+            }
+            return list;
+        }
+
+        FolderTile MakeFolderTile(string g)
+        {
+            var inside = targets.Where(t => Template.IsInside(t.Group, g)).ToList();
+            int on = inside.Count(t => cfg.IsImgOn(t.Name));
+            int subs = Template.SubFolders(g).Count;
+            var parts = new List<string>();
+            if (subs > 0 && inside.Count == 0) parts.Add(subs + (subs == 1 ? " folder" : " folders"));
+            if (inside.Count > 0) parts.Add(inside.Count + (inside.Count == 1 ? " picture" : " pictures"));
+            if (on > 0 && g != Template.HiddenGroup) parts.Add(on + " on");
+            return new FolderTile
+            {
+                Key = g,
+                Label = Template.NameOf(g),
+                Sub = parts.Count == 0 ? "Empty" : string.Join(" · ", parts),
+                Peek = inside.Select(t => t.Big ?? t.Thumb).Where(b => b != null).Take(3).ToList()
+            };
         }
 
         void RefreshImgSummary()
@@ -397,8 +456,8 @@ namespace AC
         /// <summary>The folder new pictures go into: the one you're viewing (not Hidden).</summary>
         string AddFolder()
         {
-            string dest = Template.Folder;
-            if (cfg.ImgGroup.Length > 0 && cfg.ImgGroup != Template.HiddenGroup) dest = Path.Combine(Template.Folder, cfg.ImgGroup);
+            string g = cfg.ImgGroup ?? "";
+            string dest = g.Length == 0 || g == FolderBar.AllKey || Template.IsHidden(g) ? Template.Folder : Template.DirOf(g);
             Directory.CreateDirectory(dest);
             return dest;
         }
@@ -496,11 +555,11 @@ namespace AC
 
         bool TestPicture(ImageFinder f, Template t)
         {
-            var area = SearchArea();
+            var area = PictureArea(t);
             var ex = Visible ? Bounds : Rectangle.Empty;
             Point c; Template w;
             var one = new List<Template> { t };
-            if (!Fits(t)) { picNotes[t.Path] = new PicNote { Text = "Bigger than the area", Kind = 2 }; return false; }
+            if (!Fits(t)) { picNotes[t.Path] = new PicNote { Text = cfg.Opt(t.Name).Area.IsEmpty ? "Bigger than the area" : "Its box is outside the area", Kind = 2 }; return false; }
             if (f.Find(one, area, segLevel.SelectedIndex, ex, out c, out w))
             {
                 picNotes[t.Path] = new PicNote { Text = "Found at " + c.X + ", " + c.Y + " · " + f.LastScore + "%", Kind = 1 };
@@ -531,7 +590,7 @@ namespace AC
             });
             AddItem(m, "Rename...", () => RenamePicture(t));
             m.Items.Add(new ToolStripSeparator());
-            AddItem(m, hidden ? "Unhide (back to All)" : "Hide (keep the file)", () => { MoveTarget(t, hidden ? "" : Template.HiddenGroup); Flash(hidden ? "\"" + t.Name + "\" is back" : "\"" + t.Name + "\" hidden. Find it under Hidden."); });
+            AddItem(m, hidden ? "Unhide (back to Pictures)" : "Hide (keep the file)", () => { MoveTarget(t, hidden ? "" : Template.HiddenGroup); Flash(hidden ? "\"" + t.Name + "\" is back" : "\"" + t.Name + "\" hidden. Find it under Hidden."); });
             var move = new ToolStripMenuItem("Move to folder") { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
             var dd = move.DropDown as ToolStripDropDownMenu;
             move.DropDown.Renderer = new Tray.DarkRenderer();
@@ -543,12 +602,9 @@ namespace AC
                 it.Click += (s, e) => BeginInvoke(new Action(() => MoveTarget(t, group)));
                 move.DropDown.Items.Add(it);
             };
-            addMove("Root (All)", "", t.Group.Length != 0);
-            foreach (var g in Template.Groups())
-            {
-                if (g == Template.HiddenGroup) continue;
-                addMove(g, g, t.Group != g);
-            }
+            addMove("Pictures (the top)", "", t.Group.Length != 0);
+            foreach (var g in Template.AllFolders())
+                addMove(new string(' ', 4 * g.Count(ch => ch == '\\')) + "   " + Template.NameOf(g), g, !string.Equals(t.Group, g, StringComparison.OrdinalIgnoreCase));
             move.DropDown.Items.Add(new ToolStripSeparator());
             var nf = new ToolStripMenuItem("New folder...") { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
             nf.Click += (s, e) => BeginInvoke(new Action(() => NewFolder(t)));
@@ -618,31 +674,158 @@ namespace AC
 
         // ---- folders
 
-        void ShowChipMenu(string key, Point p)
+        /// <summary>A folder's menu (its tile's ··· corner, a right-click, or a right-click on its name in the path bar).</summary>
+        void ShowFolderMenu(string key, Control c, Point p)
         {
-            if (ClickEngine.IsRunning) return;
+            if (ClickEngine.IsRunning || string.IsNullOrEmpty(key)) return;
+            bool hidden = key == Template.HiddenGroup;
             var m = DarkMenu();
-            AddItem(m, "Show this folder", () => SelectGroup(key), true, true);
-            AddItem(m, "Turn all on", () => SetFolderOn(key, true));
-            AddItem(m, "Turn all off", () => SetFolderOn(key, false));
-            m.Items.Add(new ToolStripSeparator());
+            AddItem(m, "Open", () => SelectGroup(key), true, true);
+            if (!hidden)
+            {
+                AddItem(m, "Turn all on", () => SetFolderOn(key, true));
+                AddItem(m, "Turn all off", () => SetFolderOn(key, false));
+                AddItem(m, "Rename...", () => RenameFolder(key));
+            }
             AddItem(m, "Open in Explorer", () =>
             {
-                try { System.Diagnostics.Process.Start("explorer.exe", "\"" + (key.Length == 0 ? Template.Folder : Path.Combine(Template.Folder, key)) + "\""); }
+                try { System.Diagnostics.Process.Start("explorer.exe", "\"" + Template.DirOf(key) + "\""); }
                 catch (Exception ex) { Flash("Couldn't open the folder: " + ex.Message); }
             });
-            m.Show(folderChips, p);
+            m.Items.Add(new ToolStripSeparator());
+            AddItem(m, "Delete folder...", () => DeleteFolder(key));
+            m.Show(c, p);
         }
 
         void SetFolderOn(string key, bool on)
         {
             foreach (var t in targets)
             {
-                bool inIt = key.Length == 0 ? t.Group != Template.HiddenGroup : t.Group == key;
+                bool inIt = key.Length == 0 ? !Template.IsHidden(t.Group) : Template.IsInside(t.Group, key);
                 if (inIt) cfg.SetImgOn(t.Name, on);
             }
             UpdateImgInfo();
             cfg.Save();
+        }
+
+        /// <summary>A picture was dragged onto a folder tile (or Back): move its file there.</summary>
+        void DropInFolder(Template t, FolderTile f)
+        {
+            if (ClickEngine.IsRunning || t == null || f == null) return;
+            if (string.Equals(t.Group, f.Key, StringComparison.OrdinalIgnoreCase)) return;
+            MoveTarget(t, f.Key);
+            Flash(f.Key == Template.HiddenGroup ? "\"" + t.Name + "\" hidden. Find it in the Hidden folder."
+                  : "Moved \"" + t.Name + "\" to " + (f.Key.Length == 0 ? "Pictures" : Template.NameOf(f.Key)));
+        }
+
+        void RenameFolder(string key)
+        {
+            if (ClickEngine.IsRunning || string.IsNullOrEmpty(key) || key == Template.HiddenGroup) return;
+            string old = Template.NameOf(key);
+            string raw = PromptForm.Ask(this, "Rename folder", "New name", old);
+            string name = CleanFolderName(raw);
+            if (name == null || name == old) { if (raw != null && name == null) Flash("That folder name can't be used"); return; }
+            string parent = Template.ParentOf(key);
+            string to = parent.Length == 0 ? name : parent + "\\" + name;
+            try
+            {
+                string src = Template.DirOf(key), dest = Template.DirOf(to);
+                if (Directory.Exists(dest) && !string.Equals(src, dest, StringComparison.OrdinalIgnoreCase)) { Flash("There's already a folder named \"" + name + "\" there"); return; }
+                if (string.Equals(src, dest, StringComparison.OrdinalIgnoreCase))
+                {
+                    // only the letter case changes: Windows needs a step in between
+                    string tmp = src + ".renaming";
+                    Directory.Move(src, tmp);
+                    Directory.Move(tmp, dest);
+                }
+                else Directory.Move(src, dest);
+            }
+            catch (Exception ex) { Flash("Couldn't rename it: " + ex.Message); return; }
+            string cur = cfg.ImgGroup ?? "";
+            if (Template.IsInside(cur, key)) cfg.ImgGroup = to + cur.Substring(key.Length);
+            if (detT != null && Template.IsInside(detT.Group, key)) { edDirty = false; ClosePictureDetails(); }
+            RefreshTargets();
+            cfg.Save();
+            Flash("Renamed the folder to \"" + name + "\"");
+        }
+
+        /// <summary>
+        /// Deletes a folder. Empty: right away. With pictures: asks whether they go too (to the Recycle Bin)
+        /// or move up into the folder around it first.
+        /// </summary>
+        void DeleteFolder(string key)
+        {
+            if (ClickEngine.IsRunning || string.IsNullOrEmpty(key) || key == FolderBar.AllKey) return;
+            string dir = Template.DirOf(key);
+            if (!Directory.Exists(dir)) { RefreshTargets(); return; }
+            string name = Template.NameOf(key);
+            string parent = Template.ParentOf(key);
+            string parentName = parent.Length == 0 ? "Pictures" : Template.NameOf(parent);
+            int pics = targets.Count(t => Template.IsInside(t.Group, key));
+            int files = 0, subs = 0;
+            try { files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Length; subs = Directory.GetDirectories(dir, "*", SearchOption.AllDirectories).Length; } catch { }
+            bool keep = false;
+            if (files > 0)
+            {
+                string what = pics > 0 ? pics + (pics == 1 ? " picture" : " pictures") : files + (files == 1 ? " file" : " files");
+                if (subs > 0) what += " in " + (subs + 1) + " folders";
+                int c = ChoiceForm.Ask(this, "Delete the folder \"" + name + "\"?",
+                    "It has " + what + ".\n\nDelete all: the folder and everything in it go to the Recycle Bin.\nKeep pictures: they move up to " + parentName + ", then the folder goes.",
+                    0, "Delete all", "Keep pictures", "Cancel");
+                if (c < 0 || c == 2) return;
+                keep = c == 1;
+            }
+            if (detT != null && Template.IsInside(detT.Group, key)) { edDirty = false; ClosePictureDetails(); }
+            int moved = 0;
+            try
+            {
+                if (keep) moved = MoveUpAll(dir, Template.DirOf(parent));
+                try { RecycleFolder(dir); }
+                catch (OperationCanceledException) { }
+                catch { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+            }
+            catch (Exception ex) { Flash("Couldn't delete the folder: " + ex.Message); RefreshTargets(); return; }
+            if (Template.IsInside(cfg.ImgGroup ?? "", key)) cfg.ImgGroup = parent;
+            RefreshTargets();
+            cfg.Save();
+            Flash(Directory.Exists(dir) ? "The folder \"" + name + "\" is still there"
+                  : keep ? "Deleted \"" + name + "\". " + moved + (moved == 1 ? " file" : " files") + " moved up to " + parentName + "."
+                  : files > 0 ? "Moved the folder \"" + name + "\" to the Recycle Bin" : "Deleted the empty folder \"" + name + "\"");
+        }
+
+        /// <summary>Sends a folder to the Recycle Bin (on its own, so a missing VB library only fails this call).</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void RecycleFolder(string dir)
+        {
+            Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(dir,
+                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        }
+
+        /// <summary>Moves everything in a folder (files and folders) into another one. Names that are taken get " (2)". Gives how many files moved.</summary>
+        static int MoveUpAll(string from, string into)
+        {
+            int n = 0;
+            Directory.CreateDirectory(into);
+            foreach (var f in Directory.GetFiles(from))
+            {
+                string dest = Path.Combine(into, Path.GetFileName(f));
+                if (File.Exists(dest))
+                {
+                    string b = Path.GetFileNameWithoutExtension(f), ext = Path.GetExtension(f);
+                    int k = 2;
+                    while (File.Exists(dest)) dest = Path.Combine(into, b + " (" + k++ + ")" + ext);
+                }
+                File.Move(f, dest);
+                n++;
+            }
+            foreach (var d in Directory.GetDirectories(from))
+            {
+                string dest = Path.Combine(into, Path.GetFileName(d));
+                if (Directory.Exists(dest)) { n += MoveUpAll(d, dest); continue; }   // same name there: put the two together
+                n += Directory.GetFiles(d, "*", SearchOption.AllDirectories).Length;
+                Directory.Move(d, dest);
+            }
+            return n;
         }
     }
 }

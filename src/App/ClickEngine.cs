@@ -584,6 +584,7 @@ namespace AC
             Template stableT = null; Point stableAt = Point.Empty; int stableSince = 0;
             Func<Template, int> levelOf = t => { var o = optOf(t); return o.Level >= 0 ? o.Level : job.MatchLevel; };
             Func<Template, bool> skip = t => { int until; return cooled.TryGetValue(t, out until) && Environment.TickCount - until < 0; };
+            Func<Template, Rectangle> areaOf = t => optOf(t).Area;
             try
             {
                 using (var finder = new ImageFinder())
@@ -602,7 +603,7 @@ namespace AC
                             area = FrontWindowArea(ref lastWin);
                             if (area.IsEmpty) { Thread.Sleep(200); continue; }   // nothing in front (desktop, a minimized game)
                         }
-                        try { found = finder.Find(job.Targets, area, job.MatchLevel, Exclude, out hit, out which, levelOf, cooled.Count > 0 ? skip : null); }
+                        try { found = finder.Find(job.Targets, area, job.MatchLevel, Exclude, out hit, out which, levelOf, cooled.Count > 0 ? skip : null, areaOf); }
                         catch { Thread.Sleep(400); continue; } // screen locked, UAC prompt, etc.
                         int ms = (int)sw.ElapsedMilliseconds;
                         lock (statLock) { lastScanMs = ms; lastFound = found ? which.Name : null; if (found) lastPos = hit; }

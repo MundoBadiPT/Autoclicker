@@ -15,9 +15,9 @@ namespace AC
         ScrollPanel detScroll;
         Template detT;
         PicEditor picEd;
-        TextLabel detTitle, edHint, actHint;
-        Segmented segEdMode, segAction, segPicLevel;
-        PillButton btnBack, btnEdUndo, btnEdSave, btnPicKey, btnPicRename, btnPicMove, btnPicRecap;
+        TextLabel detTitle, edHint, actHint, areaHint;
+        Segmented segEdMode, segAction, segPicLevel, segPicArea;
+        PillButton btnBack, btnEdUndo, btnEdSave, btnPicKey, btnPicRename, btnPicMove, btnPicRecap, btnPicArea, btnPicAreaShow;
         Stepper stepCool, stepStable;
         bool edDirty, detSyncing;
         Action<int> picKeyCap;   // waiting for the key a picture should press
@@ -33,11 +33,11 @@ namespace AC
         {
             detScroll = At(pg, new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             detScroll.Visible = false;
-            detScroll.ContentHeight = 690;
+            detScroll.ContentHeight = 822;
             var page = detScroll.Content;
 
             var card = At(page, new Card { Title = "PICTURE" }, 0, 0, 472, 330, Theme.Bg);
-            btnBack = card.Add(new PillButton { Text = "All pictures", Icon = "list" }, 16, 32, 150, 36);
+            btnBack = card.Add(new PillButton { Text = "Back", Icon = "left" }, 16, 32, 150, 36);
             btnBack.FontPx = 12.5f;
             btnBack.Pressed += (s, e) => ClosePictureDetails();
             tips.SetToolTip(btnBack, "Back to the grid (Esc). Edits are saved.");
@@ -53,7 +53,32 @@ namespace AC
             btnEdSave.Pressed += (s, e) => SavePictureEdits(true);
             edHint = card.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Wrap = true }, 16, 290, 440, 34);
 
-            var act = At(page, new Card { Title = "WHEN IT'S FOUND" }, 0, 342, 472, 242, Theme.Bg);
+            // its own part of the screen
+            var look = At(page, new Card { Title = "WHERE TO LOOK FOR IT" }, 0, 342, 472, 120, Theme.Bg);
+            segPicArea = look.Add(new Segmented("Where the tab looks", "Its own box"), 16, 34, 262, 34);
+            segPicArea.Tooltips = new[] { "Look for it wherever the Image tab looks (Look in)", "Look for it only inside a box you draw. Faster, and no clicks on look-alikes elsewhere." };
+            btnPicArea = look.Add(new PillButton { Text = "Draw its box", Icon = "crosshair" }, 284, 34, 172, 34);
+            btnPicArea.FontPx = 12.5f;
+            tips.SetToolTip(btnPicArea, "Drag a box over the part of the screen where this picture shows up");
+            areaHint = look.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Wrap = true }, 16, 74, 300, 38);
+            btnPicAreaShow = look.Add(new PillButton { Text = "Show me", Icon = "eye" }, 322, 76, 134, 32);
+            btnPicAreaShow.FontPx = 12.5f;
+            tips.SetToolTip(btnPicAreaShow, "Flashes a frame on your screen around where it looks for this picture");
+            segPicArea.Changed += (s, e) =>
+            {
+                if (detSyncing || detT == null) return;
+                if (segPicArea.SelectedIndex == 0) EditOpt(o => o.Area = Rectangle.Empty);
+                else if (cfg.Opt(detT.Name).Area.IsEmpty) PickPictureArea();
+            };
+            btnPicArea.Pressed += (s, e) => PickPictureArea();
+            btnPicAreaShow.Pressed += (s, e) =>
+            {
+                if (detT == null) return;
+                var o = cfg.Opt(detT.Name);
+                if (o.Area.IsEmpty) ShowLookArea(); else AreaFlash.Show(o.Area, "\"" + detT.Name + "\"");
+            };
+
+            var act = At(page, new Card { Title = "WHEN IT'S FOUND" }, 0, 474, 472, 242, Theme.Bg);
             segAction = act.Add(new Segmented("Default", "Left", "Right", "Double", "Move", "Key"), 16, 34, 440, 34);
             segAction.FontPx = 11.5f;
             segAction.Tooltips = new[] { "Do what the Click tab says", "Left click", "Right click", "Double click", "Only move the mouse there", "Press a key (the mouse stays)" };
@@ -79,7 +104,7 @@ namespace AC
             stepCool.ValueChanged += (s, e) => { if (!detSyncing) EditOpt(o => o.CooldownMs = (int)Math.Round(stepCool.Value * 1000)); };
             stepStable.ValueChanged += (s, e) => { if (!detSyncing) EditOpt(o => o.StableMs = (int)stepStable.Value); };
 
-            var file = At(page, new Card { Title = "FILE" }, 0, 596, 472, 82, Theme.Bg);
+            var file = At(page, new Card { Title = "FILE" }, 0, 728, 472, 82, Theme.Bg);
             btnPicRename = file.Add(new PillButton { Text = "Rename", Icon = "pencil" }, 16, 34, 140, 36);
             btnPicMove = file.Add(new PillButton { Text = "Move", Icon = "folder" }, 162, 34, 140, 36);
             btnPicRecap = file.Add(new PillButton { Text = "Capture again", Icon = "crosshair" }, 308, 34, 148, 36);
@@ -87,6 +112,52 @@ namespace AC
             btnPicMove.Pressed += (s, e) => { SavePictureEdits(false); ShowTargetMenu(detT, btnPicMove, new Point(0, btnPicMove.Height)); };
             btnPicRecap.Pressed += (s, e) => RecapturePicture();
             tips.SetToolTip(btnPicRecap, "Drag a new box on screen. The picture keeps its name and settings.");
+        }
+
+        /// <summary>Drag a box on screen: this picture is looked for only in there.</summary>
+        void PickPictureArea()
+        {
+            if (detT == null || ClickEngine.IsRunning) return;
+            var t = detT;
+            Bitmap c2 = null;
+            Rectangle? r = WithWindowHidden(() =>
+            {
+                Bitmap c;
+                var rr = PickOverlay.PickRegion("Drag a box where \"" + t.Name + "\" shows up. It's looked for only in there.     Esc to cancel", false, out c);
+                c2 = c;
+                return rr;
+            });
+            if (c2 != null) c2.Dispose();
+            if (detT != t) return;
+            if (r.HasValue && r.Value.Width >= 4 && r.Value.Height >= 4)
+            {
+                if (r.Value.Width < t.W || r.Value.Height < t.H) Flash("That box is smaller than the picture (" + t.W + " × " + t.H + "). Draw a bigger one.");
+                else { EditOpt(o => o.Area = r.Value); Flash("\"" + t.Name + "\" is looked for only in your box: " + r.Value.Width + " × " + r.Value.Height); }
+            }
+            SyncPicArea();
+        }
+
+        void SyncPicArea()
+        {
+            if (detT == null || segPicArea == null) return;
+            var o = cfg.Opt(detT.Name);
+            detSyncing = true;
+            segPicArea.SelectedIndex = o.Area.IsEmpty ? 0 : 1;
+            detSyncing = false;
+            btnPicArea.Text = o.Area.IsEmpty ? "Draw its box" : "Redraw its box";
+            btnPicArea.Invalidate();
+            if (o.Area.IsEmpty)
+                areaHint.Text = "Looks where the Image tab looks. Draw a box to look only where this picture shows up.";
+            else
+            {
+                string k = LookKey();
+                var both = k == "window" ? o.Area : Rectangle.Intersect(o.Area, SearchArea());
+                areaHint.Text = both.Width < detT.W || both.Height < detT.H
+                    ? "Its box is outside where the tab looks (Look in). It won't be found. Redraw it or change Look in."
+                    : "Only in its box: " + o.Area.Width + " × " + o.Area.Height + " at " + o.Area.X + ", " + o.Area.Y + ". Smaller is faster.";
+            }
+            areaHint.Color = !o.Area.IsEmpty && areaHint.Text.StartsWith("Its box is outside") ? Color.FromArgb(248, 113, 113) : Theme.Muted;
+            areaHint.Invalidate();
         }
 
         void EditOpt(Action<PicOpt> change)
@@ -138,6 +209,7 @@ namespace AC
             detTitle.Invalidate();
             UpdateDetHint();
             UpdateDetButtons();
+            SyncPicArea();
             detScroll.Visible = true;
             detScroll.BringToFront();
             imgScroll.Visible = false;
@@ -289,6 +361,7 @@ namespace AC
             else if (o.Action == 3) parts.Add("Double click");
             else if (o.Action == 4) parts.Add("Just moves");
             else if (o.Action == 5) parts.Add(o.Vk == 0 ? "Pick a key" : "Press " + Settings.KeyName(o.Vk));
+            if (!o.Area.IsEmpty) parts.Add("own box");
             if (o.SpotX >= 0 && o.Action != 5) parts.Add("own spot");
             if (o.Level >= 0) parts.Add(new[] { "Exact", "Close", "Loose" }[o.Level]);
             if (o.CooldownMs > 0) parts.Add((o.CooldownMs / 1000.0).ToString("0.#") + " s wait");

@@ -46,15 +46,17 @@ namespace AC
         public int Level = -1;              // match level for this picture (-1 = the tab's)
         public int CooldownMs;              // after clicking it, ignore it this long
         public int StableMs;                // it must stay on screen this long before it's clicked
+        public System.Drawing.Rectangle Area;   // its own part of the screen to look in (empty = where the tab looks)
 
-        public bool IsDefault { get { return SpotX < 0 && Action == 0 && Level < 0 && CooldownMs == 0 && StableMs == 0; } }
+        public bool IsDefault { get { return SpotX < 0 && Action == 0 && Level < 0 && CooldownMs == 0 && StableMs == 0 && Area.IsEmpty; } }
         public PicOpt Clone() { return (PicOpt)MemberwiseClone(); }
 
         public string Save(string name)
         {
             var I = CultureInfo.InvariantCulture;
             return Convert.ToBase64String(Encoding.UTF8.GetBytes(name)) + "," + SpotX.ToString(I) + "," + SpotY.ToString(I) + "," + Action.ToString(I) + ","
-                 + Vk.ToString(I) + "," + Level.ToString(I) + "," + CooldownMs.ToString(I) + "," + StableMs.ToString(I);
+                 + Vk.ToString(I) + "," + Level.ToString(I) + "," + CooldownMs.ToString(I) + "," + StableMs.ToString(I)
+                 + (Area.IsEmpty ? "" : "," + Area.X.ToString(I) + "," + Area.Y.ToString(I) + "," + Area.Width.ToString(I) + "," + Area.Height.ToString(I));   // older versions read the first 8
         }
 
         public static bool TryParse(string s, out string name, out PicOpt o)
@@ -72,6 +74,10 @@ namespace AC
                     Vk = int.Parse(f[4], I), Level = Math.Max(-1, Math.Min(2, int.Parse(f[5], I))),
                     CooldownMs = Math.Max(0, int.Parse(f[6], I)), StableMs = Math.Max(0, int.Parse(f[7], I))
                 };
+                int aw, ah, ax, ay;
+                if (f.Length >= 12 && int.TryParse(f[8], NumberStyles.Integer, I, out ax) && int.TryParse(f[9], NumberStyles.Integer, I, out ay)
+                    && int.TryParse(f[10], NumberStyles.Integer, I, out aw) && int.TryParse(f[11], NumberStyles.Integer, I, out ah) && aw > 0 && ah > 0)
+                    o.Area = new System.Drawing.Rectangle(ax, ay, aw, ah);
                 return name.Length > 0;
             }
             catch { return false; }
