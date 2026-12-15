@@ -271,3 +271,64 @@ namespace AC
         }
     }
 }
+
+
+namespace AC
+{
+    /// <summary>
+    /// "Pause when I use the mouse": a mouse hook on its own thread. Windows waits for a mouse hook on every
+    /// click, ours too, so on the main window a very fast run could stall all mouse input while the window
+    /// is busy drawing. Here it answers at once, however busy the window is.
+    /// </summary>
+    sealed class TouchWatch : IDisposable
+    {
+        [DllImport("user32.dll")] static extern int GetMessage(IntPtr msg, IntPtr h, uint min, uint max);
+        [DllImport("user32.dll")] static extern bool PostThreadMessage(uint threadId, uint msg, IntPtr w, IntPtr l);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+        readonly Thread thread;
+        volatile uint threadId;
+        volatile bool active;
+        public bool Active { get { return active; } }
+
+        public TouchWatch(Action touched)
+        {
+            using (var ready = new ManualResetEvent(false))
+            {
+                thread = new Thread(() => Run(touched, ready)) { IsBackground = true, Name = "Touch hook", Priority = ThreadPriority.AboveNormal };
+                thread.Start();
+                ready.WaitOne(3000);
+            }
+        }
+
+        void Run(Action touched, ManualResetEvent ready)
+        {
+            IntPtr msg = Marshal.AllocHGlobal(64);
+            MouseHook hook = null;
+            try
+            {
+                threadId = GetCurrentThreadId();
+                hook = new MouseHook();
+                hook.Touched += touched;
+                active = hook.Active;
+                ready.Set();
+                if (!active) return;
+                while (GetMessage(msg, IntPtr.Zero, 0, 0) > 0) { }   // the hook is called from this loop
+            }
+            catch { }
+            finally
+            {
+                active = false;
+                if (hook != null) hook.Dispose();
+                Marshal.FreeHGlobal(msg);
+                try { ready.Set(); } catch { }
+            }
+        }
+
+        public void Dispose()
+        {
+            if (threadId != 0) PostThreadMessage(threadId, 0x0012 /* WM_QUIT */, IntPtr.Zero, IntPtr.Zero);
+            thread.Join(1000);
+        }
+    }
+}
