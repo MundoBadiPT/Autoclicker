@@ -345,6 +345,9 @@ namespace AC
 
     public interface IWheelTarget { void Wheel(int delta); }
 
+    /// <summary>A control that keeps sizes of its own (beyond its bounds and fonts) and needs to fix them when the app size changes.</summary>
+    public interface IRescale { void Rescale(float from, float to); }
+
     /// <summary>Vertical list of row controls with smooth wheel scrolling and a slim dark scrollbar.</summary>
     /// <summary>A list row that can be picked (Ctrl/Shift click) and dragged by its number.</summary>
     public interface IListRow
@@ -354,7 +357,7 @@ namespace AC
         bool OnHandle(Point p);
     }
 
-    public class ScrollList : Control, IWheelTarget
+    public class ScrollList : Control, IWheelTarget, IRescale
     {
         readonly List<Control> rows = new List<Control>();
         /// <summary>Rows can be dragged to a new place by their number.</summary>
@@ -502,6 +505,20 @@ namespace AC
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Clamp(); LayoutRows(); }
 
+        float rowL, gapL;   // RowH and Gap in unscaled pixels (worked out the first time the app size changes)
+
+        public void Rescale(float from, float to)
+        {
+            if (rowL == 0 || (int)Math.Round(rowL * from) != RowH) rowL = RowH / from;
+            if ((int)Math.Round(gapL * from) != Gap) gapL = Gap / from;
+            RowH = (int)Math.Round(rowL * to);
+            Gap = (int)Math.Round(gapL * to);
+            scroll = (int)Math.Round(scroll * to / from);
+            Clamp();
+            LayoutRows();
+            Invalidate();
+        }
+
         public void Wheel(int delta)
         {
             int before = scroll;
@@ -626,6 +643,9 @@ namespace AC
     /// <summary>Sends mouse-wheel to whatever is under the cursor (scroll lists without clicking them first).</summary>
     class WheelRedirect : IMessageFilter
     {
+        /// <summary>Ctrl + wheel over a window: (control under the mouse, wheel delta). Return true when it was used.</summary>
+        public static Func<Control, int, bool> CtrlWheel;
+
         public bool PreFilterMessage(ref Message m)
         {
             if (m.Msg != 0x020A) return false;
@@ -633,9 +653,11 @@ namespace AC
             var pos = new Point((short)(lp & 0xffff), (short)((lp >> 16) & 0xffff));
             IntPtr h = Native.WindowFromPoint(pos);
             Control c = h == IntPtr.Zero ? null : Control.FromChildHandle(h);
+            int delta = (short)((m.WParam.ToInt64() >> 16) & 0xffff);
+            var zoom = CtrlWheel;
+            if (c != null && (m.WParam.ToInt64() & 0x0008) != 0 && zoom != null && zoom(c, delta)) return true;   // MK_CONTROL
             while (c != null && !(c is IWheelTarget)) c = c.Parent;
             if (c == null) return false;
-            int delta = (short)((m.WParam.ToInt64() >> 16) & 0xffff);
             ((IWheelTarget)c).Wheel(delta);
             return true;
         }

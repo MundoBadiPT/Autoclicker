@@ -11,6 +11,8 @@ namespace AC
     static partial class Theme
     {
         public static float Scale = 1f;
+        /// <summary>The screen's own scale (Windows display scaling). Scale = Dpi x the app size you picked.</summary>
+        public static float Dpi = 1f;
         public static int S(float v) { return (int)Math.Round(v * Scale); }
         public static float SF(float v) { return v * Scale; }
 
@@ -248,17 +250,35 @@ namespace AC
         public static readonly Color Good = Color.FromArgb(61, 220, 151);
 
         static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
+        // which size each font was made for, so a size change can swap it for the same font at the new size
+        static readonly Dictionary<Font, KeyValuePair<float, bool>> fontSizes = new Dictionary<Font, KeyValuePair<float, bool>>(new SameObject<Font>());
 
         public static Font F(float px, bool semibold = false)
         {
-            string key = px.ToString(System.Globalization.CultureInfo.InvariantCulture) + (semibold ? "s" : "r");
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string key = px.ToString(inv) + (semibold ? "s" : "r") + "@" + Scale.ToString(inv);
             Font f;
             if (!fonts.TryGetValue(key, out f))
             {
                 f = new Font(semibold ? "Segoe UI Semibold" : "Segoe UI", px * Scale, FontStyle.Regular, GraphicsUnit.Pixel);
                 fonts[key] = f;
+                fontSizes[f] = new KeyValuePair<float, bool>(px, semibold);
             }
             return f;
+        }
+
+        /// <summary>The same app font at the current size, or null if f isn't one of the app's fonts.</summary>
+        public static Font Rescaled(Font f)
+        {
+            KeyValuePair<float, bool> k;
+            if (f == null || !fontSizes.TryGetValue(f, out k)) return null;
+            return F(k.Key, k.Value);
+        }
+
+        sealed class SameObject<T> : IEqualityComparer<T> where T : class
+        {
+            public bool Equals(T a, T b) { return ReferenceEquals(a, b); }
+            public int GetHashCode(T o) { return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(o); }
         }
 
         public static void Hi(Graphics g)
