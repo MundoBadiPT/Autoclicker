@@ -95,16 +95,19 @@ namespace AC
             Theme.DrawText(g, Text, Theme.F(12.5f, true), Theme.Muted,
                 new RectangleF(Theme.SF(40), 0, Theme.SF(260), Theme.SF(40)), StringAlignment.Near);
 
-            // soft glow behind the icon
+            // soft glow behind the icon (not on glass: the labels below show the backdrop, so a glow here would leave boxes around them)
             float cx = Width / 2f, cy = Theme.SF(104), r = Theme.SF(96);
-            using (var gp = new System.Drawing.Drawing2D.GraphicsPath())
+            if (!Backdrop.Active(this))
             {
-                gp.AddEllipse(cx - r, cy - r, r * 2, r * 2);
-                using (var pb = new System.Drawing.Drawing2D.PathGradientBrush(gp))
+                using (var gp = new System.Drawing.Drawing2D.GraphicsPath())
                 {
-                    pb.CenterColor = Theme.Fade(uninstall && stage == Stage.Ready ? Theme.Danger1 : Theme.Accent1, 0.28f);
-                    pb.SurroundColors = new[] { Theme.Fade(Theme.Accent1, 0f) };
-                    g.FillPath(pb, gp);
+                    gp.AddEllipse(cx - r, cy - r, r * 2, r * 2);
+                    using (var pb = new System.Drawing.Drawing2D.PathGradientBrush(gp))
+                    {
+                        pb.CenterColor = Theme.Fade(uninstall && stage == Stage.Ready ? Theme.Danger1 : Theme.Accent1, 0.28f);
+                        pb.SurroundColors = new[] { Theme.Fade(Theme.Accent1, 0f) };
+                        g.FillPath(pb, gp);
+                    }
                 }
             }
             g.DrawImage(bigIcon, (int)(cx - bigIcon.Width / 2f), (int)(cy - bigIcon.Height / 2f));

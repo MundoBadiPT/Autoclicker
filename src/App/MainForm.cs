@@ -302,7 +302,6 @@ namespace AC
             cfg = Settings.Load();
             if (AppInfo.PortableDir == null) ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links (a portable copy leaves no trace)
             HandleCreated += (s, e) => BeginInvoke(new Action(ProcessImports));
-            HandleCreated += (s, e) => { if (OpenUpdateOnStart) { OpenUpdateOnStart = false; BeginInvoke(new Action(() => CheckForUpdate(true))); } };
             SyncBgCheck();
             Theme.Custom = cfg.OwnTheme == null ? null : cfg.OwnTheme.Build();
             Theme.UseTheme(cfg.ThemeIdx);
@@ -4737,7 +4736,8 @@ namespace AC
         void ShowUpdate()
         {
             var r = pendingUpdate;
-            if (r == null || updateOpen) return;
+            if (r == null) return;
+            if (updateOpen) { updateWaiting = true; return; }   // another box (What's new) is open: show it right after
             bool running = ClickEngine.IsRunning;
             if (deferredSetup != null)
             {
@@ -5276,7 +5276,9 @@ namespace AC
             if (tutorialPending && !running && !recording && !updateOpen && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowTutorial();
             ShowInviteIfDue(running);
-            if (whatsNewPending && !running && !recording && !updateOpen && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
+            // opened from the background check's notification: check now (the prompt comes first, What's new after)
+            if (OpenUpdateOnStart && !updateOpen && !checkingUpdate) { OpenUpdateOnStart = false; CheckForUpdate(true); }
+            if (whatsNewPending && !running && !recording && !updateOpen && !checkingUpdate && !updateWaiting && !OpenUpdateOnStart && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowWhatsNew();
             else if (whatsNewPending && !whatsNewNoted && !updateOpen && NotInFront && Environment.TickCount - startedAt > 4000)
             {

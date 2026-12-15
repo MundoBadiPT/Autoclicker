@@ -109,7 +109,7 @@ namespace AC
                 ForeColor = Theme.Text,
                 Font = Theme.F(12f),
                 TabStop = false,
-                Text = Clean(rel.Notes)
+                Text = Clean(whatsNew ? rel.Notes : SkipDownloadLine(rel.Notes))
             };
             notes.Bounds = new Rectangle(Theme.S(16), Theme.S(32), Theme.S(W - 48 - 26), Theme.S(128));
             box.Controls.Add(notes);
@@ -180,6 +180,14 @@ namespace AC
             Text = AppInfo.Name + " changelog";
             title.Text = "Changelog";
             sub.Text = "What changed in every version. You have " + AppInfo.Version + ".";
+        }
+
+        /// <summary>GitHub's notes start with "Download the setup below and run it": that makes no sense in the app.</summary>
+        static string SkipDownloadLine(string md)
+        {
+            if (string.IsNullOrEmpty(md)) return md;
+            int cut = md.IndexOf("### ", StringComparison.Ordinal);
+            return cut > 0 ? md.Substring(cut) : md;
         }
 
         /// <summary>GitHub notes are Markdown: keep the words, drop the symbols.</summary>

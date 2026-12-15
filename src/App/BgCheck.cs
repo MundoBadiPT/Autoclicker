@@ -103,7 +103,7 @@ namespace AC
                 ni.MouseClick += (s, e) => open();
                 ni.BalloonTipClosed += (s, e) => Application.ExitThread();
                 quit.Tick += (s, e) => Application.ExitThread();
-                ni.ShowBalloonTip(15000, AppInfo.Name + " " + r.Ver + " is out", "Click here to see what's new and update.", ToolTipIcon.Info);
+                ni.ShowBalloonTip(15000, AppInfo.Name + " " + r.Ver + " is out", "Click here to see what's new and update.", ToolTipIcon.None);   // no big blue "i"
                 quit.Start();
                 Application.Run();
                 ni.Visible = false;
