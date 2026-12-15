@@ -20,7 +20,7 @@ namespace AC
         /// <summary>The title bar's theme chip: the same table, with a way to the rest of the look settings.</summary>
         void ShowThemeMenu()
         {
-            var list = new ThemeTable(cfg.ThemeIdx, Theme.S(456), "Accent, light mode and text size...");
+            var list = new ThemeTable(cfg.ThemeIdx, Theme.S(456), "Accent, light mode and app size...");
             list.Picked += k => BeginInvoke(new Action(() => PickTheme(k)));
             list.Footer += () => BeginInvoke(new Action(() => SelectTab(TabSettings)));
             ThemeTable.ShowUnder(themeChip, list);

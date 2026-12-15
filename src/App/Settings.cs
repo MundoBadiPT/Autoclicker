@@ -420,7 +420,8 @@ namespace AC
         public bool StopGameClosed = true;
         public int ThemeAuto;                     // 0 my pick, 1 follow Windows light/dark, 2 light by day (7:00-19:00)
         public string LastUpdateCheck = "";       // UTC time of the last update check
-        public int UiScale;                       // 0 normal, 1 large, 2 larger
+        public int UiZoom = 100;                  // app size in percent (Ctrl + scroll, or drag the window's edge)
+        public const int ZoomMin = 70, ZoomMax = 250;
         public bool PauseOnTouch = true;          // pause while you use the mouse yourself
         public int HkRecord;                      // quick-record hotkey (0 = none)
         public int HkPicture;                     // capture a picture around the mouse (0 = none)
@@ -501,7 +502,7 @@ namespace AC
             return s;
         }
 
-        bool sawUpdateEvery;
+        bool sawUpdateEvery, sawZoom;
 
         void Parse(IEnumerable<string> lines)
         {
@@ -545,7 +546,8 @@ namespace AC
                     case "stopGameClosed": StopGameClosed = v == "1"; break;
                     case "themeAuto": if (isInt) ThemeAuto = Math.Max(0, Math.Min(2, n)); break;
                     case "lastUpdateCheck": LastUpdateCheck = v; break;
-                    case "uiScale": if (isInt) UiScale = Math.Max(0, Math.Min(2, n)); break;
+                    case "uiZoom": if (isInt) { UiZoom = Math.Max(ZoomMin, Math.Min(ZoomMax, n)); sawZoom = true; } break;
+                    case "uiScale": if (isInt && !sawZoom) UiZoom = new[] { 100, 115, 130 }[Math.Max(0, Math.Min(2, n))]; break;   // older Normal / Large / Larger
                     case "macroGap": if (isDbl && d >= 0) MacroGapMs = d; break;
                     case "macroSpeed": if (isDbl && d >= 0.1 && d <= 10) MacroSpeed = d; break;
                     case "pauseAway": PauseAway = v == "1"; break;
@@ -804,8 +806,6 @@ namespace AC
 
         public static bool WindowsIsLight() { return SavedLook.WindowsIsLight(); }
 
-        public static readonly float[] UiScales = { 1f, 1.15f, 1.3f };
-
         static string OneLine(string t) { return (t ?? "").Replace("\r", " ").Replace("\n", " ").Trim(); }
 
         public static string StepsText(List<MacroStep> steps)
@@ -887,7 +887,7 @@ namespace AC
                     "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion, "bgCheck=" + (BgCheck ? 1 : 0), "bgNotified=" + BgNotified,
-                    "stopGameClosed=" + (StopGameClosed ? 1 : 0), "themeAuto=" + ThemeAuto, "uiScale=" + UiScale, "lastUpdateCheck=" + LastUpdateCheck,
+                    "stopGameClosed=" + (StopGameClosed ? 1 : 0), "themeAuto=" + ThemeAuto, "uiZoom=" + UiZoom, "lastUpdateCheck=" + LastUpdateCheck,
                     "statClicks=" + StatClicks, "statMs=" + StatMs, "statFinds=" + StatFinds, "statRuns=" + StatRuns,
                     "statSince=" + StatSince
                 });

@@ -55,12 +55,12 @@ namespace AC
                 }
 
                 Updater.CleanOldExe();
-                using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = Math.Max(1f, g.DpiX / 96f);
+                using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Dpi = Theme.Scale = Math.Max(1f, g.DpiX / 96f);
                 Log.Startup(AppInfo.Name + " started:");
                 try
                 {
                     var st = Settings.Load();
-                    Theme.Scale *= Settings.UiScales[Math.Max(0, Math.Min(2, st.UiScale))];
+                    Theme.Scale = Theme.Dpi * st.UiZoom / 100f;
                     Theme.UseTheme(st.EffectiveTheme());
                     Theme.UseAccent(st.Accent);
                     Theme.IconColors = st.IconColors();

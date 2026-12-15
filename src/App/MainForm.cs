@@ -13,6 +13,17 @@ namespace AC
     class Page : Panel
     {
         public Page() { DoubleBuffered = true; BackColor = Theme.Bg; }
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            // on the window's edge: let the window take it, so the edge can be dragged to resize
+            if (m.Msg == 0x84 && m.Result == (IntPtr)1)
+            {
+                var mf = FindForm() as MainForm;
+                long lp = m.LParam.ToInt64();
+                if (mf != null && mf.OnResizeEdge(new Point((short)(lp & 0xffff), (short)((lp >> 16) & 0xffff)))) m.Result = (IntPtr)(-1);   // HTTRANSPARENT
+            }
+        }
         protected override void OnPaintBackground(PaintEventArgs e) { if (!Backdrop.Paint(e.Graphics, this)) base.OnPaintBackground(e); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -23,10 +34,11 @@ namespace AC
     }
 
     /// <summary>A page that scrolls when its content is taller than the window (mouse wheel or drag the bar).</summary>
-    class ScrollPanel : Control, IWheelTarget
+    class ScrollPanel : Control, IWheelTarget, IRescale
     {
         public readonly Page Content = new Page();
         int contentH, scroll;
+        float contentL;   // content height in unscaled pixels
         bool dragging;
         int dragY, dragScroll;
 
@@ -40,7 +52,15 @@ namespace AC
         }
 
         /// <summary>Content height in unscaled pixels.</summary>
-        public float ContentHeight { set { contentH = Theme.S(value); PlaceContent(); } }
+        public float ContentHeight { set { contentL = value; contentH = Theme.S(value); PlaceContent(); } }
+
+        /// <summary>The app size changed: keep the same content and scroll place at the new size.</summary>
+        public void Rescale(float from, float to)
+        {
+            scroll = (int)Math.Round(scroll * to / from);
+            contentH = Theme.S(contentL);
+            PlaceContent();
+        }
         /// <summary>Content width in unscaled pixels (the tabs' pages are 472).</summary>
         public float ContentWidth { set { contentW = value; PlaceContent(); } }
         float contentW = 472;
@@ -185,7 +205,7 @@ namespace AC
         // updates
         PillButton btnUpdateBadge, btnCheckNow;
         ThemeChip themeChip;
-        Segmented segUpdateEvery, segThemeAuto, segScale;
+        Segmented segUpdateEvery, segThemeAuto;
         ToggleSwitch tglGameClosed, tglTouch, tglFollowWin, tglBreak;
         Stepper stepBreakEvery, stepBreakFor;
         InfoLabel winInfo;
@@ -325,6 +345,7 @@ namespace AC
             BuildUi();
             ApplyAll();
             PlaceWindow();
+            InitZoom();
 
             tray.IsRunning = () => ClickEngine.IsRunning;
             tray.StartKey = () => Settings.KeyName(cfg.HkStart);
@@ -460,6 +481,7 @@ namespace AC
                 lg.InterpolationColors = cb;
                 g.FillRectangle(lg, line);
             }
+            PaintGrip(g);
             using (var pen = new Pen(Theme.CardBorder, 1f))
                 g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
         }
@@ -591,6 +613,7 @@ namespace AC
             tips.SetToolTip(themeChip, "Theme: pick a look (more in Settings)");
             btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 446, 9, 94, 26);
             btnUpdateBadge.Visible = false;
+            zoomBadge = Put(new ZoomBadge(), 262, 9, 120, 26);
             btnUpdateBadge.Pressed += (s, e) => ShowUpdate();
             tips.SetToolTip(btnPin, "Keep this window on top");
             tips.SetToolTip(btnMin, "Minimize");
@@ -1055,9 +1078,15 @@ namespace AC
                                    "Light from 7:00 to 19:00, your theme at night" }
             }, 96, 136, 360, 32);
             segThemeAuto.Changed += (s, e) => { if (applying) return; cfg.ThemeAuto = segThemeAuto.SelectedIndex; cfg.Save(); RefreshTheme(); };
-            look.Add(new TextLabel { Text = "Text size" }, 16, 178, 80, 32);
-            segScale = look.Add(new Segmented("Normal", "Large", "Larger") { FontPx = 11.5f, Tooltips = new[] { "100%", "115%", "130%" } }, 96, 178, 360, 32);
-            segScale.Changed += (s, e) => { if (!applying) SetUiScale(segScale.SelectedIndex); };
+            look.Add(new TextLabel { Text = "App size" }, 16, 178, 80, 32);
+            stepZoom = look.Add(new Stepper { Decimals = 0, StepFn = v => ZoomStep, Suffix = "%", FontPx = 13f, AccessibleNameText = "App size" }, 96, 178, 140, 32);
+            stepZoom.SetRange(Settings.ZoomMin, Settings.ZoomMax);
+            stepZoom.ValueChanged += (s, e) => { if (!applying) SetZoom((int)stepZoom.Value); };
+            var zoomReset = look.Add(new PillButton { Text = "100%", FontPx = 12f }, 244, 178, 64, 32);
+            zoomReset.Pressed += (s, e) => SetZoom(100);
+            look.Add(new TextLabel { Text = "Ctrl + scroll, or drag the window's edge", TextFont = Theme.F(11f), Color = Theme.Faint, Wrap = true }, 316, 176, 140, 36);
+            tips.SetToolTip(stepZoom, "How big the whole app is. Ctrl + scroll over the window, or Ctrl + plus / minus, does it too.");
+            tips.SetToolTip(zoomReset, "Back to normal size (Ctrl + 0)");
             BuildIconRow(look, 220);
 
             var bg = At(pg, new Card { Title = "BACKGROUND" }, 0, 270, 472, 174, Theme.Bg);
@@ -1218,7 +1247,7 @@ namespace AC
 
         static readonly Dictionary<string, string> SearchWords = new Dictionary<string, string>
         {
-            { "LOOK", "theme dark light mode color colour accent text size font bigger larger scale day night windows app icon thumbnail logo taskbar shortcut" },
+            { "LOOK", "theme dark light mode color colour accent text size app size zoom resize font bigger larger smaller scale day night windows app icon thumbnail logo taskbar shortcut" },
             { "BACKGROUND", "tray startup start with windows boot hide minimize" },
             { "WINDOW", "always on top pin" },
             { "SOUNDS", "sound ping chime audio beep" },
@@ -1827,7 +1856,7 @@ namespace AC
             segUpdateEvery.SelectedIndex = cfg.UpdateEvery;
             tglBgCheck.Checked = cfg.BgCheck;
             segThemeAuto.SelectedIndex = cfg.ThemeAuto;
-            segScale.SelectedIndex = cfg.UiScale;
+            stepZoom.Value = cfg.UiZoom;
             applying = false;
             tglGameClosed.Checked = cfg.StopGameClosed;
             tglTouch.Checked = cfg.PauseOnTouch;
@@ -2865,6 +2894,13 @@ namespace AC
                 Keys k = keyData & Keys.KeyCode;
                 int t = k >= Keys.D1 && k <= Keys.D7 ? k - Keys.D1 : k >= Keys.NumPad1 && k <= Keys.NumPad7 ? k - Keys.NumPad1 : -1;
                 if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); return true; }
+                if (capturing == null && stepCap == null)
+                {
+                    // Ctrl + plus / minus / 0: app size, like in a browser
+                    if (k == Keys.Oemplus || k == Keys.Add) { SetZoom(SnapZoom(cfg.UiZoom) + ZoomStep); return true; }
+                    if (k == Keys.OemMinus || k == Keys.Subtract) { SetZoom(SnapZoom(cfg.UiZoom) - ZoomStep); return true; }
+                    if (k == Keys.D0 || k == Keys.NumPad0) { SetZoom(100); return true; }
+                }
                 if (k == Keys.S && !ClickEngine.IsRunning) { QuickSave(); return true; }
                 if (k == Keys.T && pages[TabKeys].Visible && capturing == null && stepCap == null) { ShowTextView(); return true; }
                 if (k == Keys.F && pages[TabKeys].Visible && capturing == null && stepCap == null) { OpenFind(); return true; }
@@ -4136,24 +4172,7 @@ namespace AC
             finally { updateOpen = false; }
         }
 
-        // ---------------- text size, restart, backup ----------------
-
-        void SetUiScale(int i)
-        {
-            if (i == cfg.UiScale) return;
-            if (ClickEngine.IsRunning || recording)
-            {
-                Flash("Stop the run first, then change the text size");
-                applying = true; segScale.SelectedIndex = cfg.UiScale; applying = false;
-                return;
-            }
-            cfg.UiScale = i;
-            cfg.Save();
-            Flash("Restarting with the new text size...");
-            var t = new System.Windows.Forms.Timer { Interval = 600 };
-            t.Tick += (s, e) => { t.Stop(); t.Dispose(); RestartApp(); };
-            t.Start();
-        }
+        // ---------------- restart, backup ----------------
 
         bool restartingApp, restoring;
 

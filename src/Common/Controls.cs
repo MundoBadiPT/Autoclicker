@@ -652,6 +652,8 @@ namespace AC
         readonly TextBox tb;
         double val, min = 0, max = 100;
         public int Decimals = 0;
+        /// <summary>Shown after the number, like "%".</summary>
+        public string Suffix = "";
         public Func<double, double> StepFn = v => 1;
         public event EventHandler ValueChanged;
         readonly Timer rep = new Timer();
@@ -724,12 +726,13 @@ namespace AC
         string Format(double v)
         {
             string fmt = Decimals > 0 ? "#,##0." + new string('#', Decimals) : "#,##0";
-            return v.ToString(fmt, CultureInfo.CurrentCulture);
+            return v.ToString(fmt, CultureInfo.CurrentCulture) + Suffix;
         }
 
         public void Commit()
         {
             string t = tb.Text.Trim().Replace(" ", "").Replace(" ", "");
+            if (Suffix.Length > 0) t = t.Replace(Suffix.Trim(), "");
             double v;
             if (!double.TryParse(t, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out v) &&
                 !double.TryParse(t.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v))
