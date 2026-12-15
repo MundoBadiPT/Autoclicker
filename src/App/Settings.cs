@@ -108,7 +108,12 @@ namespace AC
         public int Target;      // Repeat: go back to this step number (1 = first)
         public int Color;       // Wait for color / If color: RGB
         public int Ms2;         // Wait: random up to this (when bigger than Ms)
-        public bool Off;        // turned off: the run skips it (kept in the list)
+        /// <summary>Turned off: the run skips it (kept in the list). Else / End rows of a block are never off
+        /// (only the block's first row has a switch), so an old "off" on them is ignored.</summary>
+        public bool Off { get { return off && HasSwitch; } set { off = value; } }
+        bool off;
+        /// <summary>It can be turned off on its own (not an Else / End row of a block).</summary>
+        public bool HasSwitch { get { return Kind != StepKind.Branch && Kind != StepKind.End; } }
         public string Note = "";  // short label shown on the step
         public string Goto = "";  // Repeat / If / Counter: the note of the step to go to (follows it when steps move)
         // Wait for image: Text = image name, Button 0 appears / 1 disappears, Count 1 = click it when found, Ms = time limit

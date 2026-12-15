@@ -675,6 +675,19 @@ namespace AC
             RebuildSteps();
         }
 
+        /// <summary>
+        /// A picture got a new name because another picture with its name was already in that folder (a move).
+        /// The new name gets the same on/off and its own options; the old name stays for the other picture,
+        /// and macro steps keep the name they had.
+        /// </summary>
+        void CopyPictureSettings(string oldName, string newName)
+        {
+            if (string.IsNullOrEmpty(oldName) || string.IsNullOrEmpty(newName) || oldName == newName) return;
+            cfg.SetImgOn(newName, cfg.IsImgOn(oldName));
+            PicOpt po;
+            if (cfg.ImgOpts.TryGetValue(oldName, out po)) cfg.ImgOpts[newName] = po.Clone();
+        }
+
         // ---- folders
 
         /// <summary>A folder's menu (its tile's ··· corner, a right-click, or a right-click on its name in the path bar).</summary>
@@ -782,7 +795,12 @@ namespace AC
             int moved = 0;
             try
             {
-                if (keep) moved = MoveUpAll(dir, Template.DirOf(parent));
+                if (keep)
+                {
+                    var renamed = new List<KeyValuePair<string, string>>();
+                    moved = MoveUpAll(dir, Template.DirOf(parent), renamed);
+                    foreach (var kv in renamed) CopyPictureSettings(kv.Key, kv.Value);   // pictures that got " (2)" keep their settings
+                }
                 try { RecycleFolder(dir); }
                 catch (OperationCanceledException) { }
                 catch { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
@@ -805,7 +823,7 @@ namespace AC
         }
 
         /// <summary>Moves everything in a folder (files and folders) into another one. Names that are taken get " (2)". Gives how many files moved.</summary>
-        static int MoveUpAll(string from, string into)
+        static int MoveUpAll(string from, string into, List<KeyValuePair<string, string>> renamed)
         {
             int n = 0;
             Directory.CreateDirectory(into);
@@ -817,6 +835,7 @@ namespace AC
                     string b = Path.GetFileNameWithoutExtension(f), ext = Path.GetExtension(f);
                     int k = 2;
                     while (File.Exists(dest)) dest = Path.Combine(into, b + " (" + k++ + ")" + ext);
+                    renamed.Add(new KeyValuePair<string, string>(b, Path.GetFileNameWithoutExtension(dest)));
                 }
                 File.Move(f, dest);
                 n++;
@@ -824,7 +843,7 @@ namespace AC
             foreach (var d in Directory.GetDirectories(from))
             {
                 string dest = Path.Combine(into, Path.GetFileName(d));
-                if (Directory.Exists(dest)) { n += MoveUpAll(d, dest); continue; }   // same name there: put the two together
+                if (Directory.Exists(dest)) { n += MoveUpAll(d, dest, renamed); continue; }   // same name there: put the two together
                 n += Directory.GetFiles(d, "*", SearchOption.AllDirectories).Length;
                 Directory.Move(d, dest);
             }
