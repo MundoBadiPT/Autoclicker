@@ -72,7 +72,7 @@ namespace AC
                             {
                                 if (!form.IsHandleCreated || form.IsDisposed) continue;
                                 if (i == 0) form.BeginInvoke(new Action(() => { form.ShowFromTray(); form.ProcessImports(); }));
-                                else { form.BeginInvoke(new Action(form.ExitApp)); return; }
+                                else { form.BeginInvoke(new Action(form.ExitForUpdate)); return; }
                             }
                             catch { return; }
                         }

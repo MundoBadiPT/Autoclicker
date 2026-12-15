@@ -33,6 +33,17 @@ namespace AC
             BackColor = Theme.Bg;
             DoubleBuffered = true;
             ClientSize = new Size(Theme.S(W), Theme.S(H));
+            if (this.update)
+            {
+                // open on the app's screen (with two screens it otherwise follows the mouse)
+                var area = Installer.AppScreen();
+                if (area.HasValue)
+                {
+                    var a = area.Value;
+                    StartPosition = FormStartPosition.Manual;
+                    Location = new Point(a.X + (a.Width - Width) / 2, a.Y + (a.Height - Height) / 2);
+                }
+            }
             bigIcon = Theme.AppBitmap(Theme.S(84));
             titleIcon = Theme.AppBitmap(Theme.S(18));
             Build();
@@ -197,7 +208,7 @@ namespace AC
                     footnote.Text = "";
                     stage = Stage.Done;
                     Application.DoEvents();
-                    if (!noLaunch) try { Installer.Launch(); } catch { }
+                    if (!noLaunch) try { Installer.Launch(Installer.ReopenInTray); } catch { }
                     var t = new Timer { Interval = noLaunch ? 2500 : 1200 };
                     t.Tick += (s, e) => { t.Stop(); Close(); };
                     t.Start();

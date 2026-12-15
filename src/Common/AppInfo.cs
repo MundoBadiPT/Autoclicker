@@ -12,7 +12,7 @@ namespace AC
         public const string Name = "Autoclicker";
         public const string Author = "MundoBadi";
         public const string Title = Name + " by " + Author;
-        public const string Version = "1.24.0";
+        public const string Version = "1.24.1";
         public const string Repo = "MundoBadiPT/Autoclicker";
         public const string RepoUrl = "https://github.com/" + Repo;
 
@@ -35,6 +35,9 @@ namespace AC
                 return Restore(Path.Combine(root, Name), Path.Combine(root, InterimName), d => File.Exists(Path.Combine(d, "settings.ini")));
             }
         }
+
+        /// <summary>Left by an app that was hidden in the tray when an update closed it: the installer reopens it there.</summary>
+        public static string ReopenInTrayFlag { get { return Path.Combine(DataDir, "reopen-in-tray"); } }
 
         /// <summary>Documents\Autoclicker Images (Find-image pictures).</summary>
         public static string ImagesDir
