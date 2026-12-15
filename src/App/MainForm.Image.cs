@@ -22,7 +22,7 @@ namespace AC
         Stepper stepImgAfter;
         string[] lookKeys = new string[0];
         readonly Dictionary<string, PicNote> picNotes = new Dictionary<string, PicNote>(StringComparer.OrdinalIgnoreCase);
-        const float ImgWhereY = 456, ImgWhereH = 264;
+        const float ImgWhereY = 492, ImgWhereH = 228;
 
         void BuildImagePage(Page pg)
         {
@@ -30,7 +30,7 @@ namespace AC
             var page = imgScroll.Content;
 
             // ---- the pictures
-            var card = At(page, new Card { Title = "PICTURES TO FIND" }, 0, 0, 472, 444, Theme.Bg);
+            var card = At(page, new Card { Title = "PICTURES TO FIND" }, 0, 0, 472, 480, Theme.Bg);
             imgInfo = card.Add(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted, Wrap = true }, 16, 32, 440, 38);
             imgInfo.Pressed += (s, e) => { if (imgInfo.IsLink && !ClickEngine.IsRunning) { segMode.SelectedIndex = 3; RefreshImgSummary(); } };
             btnCapture = card.Add(new PillButton { Text = "Capture", Icon = "crosshair", Primary = true }, 16, 74, 146, 38);
@@ -50,7 +50,15 @@ namespace AC
             // where to look: right under the buttons, so it's the first thing you set
             BuildLookSeg(card, 120);
 
-            folderBar = card.Add(new FolderBar { Tips = tips }, 16, 162, 440, 32);
+            // put the mouse back: up here so you see it without scrolling (the whole row toggles it)
+            var lblRet = card.Add(new TextLabel { Text = "Put mouse back after clicking", IsLink = true }, 16, 160, 380, 30);
+            tglReturn = card.Add(new ToggleSwitch(), 412, 163, 44, 24);
+            lblRet.Pressed += (s, e) => { if (!tglReturn.Locked) tglReturn.Checked = !tglReturn.Checked; };
+            tips.SetToolTip(lblRet, "On: your mouse jumps to the picture, clicks, and comes straight back.  Off: it stays where it clicked.");
+            tips.SetToolTip(tglReturn, "On: your mouse jumps to the picture, clicks, and comes straight back.  Off: it stays where it clicked.");
+            tglReturn.Changed += (s, e) => cfg.ImgReturn = tglReturn.Checked;
+
+            folderBar = card.Add(new FolderBar { Tips = tips }, 16, 198, 440, 32);
             folderBar.Navigate += k => SelectGroup(k);
             folderBar.NewFolder += () => NewFolder(null);
             folderBar.DeleteFolder += p => DeleteFolder(cfg.ImgGroup);
@@ -60,7 +68,7 @@ namespace AC
             tileGrid = card.Add(new TileGrid
             {
                 EmptyText = "Nothing to find yet.\nPress Capture and drag a box around it, paste a screenshot, or import picture files."
-            }, 16, 202, 440, 226);
+            }, 16, 238, 440, 226);
             tileGrid.IsOn = t => cfg.IsImgOn(t.Name);
             tileGrid.Order = t => SearchOrder(t);
             tileGrid.Sub = t => TileSub(t);
@@ -90,15 +98,10 @@ namespace AC
             segLevel = where.Add(new Segmented("Exact", "Close", "Loose"), 236, 146, 220, 32);
             where.Add(new TextLabel { Text = "When found" }, 16, 184, 200, 32);
             segOnce = where.Add(new Segmented("Click once", "Keep clicking"), 236, 184, 220, 32);
-            var lblRet = where.Add(new TextLabel { Text = "Put mouse back after clicking", IsLink = true }, 16, 222, 300, 30);
-            tglReturn = where.Add(new ToggleSwitch(), 412, 225, 44, 24);
-            lblRet.Pressed += (s, e) => { if (!tglReturn.Locked) tglReturn.Checked = !tglReturn.Checked; };
             tips.SetToolTip(segLevel, "Exact: same pixels.  Close: small color changes are OK.  Loose: allows more differences.");
             tips.SetToolTip(segOnce, "Click once: one click each time it appears.  Keep clicking: clicks at your speed while it's visible.");
-            tips.SetToolTip(tglReturn, "Your mouse jumps to the picture, clicks, and comes straight back");
             segLevel.Changed += (s, e) => { cfg.ImgLevel = segLevel.SelectedIndex; picNotes.Clear(); tileGrid.Invalidate(); };
             segOnce.Changed += (s, e) => { cfg.ImgOnce = segOnce.SelectedIndex == 0; RefreshImgSummary(); };
-            tglReturn.Changed += (s, e) => cfg.ImgReturn = tglReturn.Checked;
 
             // ---- more (folded away)
             cardImgMore = At(page, new Card { Title = "MORE OPTIONS", Foldable = true, OpenHeight = 204 }, 0, ImgWhereY + ImgWhereH + 12, 472, 204, Theme.Bg);

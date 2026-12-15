@@ -514,11 +514,22 @@ namespace AC
                 Body = "The less of the screen it searches, the faster it is, and it can't find look-alikes on your other screen.",
                 Points = new[]
                 {
-                    "Screens: all of them, or one. Click a screen on the map to pick it.",
+                    "Screens: all of them, or one. You can also click a screen on the map further down.",
                     "Window: only the window in front, your game, wherever it is.",
                     "Box: only inside a box you draw.",
                 },
-                Area = () => Spot(segLook, screenMap, lookInfo, btnArea),
+                Area = () => Row(btnArea),
+                Enter = () => { if (!pages[TabImage].Visible) SelectTab(TabImage); imgScroll.ScrollToTop(segLook.Parent, Theme.S(8)); },
+            });
+            L.Add(new TourStep
+            {
+                Title = "Put mouse back",
+                Points = new[]
+                {
+                    "On: the mouse jumps to the picture, clicks, and comes straight back.",
+                    "Off: the mouse stays where it clicked.",
+                },
+                Area = () => Row(tglReturn),
                 Enter = () => { if (!pages[TabImage].Visible) SelectTab(TabImage); imgScroll.ScrollToTop(segLook.Parent, Theme.S(8)); },
             });
             L.Add(new TourStep
@@ -531,7 +542,7 @@ namespace AC
                     "Loose: for glowing or moving things. It can find the wrong thing, so test first.",
                 },
                 Area = () => Row(segLevel),
-                Enter = () => { if (!pages[TabImage].Visible) SelectTab(TabImage); imgScroll.ScrollToTop(segLook.Parent, Theme.S(8)); },
+                Enter = () => { if (!pages[TabImage].Visible) SelectTab(TabImage); imgScroll.ScrollToTop(segLevel.Parent, Theme.S(8)); },
             });
             L.Add(new TourStep
             {
@@ -540,10 +551,9 @@ namespace AC
                 {
                     "Click once: one click each time it shows up.",
                     "Keep clicking: clicks at your Click tab speed while it's on screen.",
-                    "Put mouse back: the mouse jumps there, clicks, and comes straight back.",
                 },
-                Area = () => Rectangle.Union(Row(segOnce), Row(tglReturn)),
-                Enter = () => { if (!pages[TabImage].Visible) SelectTab(TabImage); imgScroll.ScrollToTop(segLook.Parent, Theme.S(8)); },
+                Area = () => Row(segOnce),
+                Enter = () => { if (!pages[TabImage].Visible) SelectTab(TabImage); imgScroll.ScrollToTop(segLevel.Parent, Theme.S(8)); },
             });
             L.Add(new TourStep
             {
