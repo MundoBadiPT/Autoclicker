@@ -118,8 +118,18 @@ namespace AC
 
         public void Wheel(int delta)
         {
-            if (MaxScroll <= 0) return;
-            scroll = Math.Max(0, Math.Min(MaxScroll, scroll - delta * (TileH + Gap) / 120f));
+            float before = scroll;
+            if (MaxScroll > 0) scroll = Math.Max(0, Math.Min(MaxScroll, scroll - delta * (TileH + Gap) / 120f));
+            if (scroll == before)
+            {
+                // the grid can't scroll further (or at all): scroll the page around it instead
+                for (var p = Parent; p != null; p = p.Parent)
+                {
+                    var w = p as IWheelTarget;
+                    if (w != null) { w.Wheel(delta); return; }
+                }
+                return;
+            }
             Invalidate();
         }
 
