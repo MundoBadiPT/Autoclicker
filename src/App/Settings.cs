@@ -401,7 +401,7 @@ namespace AC
         public bool PauseAway = true, Overlay = true;
         public int OverlayPos = 1;          // 0 top left, 1 top middle, 2 top right
         public int Accent;                  // accent colors
-        public const int IconMatch = -1, IconOwn = 100;
+        public const int IconMatch = SavedLook.IconMatch, IconOwn = SavedLook.IconOwn;
         public int IconPick = IconMatch;    // app icon colors: IconMatch follows the theme, 0+ an accent preset, IconOwn your own two colors
         public System.Drawing.Color IconTop = System.Drawing.Color.FromArgb(124, 92, 255), IconBottom = System.Drawing.Color.FromArgb(34, 193, 238);
         public int ThemeIdx;                // whole-app theme (Theme.CustomIndex = your own theme)
@@ -430,6 +430,8 @@ namespace AC
         public static readonly int[] PicBoxPx = { 48, 96, 160 };
         public int HkSession;                     // load the next saved session (0 = none)
         public string SkipVersion = "";
+        public bool BgCheck = true;               // the scheduled task checks for updates while the app is closed
+        public string BgNotified = "";           // the version the background check already showed a notification for
         public long StatClicks, StatMs, StatFinds, StatRuns;
         public string StatSince = "";
         public bool OnTop = true;
@@ -646,6 +648,8 @@ namespace AC
                     case "autoLoad": AutoLoad = v == "1"; break;
                     case "autoUpdate": AutoUpdate = v == "1"; break;
                     case "skipVersion": SkipVersion = v; break;
+                    case "bgCheck": BgCheck = v == "1"; break;
+                    case "bgNotified": BgNotified = v; break;
                     case "statClicks": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatClicks = l; break; }
                     case "statMs": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatMs = l; break; }
                     case "statFinds": { long l; if (long.TryParse(v, NumberStyles.Integer, Inv, out l)) StatFinds = l; break; }
@@ -799,33 +803,14 @@ namespace AC
         }
 
         /// <summary>The theme to show right now: your pick, or Light when Windows is light / it's daytime.</summary>
-        public int EffectiveTheme()
-        {
-            // a light pick is used for light times (and Aurora for dark); a dark pick pairs with Frost
-            bool pickLight = Theme.Get(ThemeIdx).Light;
-            int dark = pickLight ? 0 : ThemeIdx, light = pickLight ? ThemeIdx : LightTheme;
-            if (ThemeAuto == 1) return WindowsIsLight() ? light : dark;
-            if (ThemeAuto == 2) { int h = DateTime.Now.Hour; return h >= 7 && h < 19 ? light : dark; }
-            return ThemeIdx;
-        }
+        public int EffectiveTheme() { return SavedLook.Effective(ThemeIdx, ThemeAuto); }
 
-        public const int LightTheme = 5;
+        public const int LightTheme = SavedLook.LightTheme;
 
         /// <summary>The theme index written to the file: your own theme is saved as its base theme (so older versions show that).</summary>
         int SavedThemeIdx { get { return ThemeIdx == Theme.CustomIndex ? (OwnTheme != null ? OwnTheme.Base : 0) : ThemeIdx; } }
 
-        public static bool WindowsIsLight()
-        {
-            try
-            {
-                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                {
-                    object v = k == null ? null : k.GetValue("AppsUseLightTheme");
-                    return v is int && (int)v != 0;
-                }
-            }
-            catch { return false; }
-        }
+        public static bool WindowsIsLight() { return SavedLook.WindowsIsLight(); }
 
         public static readonly float[] UiScales = { 1f, 1.15f, 1.3f };
 
@@ -883,26 +868,14 @@ namespace AC
         public static bool Frozen;
 
         /// <summary>The two colors to draw the app icon in, or null to follow the accent.</summary>
-        public System.Drawing.Color[] IconColors()
-        {
-            if (IconPick == IconOwn) return new[] { IconTop, IconBottom };
-            if (IconPick >= 0 && IconPick < Theme.Accents.Length) return new[] { Theme.Accents[IconPick].A, Theme.Accents[IconPick].B };
-            return null;
-        }
+        public System.Drawing.Color[] IconColors() { return SavedLook.IconColors(IconPick, IconTop, IconBottom); }
 
         static string HexColor(System.Drawing.Color c) { return c.R.ToString("x2") + c.G.ToString("x2") + c.B.ToString("x2"); }
 
         void ParseIconColors(string v)
         {
-            var parts = (v ?? "").Split(',');
-            if (parts.Length != 2) return;
-            int a, b;
-            if (int.TryParse(parts[0], System.Globalization.NumberStyles.HexNumber, Inv, out a) &&
-                int.TryParse(parts[1], System.Globalization.NumberStyles.HexNumber, Inv, out b) && parts[0].Length == 6 && parts[1].Length == 6)
-            {
-                IconTop = System.Drawing.Color.FromArgb(a | unchecked((int)0xFF000000));
-                IconBottom = System.Drawing.Color.FromArgb(b | unchecked((int)0xFF000000));
-            }
+            System.Drawing.Color a, b;
+            if (SavedLook.ParseHexPair(v, out a, out b)) { IconTop = a; IconBottom = b; }
         }
 
         public void Save()
@@ -921,7 +894,7 @@ namespace AC
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + SavedThemeIdx, "useOwnTheme=" + (ThemeIdx == Theme.CustomIndex ? 1 : 0),
                     "ownTheme=" + (OwnTheme == null ? "" : OwnTheme.Code), "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
-                    "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion,
+                    "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion, "bgCheck=" + (BgCheck ? 1 : 0), "bgNotified=" + BgNotified,
                     "stopGameClosed=" + (StopGameClosed ? 1 : 0), "themeAuto=" + ThemeAuto, "uiScale=" + UiScale, "lastUpdateCheck=" + LastUpdateCheck,
                     "statClicks=" + StatClicks, "statMs=" + StatMs, "statFinds=" + StatFinds, "statRuns=" + StatRuns,
                     "statSince=" + StatSince

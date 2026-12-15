@@ -197,7 +197,11 @@ namespace AC
         readonly TextLabel[] lblSlotKey = new TextLabel[Settings.SlotCount];
         TextLabel lblVersion;
         Updater.Release pendingUpdate;
-        bool checkingUpdate, updateWaiting, updatePrompted, updateOpen, balloonIsUpdate;
+        bool checkingUpdate, updateWaiting, updatePrompted, updateOpen, balloonIsUpdate, balloonIsWhatsNew, whatsNewNoted;
+        readonly int startedAt = Environment.TickCount;
+
+        /// <summary>You're not looking at the app: hidden in the tray, minimized, or another window is in front.</summary>
+        bool NotInFront { get { return !Visible || WindowState == FormWindowState.Minimized || Form.ActiveForm == null; } }
         readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer { Interval = 5000 };
         readonly System.Windows.Forms.Timer clearStepsTimer = new System.Windows.Forms.Timer { Interval = 3000 };
 
@@ -207,7 +211,7 @@ namespace AC
         InputBox stopAtBox;
 
         // Settings tab: sounds, hotkeys, auto-load
-        ToggleSwitch tglSoundFound, tglSoundDone, tglAutoLoad;
+        ToggleSwitch tglSoundFound, tglSoundDone, tglAutoLoad, tglBgCheck;
         KeyCapture kcStart, kcFixed, kcAdd, kcPause, capturing;
         IconButton btnMini, btnHelp;
         bool tutorialPending;
@@ -298,6 +302,7 @@ namespace AC
             cfg = Settings.Load();
             if (AppInfo.PortableDir == null) ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links (a portable copy leaves no trace)
             HandleCreated += (s, e) => BeginInvoke(new Action(ProcessImports));
+            SyncBgCheck();
             Theme.Custom = cfg.OwnTheme == null ? null : cfg.OwnTheme.Build();
             Theme.UseTheme(cfg.ThemeIdx);
             Theme.UseAccent(cfg.Accent);
@@ -331,6 +336,13 @@ namespace AC
             tray.SessionRequested += si => LoadSession(si, Visible);
             tray.BalloonClicked += () =>
             {
+                if (balloonIsWhatsNew)
+                {
+                    balloonIsWhatsNew = false;
+                    ShowFromTray();
+                    if (whatsNewPending && !ClickEngine.IsRunning && !updateOpen) ShowWhatsNew();
+                    return;
+                }
                 if (!balloonIsUpdate || pendingUpdate == null) return;
                 ShowFromTray();
                 ShowUpdate();
@@ -1153,7 +1165,7 @@ namespace AC
             tips.SetToolTip(btnRestore, "Loads a backup. Your current data is backed up first, just in case.");
 
             BuildPortableCard(pg, 1656 + slotRows);
-            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1754 + slotRows, 472, 200, Theme.Bg);
+            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1754 + slotRows, 472, 244, Theme.Bg);
             upd.Add(new InfoLabel { Title = "Check for updates", Sub = "Always asks first. Never stops a run." }, 16, 34, 200, 40);
             segUpdateEvery = upd.Add(new Segmented("30 min", "1 hour", "1 day", "Never") { FontPx = 11.5f }, 216, 38, 240, 32);
             segUpdateEvery.Changed += (s, e) =>
@@ -1162,6 +1174,7 @@ namespace AC
                 cfg.UpdateEvery = segUpdateEvery.SelectedIndex;
                 cfg.AutoUpdate = cfg.UpdateEvery != 3;
                 cfg.Save();
+                SyncBgCheck();
             };
             lblVersion = upd.Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, IsLink = true }, 16, 82, 206, 30);
             btnLogs = upd.Add(new PillButton { Text = "Open logs", Icon = "folder" }, 224, 82, 100, 30);
@@ -1185,11 +1198,21 @@ namespace AC
             btnChangelog.Pressed += (s, e) => ShowChangelog();
             tips.SetToolTip(btnChangelog, "What changed in every version");
             upd.Add(new TextLabel { Text = "F1: tutorial", TextFont = Theme.F(11.5f), Color = Theme.Faint, Align = StringAlignment.Far }, 290, 118, 166, 30);
+            var bgCheckInfo = upd.Add(new InfoLabel { Title = "Check when it's closed", Sub = "A Windows task checks on this schedule and notifies you." }, 16, 154, 380, 40);
+            tglBgCheck = upd.Add(new ToggleSwitch(), 412, 162, 44, 24);
+            tglBgCheck.Changed += (s, e) =>
+            {
+                if (applying) return;
+                cfg.BgCheck = tglBgCheck.Checked;
+                cfg.Save();
+                SyncBgCheck();
+            };
+            if (AppInfo.PortableDir != null) bgCheckInfo.Visible = tglBgCheck.Visible = false;   // a portable copy leaves no trace
             upd.Add(new TextLabel
             {
                 Text = "Privacy: " + AppInfo.Name + " only goes online to check GitHub for updates, and when you press Report a bug. It never sends your keys, clicks or screen anywhere.",
                 TextFont = Theme.F(11.5f), Color = Theme.Faint, Wrap = true, VAlign = StringAlignment.Near
-            }, 16, 156, 440, 36);
+            }, 16, 200, 440, 36);
 
             tglBackground.Changed += (s, e) => { cfg.Background = tglBackground.Checked; cfg.Save(); };
             tglHide.Changed += (s, e) => { cfg.HideWhileClicking = tglHide.Checked; cfg.Save(); };
@@ -1214,7 +1237,7 @@ namespace AC
             { "SESSIONS", "auto load linked session" },
             { "BACKUP", "backup restore export save zip copy move pc" },
             { "PORTABLE", "portable usb stick copy folder next to exe" },
-            { "UPDATES", "update updates version logs log bug report changelog privacy github tutorial help" },
+            { "UPDATES", "update updates version logs log bug report changelog privacy github tutorial help closed background task notification skip" },
         };
 
         /// <summary>Settings search: outlines every card that matches and scrolls to it (Enter: next match).</summary>
@@ -1812,6 +1835,7 @@ namespace AC
             tglRecMouse.Checked = cfg.RecordMouse;
             applying = true;
             segUpdateEvery.SelectedIndex = cfg.UpdateEvery;
+            tglBgCheck.Checked = cfg.BgCheck;
             segThemeAuto.SelectedIndex = cfg.ThemeAuto;
             segScale.SelectedIndex = cfg.UiScale;
             applying = false;
@@ -4631,7 +4655,7 @@ namespace AC
 
         void TrayNote(string title, string text)
         {
-            balloonIsUpdate = false;
+            balloonIsUpdate = balloonIsWhatsNew = false;
             tray.Balloon(title, text);
         }
 
@@ -4649,17 +4673,14 @@ namespace AC
             btnCheckNow.Invalidate();
         }
 
-        static readonly TimeSpan[] UpdateEvery = { TimeSpan.FromMinutes(30), TimeSpan.FromHours(1), TimeSpan.FromDays(1) };
-
         /// <summary>Time for an automatic check? (every 30 min / hour / day, or never)</summary>
-        bool UpdateDue()
-        {
-            if (cfg.UpdateEvery < 0 || cfg.UpdateEvery >= UpdateEvery.Length) return false;
-            DateTime last;
-            if (!DateTime.TryParse(cfg.LastUpdateCheck, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out last)) return true;
-            var since = DateTime.UtcNow - last;
-            return since < TimeSpan.Zero || since >= UpdateEvery[cfg.UpdateEvery];
-        }
+        bool UpdateDue() { return BgCheck.Due(cfg.UpdateEvery, cfg.LastUpdateCheck); }
+
+        /// <summary>Opened from the background check's notification: check now and show the update prompt.</summary>
+        public bool OpenUpdateOnStart;
+
+        /// <summary>The background check (a Windows task) runs while "Check for updates" isn't Never and its switch is on.</summary>
+        void SyncBgCheck() { BgCheck.Sync(cfg.BgCheck && cfg.UpdateEvery != 3); }
 
         void CheckForUpdate(bool manual)
         {
@@ -4703,17 +4724,20 @@ namespace AC
             if (manual) { ShowUpdate(); return; }
             if (updatePrompted || string.Equals(cfg.SkipVersion, r.Tag, StringComparison.OrdinalIgnoreCase)) return;
             updateWaiting = true;    // shown when you're in Autoclicker and it isn't busy (Tick)
-            if (!Visible)
+            // not looking at the app (tray, minimized or playing): a Windows notification instead of waiting for you to click in
+            if (NotInFront)
             {
                 tray.Balloon(AppInfo.Name + " " + r.Ver + " is out", "Click here to see what's new and update.");
                 balloonIsUpdate = true;
+                balloonIsWhatsNew = false;
             }
         }
 
         void ShowUpdate()
         {
             var r = pendingUpdate;
-            if (r == null || updateOpen) return;
+            if (r == null) return;
+            if (updateOpen) { updateWaiting = true; return; }   // another box (What's new) is open: show it right after
             bool running = ClickEngine.IsRunning;
             if (deferredSetup != null)
             {
@@ -5252,8 +5276,18 @@ namespace AC
             if (tutorialPending && !running && !recording && !updateOpen && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowTutorial();
             ShowInviteIfDue(running);
-            if (whatsNewPending && !running && !recording && !updateOpen && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
+            // opened from the background check's notification: check now (the prompt comes first, What's new after)
+            if (OpenUpdateOnStart && !updateOpen && !checkingUpdate) { OpenUpdateOnStart = false; CheckForUpdate(true); }
+            if (whatsNewPending && !running && !recording && !updateOpen && !checkingUpdate && !updateWaiting && !OpenUpdateOnStart && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowWhatsNew();
+            else if (whatsNewPending && !whatsNewNoted && !updateOpen && NotInFront && Environment.TickCount - startedAt > 4000)
+            {
+                // updated while you were away or playing: say so once, the notes open when you click it or come back
+                whatsNewNoted = true;
+                tray.Balloon(AppInfo.Name + " was updated to " + AppInfo.Version, "Click here to see what's new.");
+                balloonIsWhatsNew = true;
+                balloonIsUpdate = false;
+            }
             if (updateWaiting && !running && !recording && stepCap == null && capturing == null
                 && Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this)
                 ShowUpdate();
