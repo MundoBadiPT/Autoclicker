@@ -19,13 +19,14 @@ namespace AC
         readonly Updater.Release rel;
         readonly bool whatsNew;
         readonly Bitmap icon;
-        TextLabel title, sub, err, skip, page, onClose;
+        TextLabel title, sub, err, page, moreLbl, skipNote, closeNote;
+        PillButton skip, onClose;
         TextBox notes;
         PillButton btnUpdate, btnLater;
         IconButton btnClose;
         volatile int pct = -1;
         volatile bool cancel;
-        const int W = 460, H = 404;
+        const int W = 460, H = 480, HShort = 380;
 
         /// <summary>"What's new" after an update: shows the notes of the version you now have.</summary>
         public UpdateForm(string version, string notes) : this(new Updater.Release
@@ -108,21 +109,30 @@ namespace AC
                 ForeColor = Theme.Text,
                 Font = Theme.F(12f),
                 TabStop = false,
-                Text = Clean(rel.Notes)
+                Text = Clean(whatsNew ? rel.Notes : SkipDownloadLine(rel.Notes))
             };
             notes.Bounds = new Rectangle(Theme.S(16), Theme.S(32), Theme.S(W - 48 - 26), Theme.S(128));
             box.Controls.Add(notes);
 
+            // "See it on GitHub" sits on the notes card it belongs to
+            page = new TextLabel { Text = "See it on GitHub", TextFont = Theme.F(11.5f), Color = Theme.Muted, IsLink = true, Align = StringAlignment.Far, BackColor = Theme.Card };
+            page.Bounds = new Rectangle(Theme.S(W - 48 - 180), Theme.S(6), Theme.S(166), Theme.S(22));
+            box.Controls.Add(page);
+
             err = Put(new TextLabel { TextFont = Theme.F(11.5f), Color = Theme.Danger1, Wrap = true, Align = StringAlignment.Center }, 24, 280, W - 48, 34);
 
-            btnLater = Put(new PillButton { Text = "Later", FontPx = 14f }, W / 2 - 156, 318, 150, 44);
-            btnUpdate = Put(new PillButton { Text = "Update now", Primary = true, FontPx = 14f }, W / 2 + 6, 318, 150, 44);
+            // the main choice: big buttons, Update now the biggest
+            btnLater = Put(new PillButton { Text = "Later", FontPx = 14f }, 24, 318, 140, 48);
+            btnUpdate = Put(new PillButton { Text = "Update now", Primary = true, FontPx = 15f }, 176, 318, W - 200, 48);
             btnLater.Pressed += (s, e) => { cancel = true; Close(); };
             btnUpdate.Pressed += (s, e) => StartDownload(running ? 1 : 0);
 
-            skip = Put(new TextLabel { Text = "Skip this version", TextFont = Theme.F(11.5f), Color = Theme.Faint, IsLink = true, Align = StringAlignment.Near }, 24, 372, 112, 22);
-            onClose = Put(new TextLabel { Text = "Update when I close it", TextFont = Theme.F(11.5f), Color = Theme.Faint, IsLink = true, Align = StringAlignment.Center }, 148, 372, 164, 22);
-            page = Put(new TextLabel { Text = "See it on GitHub", TextFont = Theme.F(11.5f), Color = Theme.Faint, IsLink = true, Align = StringAlignment.Far }, W - 136, 372, 112, 22);
+            // the other two choices: real buttons with a line that says what each one does
+            moreLbl = Put(new TextLabel { Text = "OR", TextFont = Theme.F(10.5f, true), Color = Theme.Faint, Align = StringAlignment.Center }, 24, 374, W - 48, 18);
+            onClose = Put(new PillButton { Text = "Update when I close it", FontPx = 13f }, 24, 396, 200, 42);
+            skip = Put(new PillButton { Text = "Skip version " + rel.Ver, FontPx = 13f }, W - 224, 396, 200, 42);
+            closeNote = Put(new TextLabel { Text = "Installs when you exit the app", TextFont = Theme.F(11f), Color = Theme.Muted, Align = StringAlignment.Center }, 24, 442, 200, 22);
+            skipNote = Put(new TextLabel { Text = "No reminders until the next one", TextFont = Theme.F(11f), Color = Theme.Muted, Align = StringAlignment.Center }, W - 224, 442, 200, 22);
             onClose.Pressed += (s, e) => StartDownload(2);
             if (running)
             {
@@ -140,20 +150,28 @@ namespace AC
                 title.Text = "What's new in " + AppInfo.Version;
                 sub.Text = AppInfo.Name + " was updated. Here's what changed.";
                 btnLater.Visible = false;
-                skip.Visible = false;
-                onClose.Visible = false;
+                ShowMore(false);
                 btnUpdate.Text = "Got it";
-                btnUpdate.Bounds = new Rectangle(Theme.S(W / 2 - 90), Theme.S(318), Theme.S(180), Theme.S(44));
+                btnUpdate.Bounds = new Rectangle(Theme.S(W / 2 - 110), Theme.S(306), Theme.S(220), Theme.S(48));
                 page.Text = "All versions on GitHub";
-                page.Bounds = new Rectangle(Theme.S(W - 204), Theme.S(372), Theme.S(180), Theme.S(22));
+                ClientSize = new Size(Theme.S(W), Theme.S(HShort));
                 return;
             }
             if (string.IsNullOrEmpty(rel.AssetUrl))
             {
                 btnUpdate.Text = "Open GitHub";
-                onClose.Visible = false;
+                onClose.Visible = closeNote.Visible = false;
+                skip.Left = Theme.S(W / 2 - 100);
+                skipNote.Left = Theme.S(W / 2 - 100);
                 err.Text = "This version has no installer attached. Download it from GitHub.";
             }
+        }
+
+        /// <summary>The "or" row: Update when I close it / Skip this version, with what each one does.</summary>
+        void ShowMore(bool on)
+        {
+            moreLbl.Visible = skip.Visible = skipNote.Visible = on;
+            onClose.Visible = closeNote.Visible = on && !string.IsNullOrEmpty(rel.AssetUrl);
         }
 
         /// <summary>Turns the "What's new" view into the full changelog.</summary>
@@ -162,6 +180,14 @@ namespace AC
             Text = AppInfo.Name + " changelog";
             title.Text = "Changelog";
             sub.Text = "What changed in every version. You have " + AppInfo.Version + ".";
+        }
+
+        /// <summary>GitHub's notes start with "Download the setup below and run it": that makes no sense in the app.</summary>
+        static string SkipDownloadLine(string md)
+        {
+            if (string.IsNullOrEmpty(md)) return md;
+            int cut = md.IndexOf("### ", StringComparison.Ordinal);
+            return cut > 0 ? md.Substring(cut) : md;
         }
 
         /// <summary>GitHub notes are Markdown: keep the words, drop the symbols.</summary>
@@ -197,8 +223,7 @@ namespace AC
             pct = 0;
             err.Text = "";
             btnUpdate.Locked = true;
-            skip.Visible = false;
-            onClose.Visible = false;
+            ShowMore(false);
             btnLater.Text = "Cancel";
             var ui = new System.Windows.Forms.Timer { Interval = 60 };
             ui.Tick += (s, e) => { if (pct >= 0) btnUpdate.Text = "Downloading " + pct + "%"; Invalidate(); };
@@ -222,8 +247,7 @@ namespace AC
                             btnUpdate.Text = "Try again";
                             btnUpdate.Locked = false;
                             btnLater.Text = "Later";
-                            skip.Visible = true;
-                            onClose.Visible = true;
+                            ShowMore(true);
                             Invalidate();
                             return;
                         }

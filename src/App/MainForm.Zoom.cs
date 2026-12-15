@@ -235,6 +235,7 @@ namespace AC
             try { LayoutKeysPage(); } catch (Exception ex) { Log.Error(ex, "zoom keys"); }
             try { LayoutImagePage(); } catch (Exception ex) { Log.Error(ex, "zoom image"); }
             try { LayoutHistory(); } catch (Exception ex) { Log.Error(ex, "zoom history"); }
+            try { UpdateIconRow(); } catch (Exception ex) { Log.Error(ex, "zoom icon row"); }   // its icon picture is made at a size
         }
 
         void ShowZoomBadge(int pct)
