@@ -875,7 +875,7 @@ namespace AC
     /// <summary>Title bar buttons.</summary>
     public class IconButton : SkControl
     {
-        public enum Kind { Close, Minimize, Pin, Mini, Expand, Help }
+        public enum Kind { Close, Minimize, Pin, Mini, Expand, Help, Maximize }
         public Kind Glyph;
         bool active;
         public bool Active { get { return active; } set { active = value; Invalidate(); } }
@@ -896,7 +896,7 @@ namespace AC
                 using (var b = new SolidBrush(close ? Color.FromArgb(232, 17, 35) : Theme.TrackHover))
                     g.FillRectangle(b, ClientRectangle);
 
-            Color c = hover ? (close ? Color.White : Theme.Text) : (active ? Theme.Accent2 : Theme.Muted);
+            Color c = hover ? (close ? Color.White : Theme.Text) : (active && Glyph != Kind.Maximize ? Theme.Accent2 : Theme.Muted);
             float cx = Width / 2f, cy = Height / 2f, a = Theme.SF(5);
             using (var pen = new Pen(c, Theme.SF(1.3f)))
             {
@@ -908,6 +908,18 @@ namespace AC
                 else if (Glyph == Kind.Minimize)
                 {
                     g.DrawLine(pen, cx - a, cy, cx + a, cy);
+                }
+                else if (Glyph == Kind.Maximize)
+                {
+                    // one square; two (restore) while maximized (Active)
+                    float q = Theme.SF(9.5f);
+                    if (!active) g.DrawRectangle(pen, cx - q / 2, cy - q / 2, q, q);
+                    else
+                    {
+                        float o = Theme.SF(2f);
+                        g.DrawRectangle(pen, cx - q / 2 - o / 2, cy - q / 2 + o, q - o, q - o);
+                        g.DrawLines(pen, new[] { new PointF(cx - q / 2 + o / 2, cy - q / 2 + o), new PointF(cx - q / 2 + o / 2, cy - q / 2), new PointF(cx + q / 2 + o / 2, cy - q / 2), new PointF(cx + q / 2 + o / 2, cy + q / 2 - o), new PointF(cx + q / 2 - o / 2, cy + q / 2 - o) });
+                    }
                 }
                 else if (Glyph == Kind.Mini)
                 {

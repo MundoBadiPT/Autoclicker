@@ -9,7 +9,7 @@ using System.Windows.Forms;
 namespace AC
 {
     /// <summary>
-    /// App size: Ctrl + scroll (or Ctrl +/-/0), the size box in Settings, or drag any edge of the window.
+    /// App size (zoom): Ctrl + scroll (or Ctrl +/-/0) or the size box in Settings. Dragging the window's edges gives more room instead (MainForm.Room.cs).
     /// Everything is resized in place (no restart): bounds, fonts and the few sizes controls keep themselves.
     /// </summary>
     partial class MainForm
@@ -20,7 +20,7 @@ namespace AC
         readonly Timer zoomTimer = new Timer { Interval = 30 };
         readonly Timer zoomSave = new Timer { Interval = 700 };
         float zoomPending;          // scale waiting for zoomTimer (0 = none)
-        bool sizing, zoomBusy;
+        bool zoomBusy;
         int wheelAcc;
 
         void InitZoom()
@@ -38,7 +38,7 @@ namespace AC
             zoomTimer.Tick += (s, e) =>
             {
                 zoomTimer.Stop();
-                if (zoomPending > 0) { float sc = zoomPending; zoomPending = 0; ApplyScale(sc, !sizing); }
+                if (zoomPending > 0) { float sc = zoomPending; zoomPending = 0; ApplyScale(sc, true); }
             };
             zoomSave.Tick += (s, e) => { zoomSave.Stop(); cfg.Save(); };
         }
@@ -93,9 +93,39 @@ namespace AC
 
         // ---------------- resizing everything ----------------
 
-        sealed class Logical { public RectangleF R; public Rectangle Last; }
+        /// <summary>
+        /// A control's place in unscaled pixels, as the app's own code laid it out (before the window's extra room).
+        /// Each part is kept until code changes that part, so sizing up and down never drifts.
+        /// </summary>
+        sealed class Logical { public float X, Y, W, H; public Rectangle Last; public bool Has; }
         static readonly ConditionalWeakTable<Control, Logical> logical = new ConditionalWeakTable<Control, Logical>();
         static readonly Dictionary<Type, FieldInfo[]> fontFields = new Dictionary<Type, FieldInfo[]>();
+
+        static Logical Base(Control c) { return logical.GetValue(c, x => new Logical()); }
+
+        /// <summary>Notes what code changed since we last placed it (at scale 'scale').</summary>
+        static void UpdateBase(Control c, float scale)
+        {
+            var l = Base(c);
+            var b = c.Bounds;
+            if (!l.Has) { l.X = b.X / scale; l.Y = b.Y / scale; l.W = b.Width / scale; l.H = b.Height / scale; l.Last = b; l.Has = true; return; }
+            if (b.X != l.Last.X) l.X = b.X / scale;
+            if (b.Y != l.Last.Y) l.Y = b.Y / scale;
+            if (b.Width != l.Last.Width) l.W = b.Width / scale;
+            if (b.Height != l.Last.Height) l.H = b.Height / scale;
+        }
+
+        /// <summary>Puts a control where it belongs at the current scale and window room.</summary>
+        void Place(Control c)
+        {
+            var l = Base(c);
+            var t = RoomRect(c, new RectangleF(l.X, l.Y, l.W, l.H));
+            float s = Theme.Scale;
+            var nb = new Rectangle((int)Math.Round(t.X * s), (int)Math.Round(t.Y * s), (int)Math.Round(t.Width * s), (int)Math.Round(t.Height * s));
+            if (c.Bounds != nb) c.Bounds = nb;
+            l.Last = c.Bounds;
+            l.Has = true;
+        }
 
         /// <summary>Puts every control at the new scale. sizeWindow: also set the window's own size (not while you drag its edge).</summary>
         void ApplyScale(float to, bool sizeWindow)
@@ -112,7 +142,9 @@ namespace AC
                 var all = new List<Control>();
                 Collect(this, all);
                 foreach (var c in all) c.SuspendLayout();
-                foreach (var c in all) ScaleBounds(c, from, to);
+                foreach (var c in all) UpdateBase(c, from);
+                PrepareRoom(to);
+                foreach (var c in all) Place(c);
                 foreach (var c in all) ScaleFonts(c);
                 foreach (var c in all) c.ResumeLayout(false);
                 for (int i = all.Count - 1; i >= 0; i--)
@@ -120,6 +152,7 @@ namespace AC
                     var r = all[i] as IRescale;
                     if (r != null) r.Rescale(from, to);
                 }
+                PlaceScrollRooms();
                 // open side windows (step by step, macro as text, big map) follow too
                 foreach (Form f in new List<Form>(System.Linq.Enumerable.OfType<Form>(Application.OpenForms)))
                     if (f.Visible && (f is DebugForm || f is MacroTextForm || f is MapForm)) ScaleSideWindow(f, from, to);
@@ -153,7 +186,7 @@ namespace AC
                 f.SuspendLayout();
                 var all = new List<Control>();
                 Collect(f, all);
-                foreach (var c in all) ScaleBounds(c, from, to);
+                foreach (var c in all) ScaleSideBounds(c, from, to);
                 foreach (var c in all) ScaleFonts(c);
                 f.ClientSize = new Size((int)Math.Round(f.ClientSize.Width * to / from), (int)Math.Round(f.ClientSize.Height * to / from));
                 for (int i = all.Count - 1; i >= 0; i--) { var r = all[i] as IRescale; if (r != null) r.Rescale(from, to); }
@@ -174,19 +207,14 @@ namespace AC
             foreach (Control ch in c.Controls) { all.Add(ch); Collect(ch, all); }
         }
 
-        /// <summary>
-        /// Bounds are kept in unscaled pixels, so sizing up and down many times never drifts.
-        /// If code moved the control since the last size change, its new place is taken as the truth.
-        /// </summary>
-        static void ScaleBounds(Control c, float from, float to)
+        static void ScaleSideBounds(Control c, float from, float to)
         {
-            var l = logical.GetValue(c, x => new Logical { Last = new Rectangle(int.MinValue, 0, 0, 0) });
-            var b = c.Bounds;
-            if (b != l.Last) l.R = new RectangleF(b.X / from, b.Y / from, b.Width / from, b.Height / from);
-            var nb = new Rectangle((int)Math.Round(l.R.X * to), (int)Math.Round(l.R.Y * to),
-                                   (int)Math.Round(l.R.Width * to), (int)Math.Round(l.R.Height * to));
-            c.Bounds = nb;
+            UpdateBase(c, from);
+            var l = Base(c);
+            var nb = new Rectangle((int)Math.Round(l.X * to), (int)Math.Round(l.Y * to), (int)Math.Round(l.W * to), (int)Math.Round(l.H * to));
+            if (c.Bounds != nb) c.Bounds = nb;
             l.Last = c.Bounds;
+            l.Has = true;
         }
 
         /// <summary>Swaps every app font a control holds (its Font, and fields like TextFont) for the same font at the new size.</summary>
@@ -214,13 +242,15 @@ namespace AC
             return fontFields[t] = list.ToArray();
         }
 
-        /// <summary>Sets the window to exactly the size of the current scale (it keeps its top left, or the zoom anchor).</summary>
+        /// <summary>Sets the window to its size at the current scale (it keeps its top left, or the zoom anchor).</summary>
         void SnapWindow()
         {
-            var size = new Size(Theme.S(W), Theme.S(H));
+            MinimumSize = new Size(Theme.S(W), Theme.S(H));
+            if (WindowState != FormWindowState.Normal) { zoomAnchor = null; return; }
+            var size = new Size(Theme.S(W + roomW), Theme.S(H + roomH));
             var loc = zoomAnchor ?? Location;
             zoomAnchor = null;
-            if (ClientSize != size) ClientSize = size;
+            if (Size != size) Size = size;
             // keep the title bar on the screen
             var wa = Screen.FromPoint(new Point(loc.X + Width / 2, loc.Y + Theme.S(20))).WorkingArea;
             loc.X = Math.Max(wa.Left, Math.Min(wa.Right - Width, loc.X));
@@ -242,106 +272,6 @@ namespace AC
         {
             if (zoomBadge == null) return;
             zoomBadge.Show(pct);
-        }
-
-        // ---------------- dragging the window's edges ----------------
-
-        const int WM_NCHITTEST = 0x84, WM_SIZING = 0x214, WM_ENTERSIZEMOVE = 0x231, WM_EXITSIZEMOVE = 0x232;
-
-        /// <summary>How close to the edge (in screen pixels) the resize cursor shows. Generous, so it's easy to hit.</summary>
-        int EdgeBand { get { return Math.Max(6, Theme.S(7)); } }
-        /// <summary>The bottom right corner is a bigger target (it has the grip).</summary>
-        int CornerBand { get { return Math.Max(14, Theme.S(18)); } }
-
-        /// <summary>Which edge (HT code) a client point is on, or 0.</summary>
-        int EdgeAt(Point p)
-        {
-            if (WindowState != FormWindowState.Normal) return 0;
-            int e = EdgeBand, w = ClientSize.Width, h = ClientSize.Height;
-            if (p.X >= w - CornerBand && p.Y >= h - CornerBand) return 17;            // HTBOTTOMRIGHT
-            bool l = p.X < e, r = p.X >= w - e, t = p.Y < Math.Max(4, e / 2), b = p.Y >= h - e;
-            if (t && l) return 13; if (t && r) return 14; if (b && l) return 16; if (b && r) return 17;
-            if (l) return 10; if (r) return 11; if (t) return 12; if (b) return 15;
-            return 0;
-        }
-
-        /// <summary>For pages that touch the window's edge: let the window handle the edge, so it can be dragged.</summary>
-        internal bool OnResizeEdge(Point screen) { return EdgeAt(PointToClient(screen)) != 0; }
-
-        protected override void WndProc(ref Message m)
-        {
-            switch (m.Msg)
-            {
-                case WM_NCHITTEST:
-                    base.WndProc(ref m);
-                    if (m.Result == (IntPtr)1)   // HTCLIENT
-                    {
-                        long lp = m.LParam.ToInt64();
-                        int hit = EdgeAt(PointToClient(new Point((short)(lp & 0xffff), (short)((lp >> 16) & 0xffff))));
-                        if (hit != 0) m.Result = (IntPtr)hit;
-                    }
-                    return;
-                case WM_ENTERSIZEMOVE:
-                    sizing = true;
-                    break;
-                case WM_SIZING:
-                    KeepShape(m.WParam.ToInt32(), m.LParam);
-                    m.Result = (IntPtr)1;
-                    return;
-                case WM_EXITSIZEMOVE:
-                    sizing = false;
-                    base.WndProc(ref m);
-                    FinishResize();
-                    return;
-            }
-            base.WndProc(ref m);
-        }
-
-        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
-
-        /// <summary>While you drag an edge: keep the window's shape, and between the smallest and largest size.</summary>
-        void KeepShape(int edge, IntPtr lp)
-        {
-            var r = (RECT)Marshal.PtrToStructure(lp, typeof(RECT));
-            float baseW = Theme.Dpi * W, baseH = Theme.Dpi * H;
-            int w = r.Right - r.Left, h = r.Bottom - r.Top;
-            float k;
-            if (edge == 1 || edge == 2) k = w / baseW;                    // left, right
-            else if (edge == 3 || edge == 6) k = h / baseH;               // top, bottom
-            else k = Math.Max(w / baseW, h / baseH);                      // corners: whichever you pulled further
-            k = Math.Max(Settings.ZoomMin / 100f, Math.Min(MaxZoomHere() / 100f, k));
-            int nw = (int)Math.Round(baseW * k), nh = (int)Math.Round(baseH * k);
-            bool fromLeft = edge == 1 || edge == 4 || edge == 7, fromTop = edge == 3 || edge == 4 || edge == 5;
-            if (fromLeft) r.Left = r.Right - nw; else r.Right = r.Left + nw;
-            if (fromTop) r.Top = r.Bottom - nh; else r.Bottom = r.Top + nh;
-            Marshal.StructureToPtr(r, lp, false);
-            int pct = (int)Math.Round(k * 100);
-            ShowZoomBadge(pct);
-        }
-
-        protected override void OnResize(EventArgs e)
-        {
-            base.OnResize(e);
-            if (!sizing || zoomBusy || WindowState != FormWindowState.Normal) return;
-            // live while dragging: lay the app out at the size the window has now
-            zoomPending = ClientSize.Width / (float)W;
-            if (!zoomTimer.Enabled) zoomTimer.Start();
-        }
-
-        void FinishResize()
-        {
-            int pct = ClampZoom((int)Math.Round(ClientSize.Width * 100f / (Theme.Dpi * W)));
-            bool same = pct == cfg.UiZoom && Math.Abs(Theme.Scale - Theme.Dpi * pct / 100f) < 0.0005f && ClientSize == new Size(Theme.S(W), Theme.S(H));
-            if (same && zoomPending == 0) return;   // just moved, not resized
-            zoomTimer.Stop();
-            zoomPending = 0;
-            cfg.UiZoom = pct;
-            ApplyScale(Theme.Dpi * pct / 100f, false);
-            var size = new Size(Theme.S(W), Theme.S(H));
-            if (ClientSize != size) ClientSize = size;
-            ShowZoomBadge(pct);
-            SyncZoomBox();
-            cfg.Save();
         }
 
         void PaintGrip(Graphics g)
