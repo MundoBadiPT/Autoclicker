@@ -404,9 +404,7 @@ namespace AC
         public const int IconMatch = SavedLook.IconMatch, IconOwn = SavedLook.IconOwn;
         public int IconPick = IconMatch;    // app icon colors: IconMatch follows the theme, 0+ an accent preset, IconOwn your own two colors
         public System.Drawing.Color IconTop = System.Drawing.Color.FromArgb(124, 92, 255), IconBottom = System.Drawing.Color.FromArgb(34, 193, 238);
-        public int ThemeIdx;                // whole-app theme (Theme.CustomIndex = your own theme)
-        public CustomTheme OwnTheme;        // made in the theme maker (null if none)
-        bool useOwnTheme;
+        public int ThemeIdx;                // whole-app theme
         public string LastVersion = "";
         public bool Loaded;                 // the settings file existed
 
@@ -508,7 +506,6 @@ namespace AC
         void Parse(IEnumerable<string> lines)
         {
             ParseLines(lines);
-            if (useOwnTheme && OwnTheme != null) ThemeIdx = Theme.CustomIndex;
             if (!sawUpdateEvery && !AutoUpdate) UpdateEvery = 3;   // older setting "auto update off" = never
         }
 
@@ -558,8 +555,6 @@ namespace AC
                     case "iconPick": if (isInt && (n == IconMatch || n == IconOwn || (n >= 0 && n < Theme.Accents.Length))) IconPick = n; break;
                     case "iconColors": ParseIconColors(v); break;
                     case "theme": if (isInt) ThemeIdx = Math.Max(0, Math.Min(Theme.Themes.Length - 1, n)); break;
-                    case "useOwnTheme": useOwnTheme = v == "1"; break;
-                    case "ownTheme": OwnTheme = CustomTheme.Parse(v); break;
                     case "lastVersion": LastVersion = v; break;
                     case "imgLevel": if (isInt) ImgLevel = Math.Max(0, Math.Min(2, n)); break;
                     case "imgOnce": ImgOnce = v == "1"; break;
@@ -807,9 +802,6 @@ namespace AC
 
         public const int LightTheme = SavedLook.LightTheme;
 
-        /// <summary>The theme index written to the file: your own theme is saved as its base theme (so older versions show that).</summary>
-        int SavedThemeIdx { get { return ThemeIdx == Theme.CustomIndex ? (OwnTheme != null ? OwnTheme.Base : 0) : ThemeIdx; } }
-
         public static bool WindowsIsLight() { return SavedLook.WindowsIsLight(); }
 
         public static readonly float[] UiScales = { 1f, 1.15f, 1.3f };
@@ -891,8 +883,8 @@ namespace AC
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "rapidGuard=" + (RapidGuard ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
-                    "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + SavedThemeIdx, "useOwnTheme=" + (ThemeIdx == Theme.CustomIndex ? 1 : 0),
-                    "ownTheme=" + (OwnTheme == null ? "" : OwnTheme.Code), "lastVersion=" + LastVersion,
+                    "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
+                    "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion, "bgCheck=" + (BgCheck ? 1 : 0), "bgNotified=" + BgNotified,
                     "stopGameClosed=" + (StopGameClosed ? 1 : 0), "themeAuto=" + ThemeAuto, "uiScale=" + UiScale, "lastUpdateCheck=" + LastUpdateCheck,
