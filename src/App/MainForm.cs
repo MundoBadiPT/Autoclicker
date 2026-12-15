@@ -52,13 +52,23 @@ namespace AC
         }
 
         /// <summary>Content height in unscaled pixels.</summary>
-        public float ContentHeight { set { contentL = value; contentH = Theme.S(value); PlaceContent(); } }
+        public float ContentHeight { set { contentL = value; contentH = Theme.S(value + growH); PlaceContent(); } }
+
+        float roomX, roomW = -1, growH;
+        /// <summary>The window has more room: the content column's left and width, and how much taller its lists got (unscaled).</summary>
+        public void SetRoom(float x, float w, float g)
+        {
+            roomX = x; roomW = w; growH = g;
+            contentH = Theme.S(contentL + growH);
+            PlaceContent();
+        }
+        float ContentW { get { return roomW > 0 ? roomW : contentW; } }
 
         /// <summary>The app size changed: keep the same content and scroll place at the new size.</summary>
         public void Rescale(float from, float to)
         {
             scroll = (int)Math.Round(scroll * to / from);
-            contentH = Theme.S(contentL);
+            contentH = Theme.S(contentL + growH);
             PlaceContent();
         }
         /// <summary>Content width in unscaled pixels (the tabs' pages are 472).</summary>
@@ -71,7 +81,7 @@ namespace AC
         void PlaceContent()
         {
             scroll = Math.Max(0, Math.Min(MaxScroll, scroll));
-            Content.SetBounds(0, -scroll, Theme.S(contentW), Math.Max(contentH, Height));
+            Content.SetBounds(Theme.S(roomX), -scroll, Theme.S(ContentW), Math.Max(contentH, Height));
             Invalidate();
         }
 
@@ -338,12 +348,13 @@ namespace AC
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Theme.Bg;
             DoubleBuffered = true;
-            ClientSize = new Size(Theme.S(W), Theme.S(H));
+            Size = new Size(Theme.S(W), Theme.S(H));   // no frame: the window's size is its inside
             titleIcon = Theme.AppBitmap(Theme.S(20));
             shownIconKey = Theme.LogoKey;
 
             BuildUi();
             ApplyAll();
+            RestoreWindowSize();
             PlaceWindow();
             InitZoom();
 
@@ -408,6 +419,8 @@ namespace AC
                 var cp = base.CreateParams;
                 cp.ClassStyle |= 0x20000;  // CS_DROPSHADOW
                 cp.Style |= 0x00020000;    // WS_MINIMIZEBOX
+                // WS_THICKFRAME + WS_MAXIMIZEBOX: Windows lets it be resized, maximized and snapped (WndProc removes the frame itself)
+                if (OnWindows) cp.Style |= 0x00040000 | 0x00010000;
                 return cp;
             }
         }
@@ -433,6 +446,7 @@ namespace AC
         {
             base.OnShown(e);
             ActiveControl = null;
+            if (cfg.WinMax && !cfg.Mini) WindowState = FormWindowState.Maximized;
             if (cfg.Mini) BeginInvoke(new Action(EnterMini));
             SyncShortcutIcons();   // an update puts the shortcuts back to the exe's icon: give them yours again
         }
@@ -440,6 +454,8 @@ namespace AC
         protected override void OnMouseDown(MouseEventArgs e)
         {
             ActiveControl = null;
+            // double-click the title bar: maximize / restore, like any window
+            if (e.Button == MouseButtons.Left && e.Clicks >= 2 && e.Y < Theme.S(44)) { ToggleMaximize(); base.OnMouseDown(e); return; }
             if (e.Button == MouseButtons.Left) Native.DragWindow(Handle);
             base.OnMouseDown(e);
         }
@@ -596,22 +612,26 @@ namespace AC
         {
             // ----- title bar
             btnClose = Put(new IconButton { Glyph = IconButton.Kind.Close }, W - 46, 0, 46, 40);
-            btnMin = Put(new IconButton { Glyph = IconButton.Kind.Minimize }, W - 92, 0, 46, 40);
-            btnPin = Put(new IconButton { Glyph = IconButton.Kind.Pin }, W - 138, 0, 46, 40);
+            btnMax = Put(new IconButton { Glyph = IconButton.Kind.Maximize }, W - 92, 0, 46, 40);
+            btnMin = Put(new IconButton { Glyph = IconButton.Kind.Minimize }, W - 138, 0, 46, 40);
+            btnPin = Put(new IconButton { Glyph = IconButton.Kind.Pin }, W - 184, 0, 46, 40);
             btnClose.Pressed += (s, e) => Close();
+            btnMax.Pressed += (s, e) => ToggleMaximize();
             btnMin.Pressed += (s, e) => WindowState = FormWindowState.Minimized;
             btnPin.Pressed += (s, e) => SetTopMost(!TopMost);
-            btnMini = Put(new IconButton { Glyph = IconButton.Kind.Mini }, W - 184, 0, 46, 40);
+            tips.SetToolTip(btnMax, "Maximize / restore (or double-click the title bar). Drag any edge to resize.");
+            btnMini = Put(new IconButton { Glyph = IconButton.Kind.Mini }, W - 230, 0, 46, 40);
             btnMini.Pressed += (s, e) => EnterMini();
             tips.SetToolTip(btnMini, "Mini mode: a small window that stays on top");
-            btnHelp = Put(new IconButton { Glyph = IconButton.Kind.Help }, W - 230, 0, 46, 40);
+            btnHelp = Put(new IconButton { Glyph = IconButton.Kind.Help }, W - 276, 0, 46, 40);
             btnHelp.Pressed += (s, e) => ShowTutorial();
             tips.SetToolTip(btnHelp, "Tutorial: what each part does");
-            themeChip = Put(new ThemeChip(), W - 344, 8, 108, 28);
+            themeChip = Put(new ThemeChip(), W - 390, 8, 108, 28);
             themeChip.AccessibleName = "Theme";
             themeChip.Pressed += (s, e) => ShowThemeMenu();
             tips.SetToolTip(themeChip, "Theme: pick a look (more in Settings)");
-            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 446, 9, 94, 26);
+            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 488, 9, 94, 26);
+            titleRight.AddRange(new Control[] { btnClose, btnMax, btnMin, btnPin, btnMini, btnHelp, themeChip, btnUpdateBadge });
             btnUpdateBadge.Visible = false;
             zoomBadge = Put(new ZoomBadge(), 262, 9, 120, 26);
             btnUpdateBadge.Pressed += (s, e) => ShowUpdate();
@@ -1084,7 +1104,7 @@ namespace AC
             stepZoom.ValueChanged += (s, e) => { if (!applying) SetZoom((int)stepZoom.Value); };
             var zoomReset = look.Add(new PillButton { Text = "100%", FontPx = 12f }, 244, 178, 64, 32);
             zoomReset.Pressed += (s, e) => SetZoom(100);
-            look.Add(new TextLabel { Text = "Ctrl + scroll, or drag the window's edge", TextFont = Theme.F(11f), Color = Theme.Faint, Wrap = true }, 316, 176, 140, 36);
+            look.Add(new TextLabel { Text = "Or Ctrl + scroll over the window", TextFont = Theme.F(11f), Color = Theme.Faint, Wrap = true }, 316, 176, 140, 36);
             tips.SetToolTip(stepZoom, "How big the whole app is. Ctrl + scroll over the window, or Ctrl + plus / minus, does it too.");
             tips.SetToolTip(zoomReset, "Back to normal size (Ctrl + 0)");
             BuildIconRow(look, 220);

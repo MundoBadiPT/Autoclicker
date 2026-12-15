@@ -420,7 +420,7 @@ namespace AC
         public bool StopGameClosed = true;
         public int ThemeAuto;                     // 0 my pick, 1 follow Windows light/dark, 2 light by day (7:00-19:00)
         public string LastUpdateCheck = "";       // UTC time of the last update check
-        public int UiZoom = 100;                  // app size in percent (Ctrl + scroll, or drag the window's edge)
+        public int UiZoom = 100;                  // app size (zoom) in percent: Ctrl + scroll or Settings
         public const int ZoomMin = 70, ZoomMax = 250;
         public bool PauseOnTouch = true;          // pause while you use the mouse yourself
         public int HkRecord;                      // quick-record hotkey (0 = none)
@@ -443,6 +443,8 @@ namespace AC
         public bool RapidGuard = true;   // crash guard for very fast runs
         public int Tab = 0;
         public int WinX = int.MinValue, WinY = int.MinValue;
+        public int WinW, WinH;                    // window size in unscaled pixels (0 = normal size)
+        public bool WinMax;                       // maximized
 
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -663,6 +665,9 @@ namespace AC
                     case "rapidGuard": RapidGuard = v == "1"; break;
                     case "tab": if (isInt) Tab = Math.Max(0, Math.Min(6, n)); break;
                     case "winX": if (isInt) WinX = n; break;
+                    case "winW": if (isInt) WinW = Math.Max(0, Math.Min(20000, n)); break;
+                    case "winH": if (isInt) WinH = Math.Max(0, Math.Min(20000, n)); break;
+                    case "winMax": WinMax = v == "1"; break;
                     case "winY": if (isInt) WinY = n; break;
                 }
             }
@@ -881,7 +886,7 @@ namespace AC
                 {
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "rapidGuard=" + (RapidGuard ? 1 : 0),
-                    "tab=" + Tab, "winX=" + WinX, "winY=" + WinY,
+                    "tab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
                     "lastVersion=" + LastVersion,
