@@ -5093,10 +5093,10 @@ namespace AC
             foreach (var k in AllKeyCaptures()) k.Locked = run;
         }
 
-        void Flash(string text)
+        void Flash(string text, int ms = 3000)
         {
             flashText = text;
-            flashUntil = Environment.TickCount + 3000;
+            flashUntil = Environment.TickCount + ms;
             Tick();
         }
 

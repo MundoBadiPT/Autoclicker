@@ -189,17 +189,16 @@ namespace AC
 
         // ---- starters ----
 
-        void LoadStarter(int k)
+        void LoadStarter(MacroStarter k)
         {
-            if (ClickEngine.IsRunning || recording || cfg.Steps.Count > 0 || k < 0 || k >= StarterPanel.Scripts.Length) return;
+            if (ClickEngine.IsRunning || recording || cfg.Steps.Count > 0 || k == null) return;
             List<MacroStep> steps; int line; string err;
-            if (!MacroScript.TryParse(StarterPanel.Scripts[k], out steps, out line, out err)) return;
+            if (!MacroScript.TryParse(k.Script, out steps, out line, out err)) { Log.Info("Starter \"" + k.Name + "\" line " + line + ": " + err); return; }
             cfg.Steps.AddRange(steps);
             RebuildSteps();
             cfg.Save();
             StepsCommitted();
-            Flash(k == 2 ? "Loaded. Capture a picture named Sell in the Image tab, or click the picture on step 1 to pick yours."
-                         : "Loaded \"" + StarterPanel.Names[k] + "\". Change anything you like, then press Start.");
+            Flash(k.After ?? "Loaded \"" + k.Name + "\". Change anything, then press Start.", 8000);
         }
     }
 }
