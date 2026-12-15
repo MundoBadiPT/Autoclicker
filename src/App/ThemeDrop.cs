@@ -57,18 +57,24 @@ namespace AC
 
     /// <summary>
     /// Makes a dropdown button a toggle: clicking it while its list is open only closes the list.
-    /// (The click outside closes the list first, then the same click would press the button and open it again.)
+    /// Windows can close the list before the button's click (the click outside) or after it (when the
+    /// new list takes over), so both are handled: an open list is closed here, and a list that the same
+    /// click just closed is not opened again.
     /// </summary>
     static class DropGuard
     {
-        static Control closedBy;
+        static ToolStripDropDown open;
+        static Control openFor, closedBy;
         static int closedAt;
 
-        /// <summary>Remembers when the list closes because the button itself was clicked.</summary>
+        /// <summary>Tracks a list shown under a button.</summary>
         public static void Watch(ToolStripDropDown dd, Control anchor)
         {
+            open = dd;
+            openFor = anchor;
             dd.Closed += (s, e) =>
             {
+                if (open == dd) { open = null; openFor = null; }
                 if (e.CloseReason != ToolStripDropDownCloseReason.AppClicked || anchor.IsDisposed) return;
                 if (!anchor.ClientRectangle.Contains(anchor.PointToClient(Cursor.Position))) return;
                 closedBy = anchor;
@@ -76,10 +82,20 @@ namespace AC
             };
         }
 
-        /// <summary>True (once) when this press is the click that just closed the anchor's list: don't open it again.</summary>
+        /// <summary>
+        /// Call when the button is pressed. True means "don't open": its list was open (now closed),
+        /// or this same click just closed it.
+        /// </summary>
         public static bool JustClosed(Control anchor)
         {
-            bool hit = closedBy == anchor && unchecked(Environment.TickCount - closedAt) < 1500;
+            if (open != null && openFor == anchor)   // still open, or closing but not closed yet
+            {
+                var dd = open;
+                open = null; openFor = null; closedBy = null;
+                if (!dd.IsDisposed && dd.Visible) dd.Close(ToolStripDropDownCloseReason.CloseCalled);
+                return true;
+            }
+            bool hit = closedBy == anchor && unchecked(Environment.TickCount - closedAt) < 800;
             closedBy = null;
             return hit;
         }
