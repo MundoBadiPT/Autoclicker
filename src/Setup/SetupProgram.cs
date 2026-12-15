@@ -19,6 +19,7 @@ namespace AC
             bool uninstall = args.Any(a => a.Trim('/', '-').Equals("uninstall", StringComparison.OrdinalIgnoreCase));
             bool update = !uninstall && args.Any(a => a.Trim('/', '-').Equals("update", StringComparison.OrdinalIgnoreCase));
             bool noLaunch = update && args.Any(a => a.Trim('/', '-').Equals("nolaunch", StringComparison.OrdinalIgnoreCase));
+            if (update) Log.Info("Setup " + AppInfo.Version + " started for an update" + (noLaunch ? " (quiet)" : ""));
             bool first;
             using (var one = new System.Threading.Mutex(true, "Autoclicker.Setup.5b8e", out first))
             {
