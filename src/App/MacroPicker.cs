@@ -208,6 +208,7 @@ namespace AC
             list.Picked += k => dd.Close();
             list.Rename += k => dd.Close();
             dd.Closed += (s, e) => anchor.BeginInvoke(new Action(dd.Dispose));
+            DropGuard.Watch(dd, anchor);
             dd.Show(anchor, new Point(0, anchor.Height + Theme.S(4)));
             list.Focus();
             return dd;

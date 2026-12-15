@@ -56,6 +56,36 @@ namespace AC
     }
 
     /// <summary>
+    /// Makes a dropdown button a toggle: clicking it while its list is open only closes the list.
+    /// (The click outside closes the list first, then the same click would press the button and open it again.)
+    /// </summary>
+    static class DropGuard
+    {
+        static Control closedBy;
+        static int closedAt;
+
+        /// <summary>Remembers when the list closes because the button itself was clicked.</summary>
+        public static void Watch(ToolStripDropDown dd, Control anchor)
+        {
+            dd.Closed += (s, e) =>
+            {
+                if (e.CloseReason != ToolStripDropDownCloseReason.AppClicked || anchor.IsDisposed) return;
+                if (!anchor.ClientRectangle.Contains(anchor.PointToClient(Cursor.Position))) return;
+                closedBy = anchor;
+                closedAt = Environment.TickCount;
+            };
+        }
+
+        /// <summary>True (once) when this press is the click that just closed the anchor's list: don't open it again.</summary>
+        public static bool JustClosed(Control anchor)
+        {
+            bool hit = closedBy == anchor && unchecked(Environment.TickCount - closedAt) < 1500;
+            closedBy = null;
+            return hit;
+        }
+    }
+
+    /// <summary>
     /// The table that drops down from the theme button (and the title bar chip): every theme in a grid,
     /// dark ones first, then light ones. Big square cells with no gaps, so any spot picks a theme.
     /// </summary>
@@ -270,6 +300,7 @@ namespace AC
             table.Picked += k => dd.Close();
             table.Footer += () => dd.Close();
             dd.Closed += (s, e) => anchor.BeginInvoke(new Action(dd.Dispose));
+            DropGuard.Watch(dd, anchor);
             dd.Show(anchor, new Point(0, anchor.Height + Theme.S(4)));
             table.Focus();
             return dd;

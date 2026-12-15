@@ -3583,7 +3583,7 @@ namespace AC
 
         void ShowSlotPicker(MacroPicker anchor)
         {
-            if (recording) return;
+            if (recording || DropGuard.JustClosed(anchor)) return;
             var items = new SlotList.Item[Settings.SlotCount];
             for (int k = 0; k < items.Length; k++)
                 items[k] = new SlotList.Item { Name = cfg.SlotNames[k], Steps = cfg.Slots[k].Count, Key = cfg.SlotKeys[k] != 0 ? Settings.KeyName(cfg.SlotKeys[k]) : null };
