@@ -156,7 +156,7 @@ namespace AC
                     add("Pictures", s.ImgEnabledSet ? SessionText.Names(s.ImgEnabled) + (s.ImgEnabled.Count > 1 ? " (first found wins)" : "") : "all pictures");
                     add("Match", new[] { "Exact", "Close", "Loose" }[Math.Max(0, Math.Min(2, s.ImgLevel))] + (s.ImgOnce ? ", clicks once each time it shows" : ", keeps clicking"));
                 }
-                else if (s.Mode == 2) add("Points", s.Points.Count + (s.Points.Count == 1 ? " point" : " points") + (s.SeqShuffle ? ", shuffled" : ""));
+                else if (s.Mode == 2) add("Points", SeqModel.PointCount(s.Points) + (SeqModel.PointCount(s.Points) == 1 ? " point" : " points") + (s.SeqShuffle ? ", shuffled" : ""));
                 else if (s.Mode == 1) add("Spot", s.X < 0 ? "not set" : s.X + ", " + s.Y);
                 add("Speed", s.SpeedText() + ", " + new[] { "Left", "Right", "Middle" }[Math.Max(0, Math.Min(2, s.Button))] + (s.Double ? " double click" : " click"));
             }

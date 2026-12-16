@@ -316,6 +316,7 @@ namespace AC
         List<MacroStep> stepSnap = new List<MacroStep>();
         int lastEditTick, lastEditRow = -1;
         int startStepOverride = -1;          // "Play from here"
+        int seqStartOverride = -1, seqTestOverride = -1;   // Sequence: play from this row / test this row once
         MacroStep testStepOverride;          // "Test this step"
         InfoLabel bgInfo;
 
@@ -360,8 +361,8 @@ namespace AC
         ToggleSwitch tglDouble, tglLimit;
 
         // Sequence tab
-        TextLabel seqInfo;
-        PillButton btnAdd, btnShow, btnClear;
+
+        PillButton btnAdd, btnShow, btnSeqMore;
         ScrollList pointList;
 
         // Settings tab
@@ -2313,8 +2314,8 @@ namespace AC
                 string verb = m == 2 ? "click"
                             : tglHold.Checked ? btn + "-click and hold " + Num(stepHold.Value, "0.#") + " s"
                             : tglDouble.Checked ? btn + " double-click" : btn + "-click";
-                int n = cfg.Points.Count(p => !p.Off), tn = targets.Count == 0 ? 0 : ActiveTargetCount();
-                if (m == 2 && cfg.Points.Count == 0) return "Add points in the **Sequence** tab, then press Start.";
+                int n = cfg.Points.Where((p, k) => !p.IsGroup && SeqModel.Plays(cfg.Points, k)).Count(), tn = targets.Count == 0 ? 0 : ActiveTargetCount();
+                if (m == 2 && SeqModel.PointCount(cfg.Points) == 0) return "Add points in the **Sequence** tab, then press Start.";
                 if (m == 2 && n == 0) return "Every point is off. Turn one on in the **Sequence** tab.";
                 if (m == 3 && tn == 0) return "Capture a picture in the **Image** tab, then press Start.";
                 what = m == 0 ? verb + " wherever your mouse is"
@@ -2396,7 +2397,7 @@ namespace AC
             }
             else
             {
-                int n = cfg.Points.Count;
+                int n = SeqModel.PointCount(cfg.Points);
                 int tn = targets.Count == 0 ? 0 : ActiveTargetCount();
                 int sn = cfg.Steps.Count;
                 coordLbl.Text = m == 4 ? (sn == 0 ? "No steps yet. Add some in the Macro tab" : "Plays " + sn + (sn == 1 ? " step" : " steps") + " in order")
@@ -2419,15 +2420,16 @@ namespace AC
         /// <summary>"5 points, 1 off, in order" for the Click tab.</summary>
         string SeqLine()
         {
-            int n = cfg.Points.Count, off = cfg.Points.Count(p => p.Off);
-            return n + (n == 1 ? " point" : " points") + (off > 0 ? ", " + off + " off" : "") + (cfg.SeqShuffle ? ", random order" : ", clicked in order");
+            int n = SeqModel.PointCount(cfg.Points), off = cfg.Points.Count(p => !p.IsGroup && p.Off);
+            return n + (n == 1 ? " point" : " points") + (off > 0 ? ", " + off + " off" : "") + ", " + OrderNames[Math.Max(0, Math.Min(3, cfg.SeqOrder))].ToLowerInvariant()
+                + (Math.Abs(cfg.SeqSpeed - 1) > 0.01 ? ", " + SpeedText(cfg.SeqSpeed) : "");
         }
 
         void UpdateModeLbl()
         {
             if (modeLbl == null || segMode == null) return;
             int m = segMode.SelectedIndex;
-            int n = cfg.Points.Count;
+            int n = SeqModel.PointCount(cfg.Points);
             string mode = m == 3 ? "Find image" : m == 2 ? "Sequence, " + n + (n == 1 ? " point" : " points") : m == 1 ? "Fixed spot" : "Follow mouse";
             string speed = segUnit.SelectedIndex == 0 ? Num(stepSpeed.Value, "0.#") + " per second" : "every " + Num(stepSpeed.Value, "#,##0") + " ms";
             int sc = cfg.Steps.Count;
@@ -2478,55 +2480,100 @@ namespace AC
 
         // ---------------- Sequence tab ----------------
 
-        List<Point> PointsOnScreen() { return cfg.Points.Select(p => new Point(p.X, p.Y)).ToList(); }
+        /// <summary>The spots of the points (keys and groups have none), for the pick overlay.</summary>
+        List<Point> PointsOnScreen() { return cfg.Points.Where(p => p.HasSpot).Select(p => new Point(p.X, p.Y)).ToList(); }
 
-        void MovePoints(int from, int to)
+        /// <summary>A row's place among PointsOnScreen (-1 if it has no spot).</summary>
+        int SpotSlot(int row)
+        {
+            if (row < 0 || row >= cfg.Points.Count || !cfg.Points[row].HasSpot) return -1;
+            return cfg.Points.Take(row).Count(p => p.HasSpot);
+        }
+
+        /// <summary>
+        /// Moves rows (the picked ones, if the dragged row is one of them). A group moves with its points.
+        /// A point dropped right under a group or one of its points joins that group; dropped elsewhere it leaves it.
+        /// </summary>
+        void MovePoints(int from, int to) { MovePoints(from, to, pointList); }
+
+        void MovePoints(int from, int to, ScrollList list)
         {
             if (ClickEngine.IsRunning) return;
             var pts = cfg.Points;
             if (from < 0 || from >= pts.Count) return;
-            var pick = pointList.Selected.ToList();
-            List<ClickPoint> moved;
-            if (pick.Count > 1 && pick.Contains(from))
+            var pick = list != null ? list.Selected.ToList() : new List<int>();
+            if (!(pick.Count > 1 && pick.Contains(from))) pick = new List<int> { from };
+            // a group takes its points along
+            var rows = new SortedSet<int>(pick);
+            foreach (int k in pick.ToList()) if (pts[k].IsGroup) foreach (int mbr in SeqModel.Members(pts, k)) rows.Add(mbr);
+            var moved = rows.Select(k => pts[k]).ToList();
+            var rest = pts.Where((x, k) => !rows.Contains(k)).ToList();
+            // 'to' is where the dragged row would end up if it moved alone: the row right above it there is the anchor,
+            // and everything that moves goes right under the anchor (rows that move along aren't anchors)
+            to = Math.Max(0, Math.Min(pts.Count - 1, to));
+            int a = to > from ? to : to - 1;
+            while (a >= 0 && rows.Contains(a)) a--;
+            if (to > from && a < from) return;   // dropped inside its own group: nothing moves
+            int at = a < 0 ? 0 : rest.IndexOf(pts[a]) + 1;
+            if (moved.Any(p => p.IsGroup))
             {
-                moved = pick.Select(k => pts[k]).ToList();
-                var rest = pts.Where((x, k) => !pick.Contains(k)).ToList();
-                rest.InsertRange(Math.Max(0, Math.Min(rest.Count, to - pick.IndexOf(from))), moved);
-                pts.Clear(); pts.AddRange(rest);
+                // a group never lands inside another group: it goes before or after that whole group
+                if (to < from) { while (at > 0 && at < rest.Count && rest[at].Grouped) at--; }
+                else { while (at < rest.Count && rest[at].Grouped) at++; }
             }
-            else
-            {
-                var p = pts[from];
-                pts.RemoveAt(from);
-                pts.Insert(Math.Max(0, Math.Min(pts.Count, to)), p);
-                moved = new List<ClickPoint> { p };
-            }
+            rest.InsertRange(at, moved);
+            // join or leave groups by where they landed
+            var above = at > 0 ? rest[at - 1] : null;
+            bool intoGroup = above != null && (above.IsGroup || above.Grouped);
+            foreach (var p in moved) if (!p.IsGroup && !(p.Grouped && moved.Contains(GroupRowOf(moved, p)))) p.Grouped = intoGroup;
+            pts.Clear(); pts.AddRange(rest);
+            SeqModel.Normalize(pts);
             RebuildPoints();
             var idx = moved.Select(x => pts.IndexOf(x)).ToList();
-            if (idx.Count > 1) pointList.SetSelection(idx);
+            if (list != null && idx.Count > 1) list.SetSelection(idx);
             pointList.ScrollTo(idx[0]);
             CollectSettings();
             cfg.Save();
         }
 
+        /// <summary>The group row of a point inside a list of rows (null if none there).</summary>
+        static ClickPoint GroupRowOf(List<ClickPoint> rows, ClickPoint p)
+        {
+            int i = rows.IndexOf(p);
+            for (int k = i - 1; k >= 0; k--) { if (rows[k].IsGroup) return rows[k]; if (!rows[k].Grouped) return null; }
+            return null;
+        }
+
         void DeletePoints(List<int> which)
         {
             if (ClickEngine.IsRunning || which.Count == 0) return;
-            var keep = cfg.Points.Where((x, k) => !which.Contains(k)).ToList();
-            cfg.Points.Clear();
-            cfg.Points.AddRange(keep);
+            var pts = cfg.Points;
+            // a deleted group lets its points go (they stay, out of any group)
+            foreach (int k in which) if (k >= 0 && k < pts.Count && pts[k].IsGroup) foreach (int mbr in SeqModel.Members(pts, k)) pts[mbr].Grouped = false;
+            int groups = which.Count(k => k >= 0 && k < pts.Count && pts[k].IsGroup);
+            var keep = pts.Where((x, k) => !which.Contains(k)).ToList();
+            pts.Clear();
+            pts.AddRange(keep);
+            SeqModel.Normalize(pts);
             RebuildPoints();
             CollectSettings();
             cfg.Save();
-            Flash(which.Count == 1 ? "Removed point " + (which[0] + 1) : "Removed " + which.Count + " points");
+            int n = which.Count - groups;
+            Flash((n > 0 ? (n == 1 ? "Removed 1 point" : "Removed " + n + " points") : "Removed the group") + (groups > 0 && n > 0 ? " and " + groups + (groups == 1 ? " group" : " groups") : "") + ". Ctrl+Z brings it back.");
         }
 
         void AddPoints()
         {
             if (ClickEngine.IsRunning) return;
-            var added = WithWindowHidden(() => PickOverlay.PickMany(PointsOnScreen()));
+            var pics = new List<string>();
+            var added = WithWindowHidden(() =>
+            {
+                var l = PickOverlay.PickMany(PointsOnScreen());
+                if (l.Count > 0 && cfg.PointPictures) { System.Threading.Thread.Sleep(120); foreach (var p in l) pics.Add(PointPics.Capture(p)); }
+                return l;
+            });
             if (added.Count == 0) return;
-            foreach (var p in added) cfg.Points.Add(new ClickPoint { X = p.X, Y = p.Y, Button = 0 });
+            for (int k = 0; k < added.Count; k++) cfg.Points.Add(new ClickPoint { X = added[k].X, Y = added[k].Y, Button = 0, Pic = k < pics.Count ? pics[k] : "" });
             segMode.SelectedIndex = 2;
             RebuildPoints();
             pointList.ScrollToEnd();
@@ -2537,19 +2584,23 @@ namespace AC
 
         void AddPointAt(Point p)
         {
-            cfg.Points.Add(new ClickPoint { X = p.X, Y = p.Y, Button = 0 });
+            cfg.Points.Add(new ClickPoint { X = p.X, Y = p.Y, Button = 0, Pic = cfg.PointPictures ? PointPics.Capture(p) : "" });
             segMode.SelectedIndex = 2;
             RebuildPoints();
             pointList.ScrollToEnd();
-            Marker.Ping(p, cfg.Points.Count.ToString());
-            Flash("Added point " + cfg.Points.Count);
+            int num = SeqModel.PointCount(cfg.Points);
+            Marker.Ping(p, num.ToString());
+            Flash("Added point " + num);
             CollectSettings();
             cfg.Save();
         }
 
+        int[] showRows = new int[0];
+
         void StartShowAll()
         {
-            if (cfg.Points.Count == 0) return;
+            showRows = Enumerable.Range(0, cfg.Points.Count).Where(i => cfg.Points[i].HasSpot).ToArray();
+            if (showRows.Length == 0) return;
             showIdx = 0;
             showTimer.Start();
             ShowNextPoint();
@@ -2557,39 +2608,24 @@ namespace AC
 
         void ShowNextPoint()
         {
-            if (showIdx >= cfg.Points.Count) { showTimer.Stop(); return; }
-            var p = cfg.Points[showIdx];
-            Marker.Ping(new Point(p.X, p.Y), (showIdx + 1).ToString());
+            if (showIdx >= showRows.Length || showRows[showIdx] >= cfg.Points.Count) { showTimer.Stop(); return; }
+            int row = showRows[showIdx];
+            var p = cfg.Points[row];
+            Marker.Ping(new Point(p.X, p.Y), SeqModel.Numbers(cfg.Points)[row].ToString());
             showIdx++;
         }
 
         void ClearPoints()
         {
-            if (!clearArmed)
-            {
-                clearArmed = true;
-                btnClear.Text = "Sure?";
-                btnClear.Danger = true;
-                btnClear.Invalidate();
-                clearTimer.Start();
-                return;
-            }
-            DisarmClear();
+            if (ClickEngine.IsRunning || cfg.Points.Count == 0) return;
             cfg.Points.Clear();
             RebuildPoints();
-            Flash("Sequence cleared");
+            Flash("Sequence cleared. Ctrl+Z brings it back.");
             CollectSettings();
             cfg.Save();
         }
 
-        void DisarmClear()
-        {
-            clearTimer.Stop();
-            clearArmed = false;
-            btnClear.Text = "Clear";
-            btnClear.Danger = false;
-            btnClear.Invalidate();
-        }
+        void DisarmClear() { clearTimer.Stop(); clearArmed = false; }
 
         // ---------------- Macro tab (keyboard macro) ----------------
 
@@ -3170,6 +3206,7 @@ namespace AC
                 if (keyData == (Keys.Control | Keys.A)) { pointList.SelectAll(); return true; }
                 if (keyData == Keys.Delete && pointList.SelectedCount > 0) { DeletePoints(pointList.Selected.ToList()); return true; }
                 if (keyData == Keys.Escape && pointList.SelectedCount > 0) { pointList.ClearSelection(); return true; }
+                if (SeqKey(keyData, pointList)) return true;
             }
             if (pages[TabKeys].Visible && listKeys)
             {
@@ -3746,7 +3783,12 @@ namespace AC
                 return Rectangle.FromLTRB(a.X, a.Y, Math.Max(a.X + 1, b.X), Math.Max(a.Y + 1, b.Y));
             };
             if (cfg.X != -1 || cfg.Y != -1) { var q = m(cfg.X, cfg.Y); cfg.X = q.X; cfg.Y = q.Y; }   // -1, -1 = no fixed spot yet
-            foreach (var p in cfg.Points) { var q = m(p.X, p.Y); p.X = q.X; p.Y = q.Y; }
+            foreach (var p in cfg.Points)
+            {
+                if (p.IsGroup) continue;
+                var q = m(p.X, p.Y); p.X = q.X; p.Y = q.Y;
+                if (p.Kind == 2) { q = m(p.X2, p.Y2); p.X2 = q.X; p.Y2 = q.Y; }
+            }
             foreach (var slot in cfg.Slots)
                 foreach (var st in slot)
                 {
@@ -3826,7 +3868,11 @@ namespace AC
             int mode = segMode.SelectedIndex;
             if (mode == 1) list.Add(new Spot(new Point(cfg.X, cfg.Y), "F", SpotFixed));
             if (mode == 2 || mode == 1 || pages[TabSequence].Visible)
-                for (int i = 0; i < cfg.Points.Count; i++) list.Add(new Spot(new Point(cfg.Points[i].X, cfg.Points[i].Y), (i + 1).ToString(), Theme.Accent1));
+            {
+                var nums = SeqModel.Numbers(cfg.Points);
+                for (int i = 0; i < cfg.Points.Count; i++)
+                    if (cfg.Points[i].HasSpot) list.Add(new Spot(new Point(cfg.Points[i].X, cfg.Points[i].Y), nums[i].ToString(), Theme.Accent1));
+            }
             if (mode == 4 || pages[TabKeys].Visible)
                 for (int i = 0; i < cfg.Steps.Count; i++)
                 {
@@ -3889,13 +3935,16 @@ namespace AC
                     for (int k = 0; k < 3; k++) items.Add(I(new Point(cfg.X, cfg.Y), "F", btn + " click at " + cfg.X + ", " + cfg.Y, gap));
                     break;
                 case 2:
+                {
+                    var nums = SeqModel.Numbers(cfg.Points);
                     for (int i = 0; i < cfg.Points.Count; i++)
                     {
                         var p = cfg.Points[i];
-                        if (p.Off) continue;
-                        string what = "Point " + (i + 1) + (string.IsNullOrEmpty(p.Name) ? "" : " (" + p.Name + ")") + ": " + PointRow.ClickText(p) + (p.Times > 1 ? " \u00d7" + p.Times : "");
-                        items.Add(I(new Point(p.X, p.Y), (i + 1).ToString(), what, gap * Math.Max(1, p.Times) + p.ExtraMs));
+                        if (!p.HasSpot || !SeqModel.Plays(cfg.Points, i)) continue;
+                        string what = "Point " + nums[i] + (string.IsNullOrEmpty(p.Name) ? "" : " (" + p.Name + ")") + ": " + PointRow.ClickText(p) + (p.Times > 1 ? " \u00d7" + p.Times : "");
+                        items.Add(I(new Point(p.X, p.Y), nums[i].ToString(), what, gap * Math.Max(1, p.Times) + p.ExtraMs));
                     }
+                }
                     break;
                 case 3:
                     Flash("Find image: use the test button on each picture (Image tab) to see where it's found");
@@ -4369,7 +4418,7 @@ namespace AC
             else if (ClickEngine.TouchPaused) { text = "Paused \u00b7 you're using the mouse"; dot = Color.FromArgb(255, 196, 77); }
             else if (ClickEngine.DebugWaiting) { text = "Step by step \u00b7 " + Settings.KeyName(cfg.HkPause) + " runs step " + (ClickEngine.DebugIndex + 1); dot = Theme.Accent2; }
             else if (MacroUi) text = RunLabel() + "Step " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + runStepCount + RunNote(ClickEngine.CurrentPoint) + " \u00b7 round " + (ClickEngine.Rounds + 1);
-            else if (seq) text = "Point " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + "/" + cfg.Points.Count + " \u00b7 " + count + " " + cap;
+            else if (seq) text = "Point " + SeqPointNo(ClickEngine.CurrentPoint) + "/" + SeqModel.PointCount(cfg.Points) + " \u00b7 " + count + " " + cap;
             else if (segMode.SelectedIndex == 3) text = "Finding images \u00b7 " + ClickEngine.Finds + " found";
             else text = "Clicking \u00b7 " + count + " " + cap;
             if (!note && wait <= 0 && !ClickEngine.Paused && !ClickEngine.AwayPaused && ClickEngine.BreakMsLeft < 0 && !ClickEngine.TouchPaused) text += LeftText();
@@ -5267,14 +5316,16 @@ namespace AC
                     return;
                 }
             }
-            if (cfg.Mode == 2 && !macro && cfg.Points.Count > 0 && cfg.Points.All(p => p.Off))
+            int seqTest = seqTestOverride, seqStart = seqStartOverride;
+            seqTestOverride = -1; seqStartOverride = -1;
+            if (cfg.Mode == 2 && !macro && seqTest < 0 && SeqModel.PointCount(cfg.Points) > 0 && SeqModel.Blocks(cfg.Points).All(b => b.Items.Count == 0))
             {
                 Flash("Every point is turned off. Turn one on in the Sequence tab.");
                 if (Visible) SelectTab(1);
                 else TrayNote("Every point is off", "Open " + AppInfo.Name + " and turn a point on in the Sequence tab.");
                 return;
             }
-            if (cfg.Mode == 2 && !macro && cfg.Points.Count == 0)
+            if (cfg.Mode == 2 && !macro && SeqModel.PointCount(cfg.Points) == 0)
             {
                 Flash("Add some points first (Add points or F8)");
                 if (Visible) SelectTab(1);
@@ -5337,14 +5388,18 @@ namespace AC
                 X = cfg.X,
                 Y = cfg.Y,
                 Button = cfg.Button,
-                Points = SequenceJob(),
+                Seq = SeqModel.Blocks(cfg.Points, seqTest),
+                SeqOrder = cfg.SeqOrder,
+                SeqSpeed = cfg.SeqSpeed,
+                SeqStart = seqStart,
+                SeqTest = seqTest >= 0,
                 SeqGapMs = cfg.SeqGapMs,
                 SeqShuffle = cfg.SeqShuffle,
                 Double = cfg.Double,
                 IntervalMs = IntervalMs(),
                 IntervalMaxMs = cfg.Mode == 4 ? 0 : IntervalMaxMs(),
                 MaxClicks = cfg.Mode == 2 || macro || testStep != null ? 0 : limit,
-                MaxRounds = testStep != null || rescueOnceNext ? 1 : cfg.Mode == 2 || macro ? first(limit, macro ? own.Rounds : 0) : 0,
+                MaxRounds = testStep != null || rescueOnceNext || seqTest >= 0 ? 1 : cfg.Mode == 2 || macro ? first(limit, macro ? own.Rounds : 0) : 0,
                 MaxFinds = own.Finds,
                 Glide = cfg.Glide,
                 KeepAwake = cfg.KeepAwake,
@@ -5478,9 +5533,12 @@ namespace AC
                 stepRounds.Locked = run || !tglRounds.Checked;
                 stepSeqGap.Locked = run;
                 segOrder.Locked = run;
+                btnSeqSpeed.Locked = run;
+                seqPicker.Locked = run || recording;
+                UpdateSeqButtons();
             }
-            btnShow.Locked = n == 0;
-            btnClear.Locked = run || n == 0;
+            btnShow.Locked = !cfg.Points.Any(p => p.HasSpot);
+            btnSeqMore.Locked = run || recording;
             foreach (var r in pointList.Rows) ((SkControl)r).Locked = run;
             LockSessions(run);
             btnCapture.Locked = run;
@@ -5760,7 +5818,7 @@ namespace AC
                 else if (seq)
                 {
                     int cp = Math.Max(0, ClickEngine.CurrentPoint);
-                    status = "Point " + (cp + 1) + " of " + cfg.Points.Count + "  ·  round " + (ClickEngine.Rounds + 1);
+                    status = "Point " + SeqPointNo(cp) + " of " + SeqModel.PointCount(cfg.Points) + "  ·  round " + (ClickEngine.Rounds + 1) + (cfg.LimitOn ? " of " + Num(cfg.Limit, "#,##0") : "");
                 }
                 else if (segMode.SelectedIndex == 3)
                 {
@@ -5786,6 +5844,7 @@ namespace AC
             else if (lastEnd == EndReason.Picture) status = "Stopped: your stop picture appeared.";
             else if (lastEnd == EndReason.Counter) status = "Done! The counter reached its number.";
             else if (lastEnd == EndReason.MacroStop) status = "Done! A Stop step ended the macro.";
+            else if (lastEnd == EndReason.ColorMiss) { status = "Stopped: a point's color didn't show up in time."; sc = Color.FromArgb(255, 196, 77); }
             else if (lastEnd == EndReason.Error) { status = "Stopped by an error. Settings > Open logs"; sc = Theme.Danger1; }
             else if (lastEnd == EndReason.Frozen) { status = "Crash guard: the app froze, so the run stopped."; sc = Color.FromArgb(255, 196, 77); }
             else status = "Stopped. Press Start or " + startKey + " to go again.";
@@ -5801,12 +5860,11 @@ namespace AC
             int active = running && seq && wait == 0 ? ClickEngine.CurrentPoint : -1;
             if (active != lastActive)
             {
-                var rows = pointList.Rows;
-                for (int i = 0; i < rows.Count; i++) ((PointRow)rows[i]).Active = i == active;
-                if (active >= 0 && pages[1].Visible) pointList.ScrollTo(active);
-                if (pointMap != null) SetMapHighlight(active);
+                ShowActivePoint(active);
                 lastActive = active;
             }
+            UpdateSeqLive(running && seq, wait);
+            TrackSeqUndo();
             int activeStep = running && runMacro && runSlot == cfg.CurSlot && wait == 0 ? ClickEngine.CurrentPoint : -1;
             if (activeStep != lastActiveStep)
             {
@@ -5828,7 +5886,7 @@ namespace AC
                 string mStatus = status;
                 if (running && wait == 0 && !pz)
                     mStatus = (MacroUi ? RunLabel() + "Step " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + " of " + runStepCount
-                            : seq ? "Point " + (Math.Max(0, ClickEngine.CurrentPoint) + 1) + " of " + cfg.Points.Count
+                            : seq ? "Point " + SeqPointNo(ClickEngine.CurrentPoint) + " of " + SeqModel.PointCount(cfg.Points)
                             : "Running") + LeftText();
                 else if (pz) mStatus = ClickEngine.AwayPaused ? "Paused  \u00b7  game not in front"
                                      : ClickEngine.BreakMsLeft >= 0 ? "Break  \u00b7  back in " + Dur(ClickEngine.BreakMsLeft + 999)

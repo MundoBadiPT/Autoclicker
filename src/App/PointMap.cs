@@ -17,6 +17,7 @@ namespace AC
     class PointMap : SkControl
     {
         List<ClickPoint> pts = new List<ClickPoint>();
+        int[] nums = new int[0];
         int hi = -1;
         Group hov;
         RectangleF view;          // the desktop area to show; empty = fit the points
@@ -34,7 +35,21 @@ namespace AC
         /// <summary>Pretend screens, for the render check on a machine with one screen.</summary>
         public static Rectangle[] TestScreens { get; set; }
 
-        public void SetPoints(List<ClickPoint> p) { pts = p ?? new List<ClickPoint>(); hov = null; Invalidate(); }
+        public void SetPoints(List<ClickPoint> p) { pts = p ?? new List<ClickPoint>(); nums = SeqModel.Numbers(pts); hov = null; if (sel >= pts.Count) sel = -1; Invalidate(); }
+
+        /// <summary>The big map in the editor: drag a point to move it, arrow keys nudge the picked one.</summary>
+        public bool Editable;
+        int sel = -1, dragPt = -1;
+        Point dragFrom;
+        bool movedPt;
+        /// <summary>The picked point (arrow keys nudge it), -1 for none.</summary>
+        public int Picked { get { return sel; } set { if (sel != value) { sel = value; Invalidate(); } } }
+        /// <summary>A point was dragged or nudged to a new spot (its row). Already changed in the list.</summary>
+        public event Action<int> PointMoved;
+        /// <summary>A drag of a point is going on (don't rebuild the map).</summary>
+        public bool Dragging { get { return dragPt >= 0; } }
+        /// <summary>How far the run is (0 to 1) as a bar at the bottom, -1 for none.</summary>
+        public float Progress = -1;
         /// <summary>The point to light up (a hovered row, or the one being clicked now). -1 for none.</summary>
         public int Highlight { get { return hi; } set { if (hi != value) { hi = value; Invalidate(); } } }
 
@@ -93,8 +108,10 @@ namespace AC
         /// <summary>The area around the points, with some room around them. A lone point gets a screen-sized area.</summary>
         public RectangleF PointsArea()
         {
-            if (pts.Count == 0) return Desk;
-            float x0 = pts.Min(p => p.X), y0 = pts.Min(p => p.Y), x1 = pts.Max(p => p.X), y1 = pts.Max(p => p.Y);
+            var sp = pts.Where(p => p.HasSpot).ToList();
+            if (sp.Count == 0) return Desk;
+            float x0 = sp.Min(p => p.X), y0 = sp.Min(p => p.Y), x1 = sp.Max(p => p.X), y1 = sp.Max(p => p.Y);
+            foreach (var p in sp.Where(p => p.Kind == 2)) { x0 = Math.Min(x0, p.X2); y0 = Math.Min(y0, p.Y2); x1 = Math.Max(x1, p.X2); y1 = Math.Max(y1, p.Y2); }
             var r = RectangleF.FromLTRB(x0, y0, x1, y1);
             float mw = 480, mh = 270;   // at least this much of the screen, so a few close points aren't blown up
             if (r.Width < mw) r.Inflate((mw - r.Width) / 2f, 0);
@@ -157,6 +174,7 @@ namespace AC
             float s = Mark;
             for (int i = 0; i < pts.Count; i++)
             {
+                if (!pts[i].HasSpot) continue;
                 var q = Map(pts[i].X, pts[i].Y);
                 Group g = null;
                 foreach (var c in list)
@@ -183,9 +201,9 @@ namespace AC
         static float TextWidth(string t, Font f) { return TextRenderer.MeasureText(t, f, Size.Empty, TextFormatFlags.NoPadding).Width; }
 
         /// <summary>"4", "3-5" (a run), "2, 7", or "2 +3".</summary>
-        static string Label(Group g)
+        string Label(Group g)
         {
-            var m = g.Members;
+            var m = g.Members.Select(i => nums.Length > i ? nums[i] - 1 : i).ToList();
             if (m.Count == 1) return (m[0] + 1).ToString(CultureInfo.CurrentCulture);
             bool run = true;
             for (int i = 1; i < m.Count; i++) if (m[i] != m[i - 1] + 1) { run = false; break; }
@@ -213,6 +231,20 @@ namespace AC
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
+            if (dragPt >= 0 && dragPt < pts.Count)
+            {
+                if (!movedPt && Math.Abs(e.X - dragFrom.X) + Math.Abs(e.Y - dragFrom.Y) > 3) movedPt = true;
+                if (movedPt)
+                {
+                    Fit();
+                    var d = Unmap(e.Location);
+                    pts[dragPt].X = (int)Math.Round(d.X);
+                    pts[dragPt].Y = (int)Math.Round(d.Y);
+                    Cursor = Cursors.SizeAll;
+                    Invalidate();
+                    return;
+                }
+            }
             if (panning && Big)
             {
                 if (Math.Abs(e.X - downAt.X) + Math.Abs(e.Y - downAt.Y) > 3) dragged = true;
@@ -240,6 +272,16 @@ namespace AC
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            if (Big && Editable && e.Button == MouseButtons.Left)
+            {
+                var g = At(e.Location);
+                if (g != null && (g.Members.Count == 1 || g.SameSpot))
+                {
+                    dragPt = g.Members[0]; dragFrom = e.Location; movedPt = false; sel = dragPt; Invalidate();
+                    base.OnMouseDown(e);
+                    return;
+                }
+            }
             if (Big && e.Button == MouseButtons.Left) { panning = true; dragged = false; downAt = e.Location; downView = ShownArea(); }
             base.OnMouseDown(e);
         }
@@ -247,6 +289,19 @@ namespace AC
         protected override void OnMouseUp(MouseEventArgs e)
         {
             panning = false;
+            if (dragPt >= 0)
+            {
+                int k = dragPt;
+                dragPt = -1;
+                if (movedPt)
+                {
+                    movedPt = false;
+                    Cursor = Cursors.Default;
+                    base.OnMouseUp(new MouseEventArgs(MouseButtons.None, 0, e.X, e.Y, 0));
+                    var h = PointMoved; if (h != null) h(k);
+                    return;
+                }
+            }
             if (dragged) { dragged = false; Cursor = Cursors.Default; base.OnMouseUp(new MouseEventArgs(MouseButtons.None, 0, e.X, e.Y, 0)); return; }
             base.OnMouseUp(e);
         }
@@ -316,6 +371,26 @@ namespace AC
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
+            if (Big && Editable && sel >= 0 && sel < pts.Count && pts[sel].HasSpot && (e.Modifiers == Keys.None || e.Modifiers == Keys.Shift))
+            {
+                int step = e.Shift ? 10 : 1, dx = 0, dy = 0;
+                switch (e.KeyCode)
+                {
+                    case Keys.Left: dx = -step; break;
+                    case Keys.Right: dx = step; break;
+                    case Keys.Up: dy = -step; break;
+                    case Keys.Down: dy = step; break;
+                }
+                if (dx != 0 || dy != 0)
+                {
+                    pts[sel].X += dx; pts[sel].Y += dy;
+                    Invalidate();
+                    var h = PointMoved; if (h != null) h(sel);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.KeyCode == Keys.Escape) { sel = -1; Invalidate(); e.Handled = true; return; }
+            }
             if (Big && e.Modifiers == Keys.None)
             {
                 var mid = new Point(Width / 2, Height / 2);
@@ -334,7 +409,7 @@ namespace AC
 
         protected override bool IsInputKey(Keys k)
         {
-            if (Big && (k == Keys.Left || k == Keys.Right || k == Keys.Up || k == Keys.Down)) return true;
+            if (Big && ((k & Keys.KeyCode) == Keys.Left || (k & Keys.KeyCode) == Keys.Right || (k & Keys.KeyCode) == Keys.Up || (k & Keys.KeyCode) == Keys.Down)) return true;
             return base.IsInputKey(k);
         }
 
@@ -365,7 +440,7 @@ namespace AC
                             StringAlignment.Near, StringAlignment.Near);
                 }
 
-            if (pts.Count == 0)
+            if (!pts.Any(p => p.HasSpot))
             {
                 g.Clip = clip;
                 Theme.DrawText(g, "Your points show up here", Theme.F(Big ? 13f : 10.5f), Theme.Faint, r);
@@ -375,7 +450,7 @@ namespace AC
 
             // the path, in order (dotted when the order is shuffled)
             var on = new List<PointF>();
-            for (int i = 0; i < pts.Count; i++) if (!pts[i].Off) on.Add(Map(pts[i].X, pts[i].Y));
+            for (int i = 0; i < pts.Count; i++) if (pts[i].HasSpot && SeqModel.Plays(pts, i)) on.Add(Map(pts[i].X, pts[i].Y));
             if (on.Count > 1)
                 using (var pen = new Pen(Theme.Fade(Theme.Accent1, 0.75f), Theme.SF(Big ? 2f : 1.5f)))
                 {
@@ -383,11 +458,34 @@ namespace AC
                     g.DrawLines(pen, on.ToArray());
                 }
 
+            // drags: an arrow to where they end
+            using (var pen = new Pen(Theme.Fade(Theme.Accent2, 0.85f), Theme.SF(Big ? 2f : 1.4f)))
+            {
+                pen.CustomEndCap = new AdjustableArrowCap(Big ? 4 : 3, Big ? 5 : 4);
+                pen.DashStyle = DashStyle.Dash;
+                for (int i = 0; i < pts.Count; i++)
+                    if (pts[i].Kind == 2) g.DrawLine(pen, Map(pts[i].X, pts[i].Y), Map(pts[i].X2, pts[i].Y2));
+            }
+            // spread: the circle a point clicks inside
+            if (Big)
+                using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.16f)))
+                using (var pen = new Pen(Theme.Fade(Theme.Accent1, 0.6f), 1f))
+                    for (int i = 0; i < pts.Count; i++)
+                    {
+                        if (!pts[i].HasSpot || pts[i].Spread <= 0) continue;
+                        var q = Map(pts[i].X, pts[i].Y);
+                        float rr = pts[i].Spread * sc;
+                        if (rr < 2) continue;
+                        g.FillEllipse(b, q.X - rr, q.Y - rr, rr * 2, rr * 2);
+                        g.DrawEllipse(pen, q.X - rr, q.Y - rr, rr * 2, rr * 2);
+                    }
+
             // the exact spots, as small dots, so a group still shows where its points are
             if (Big)
                 using (var b = new SolidBrush(Theme.Fade(Theme.Text, 0.6f)))
                     for (int i = 0; i < pts.Count; i++)
                     {
+                        if (!pts[i].HasSpot) continue;
                         var q = Map(pts[i].X, pts[i].Y);
                         float d = Theme.SF(3);
                         g.FillRectangle(b, q.X - d / 2f, q.Y - d / 2f, d, d);
@@ -398,8 +496,8 @@ namespace AC
             foreach (var grp in groups)
                 {
                     var box = grp.Box;
-                    bool lit = grp.Members.Contains(hi) || SameGroup(grp, hov);
-                    bool allOff = grp.Members.All(i => pts[i].Off);
+                    bool lit = grp.Members.Contains(hi) || SameGroup(grp, hov) || grp.Members.Contains(sel);
+                    bool allOff = grp.Members.All(i => !SeqModel.Plays(pts, i));
                     if (allOff) using (var b = new SolidBrush(Theme.SwitchOff)) g.FillRectangle(b, box);
                     else if (lit) using (var b = new SolidBrush(Theme.Accent2)) g.FillRectangle(b, box);
                     else using (var b = Theme.Grad(box, false)) g.FillRectangle(b, box);
@@ -414,6 +512,7 @@ namespace AC
                     if (Big && grp.Members.Count == 1)
                     {
                         string name = pts[grp.Members[0]].Name;
+                        if (string.IsNullOrEmpty(name) && pts[grp.Members[0]].Kind != 0) name = SeqModel.ActionText(pts[grp.Members[0]]);
                         if (!string.IsNullOrEmpty(name))
                             Theme.DrawText(g, name, nameFont, Theme.Text, new RectangleF(box.Right + Theme.SF(5), box.Y - Theme.SF(2), Theme.SF(160), box.Height + Theme.SF(4)), StringAlignment.Near);
                     }
@@ -421,6 +520,13 @@ namespace AC
 
             g.Clip = clip;
             Caption(g);
+            if (Progress >= 0)
+            {
+                float bh = Theme.SF(Big ? 4 : 3);
+                var bar = new RectangleF(1, Height - 1 - bh, (Width - 2) * Math.Min(1f, Progress), bh);
+                using (var b = new SolidBrush(Theme.Fade(Theme.Track, 0.9f))) g.FillRectangle(b, 1, Height - 1 - bh, Width - 2, bh);
+                if (bar.Width > 0.5f) using (var b = Theme.Grad(bar, false)) g.FillRectangle(b, bar);
+            }
             Frame(g, r);
         }
 
@@ -439,6 +545,8 @@ namespace AC
             }
         }
 
+        int Num(int row) { return row >= 0 && row < nums.Length ? nums[row] : row + 1; }
+
         /// <summary>A line at the bottom about what's under the mouse.</summary>
         void Caption(Graphics g)
         {
@@ -449,11 +557,12 @@ namespace AC
                 if (m.Count == 1)
                 {
                     var p = pts[m[0]];
-                    t = (m[0] + 1) + (string.IsNullOrEmpty(p.Name) ? "" : "  " + p.Name) + "  ·  " + p.X + ", " + p.Y + (p.Off ? "  ·  off" : "");
+                    t = Num(m[0]) + (string.IsNullOrEmpty(p.Name) ? "" : "  " + p.Name) + "  ·  " + SeqModel.ActionText(p) + "  ·  " + p.X + ", " + p.Y + (p.Off ? "  ·  off" : "")
+                        + (Big && Editable ? "  ·  drag to move it" : "");
                 }
                 else
                 {
-                    string list = string.Join(", ", m.Take(6).Select(i => (i + 1).ToString(CultureInfo.CurrentCulture))) + (m.Count > 6 ? "…" : "");
+                    string list = string.Join(", ", m.Take(6).Select(i => Num(i).ToString(CultureInfo.CurrentCulture))) + (m.Count > 6 ? "…" : "");
                     t = "Points " + list + (hov.SameSpot ? "  ·  same spot" : Big ? "  ·  click to zoom in" : "  ·  click to see them");
                 }
             }
@@ -467,48 +576,141 @@ namespace AC
         }
     }
 
-    /// <summary>The big map: pick a view (the points, all screens, or one screen), scroll to zoom and drag to move.</summary>
-    class MapForm : Form
+    /// <summary>
+    /// The big sequence editor: a window for your big screen with the map and the points side by side.
+    /// Drag points on the map to move them (arrow keys nudge the picked one), edit rows like in the tab,
+    /// pick a view (the points, all screens, one screen). Resize it like any window, or maximize it.
+    /// </summary>
+    class SeqEditorForm : Form
     {
-        const int W = 960, H = 620;
         public readonly PointMap Map;
+        public readonly ScrollList List;
+        public readonly PillButton BtnUndo, BtnRedo, BtnAdd, BtnRecord, BtnShow, BtnMax, BtnClose;
+        public readonly TextLabel Status, NameLabel;
         readonly Segmented views;
+        readonly TextLabel title, hint;
+        readonly List<TextLabel> caps = new List<TextLabel>();
 
-        public MapForm(List<ClickPoint> points, bool shuffle, int highlight)
+        public SeqEditorForm(List<ClickPoint> points, bool shuffle, int highlight)
         {
-            Text = "Point map";
+            Text = "Sequence editor";
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Theme.Bg;
             DoubleBuffered = true;
             KeyPreview = true;
-            ShowInTaskbar = false;
-            ClientSize = new Size(Theme.S(W), Theme.S(H));
+            ShowInTaskbar = true;
+            MinimumSize = new Size(Theme.S(820), Theme.S(520));
 
-            Put(new TextLabel { TextFont = Theme.F(14.5f, true), Text = "Point map", Align = StringAlignment.Near }, 24, 16, 160, 40);
+            title = Add(new TextLabel { TextFont = Theme.F(15f, true), Text = "Sequence editor", Align = StringAlignment.Near });
+            NameLabel = Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near });
+            BtnUndo = Add(new PillButton { Icon = "undo", FontPx = 12f });
+            BtnRedo = Add(new PillButton { Icon = "redo", FontPx = 12f });
+            BtnShow = Add(new PillButton { Text = "Show all", Icon = "eye", FontPx = 12.5f });
+            BtnRecord = Add(new PillButton { Text = "Record clicks", Icon = "record", FontPx = 12.5f });
+            BtnAdd = Add(new PillButton { Text = "Add points", Icon = "plus", Primary = true, FontPx = 12.5f });
+            BtnMax = Add(new PillButton { Icon = "expand", FontPx = 12f });
+            BtnClose = Add(new PillButton { Text = "Close", FontPx = 12.5f });
+            tips.SetToolTip(BtnUndo, "Undo (Ctrl+Z)");
+            tips.SetToolTip(BtnRedo, "Redo (Ctrl+Y)");
+            tips.SetToolTip(BtnShow, "Flash every point on screen, in order");
+            tips.SetToolTip(BtnRecord, "Click in your game like normal. Each click becomes a point. Esc or your Start key stops.");
+            tips.SetToolTip(BtnAdd, "Click spots on screen one after another");
+            tips.SetToolTip(BtnMax, "Fill the screen (double-click the title does it too)");
+            BtnClose.Pressed += (s, e) => Close();
+            BtnMax.Pressed += (s, e) => ToggleMax();
 
-            // views: the points, every screen, then each screen on its own (full-height square segments)
             var names = new List<string> { "Points", "All screens" };
             var nums = PointMap.ScreenNumbers;
             if (nums.Length > 1) foreach (var n in nums.Take(6)) names.Add("Screen " + n);
-            float vw = Math.Min(W - 24 - 160 - 96 - 24 - 12, names.Count * 112);
-            views = Put(new Segmented(names.ToArray()), 184, 16, vw, 40);
-            var close = Put(new PillButton { Text = "Close", FontPx = 13f }, W - 24 - 96, 16, 96, 40);
-            close.Pressed += (s, e) => Close();
+            views = Add(new Segmented(names.ToArray()) { FontPx = 12f });
+            Status = Add(new TextLabel { TextFont = Theme.F(12f, true), Color = Theme.Accent2, Align = StringAlignment.Far });
 
-            Map = Put(new PointMap { Big = true, Shuffle = shuffle }, 24, 68, W - 48, H - 68 - 52);
+            Map = Add(new PointMap { Big = true, Editable = true, Shuffle = shuffle });
             Map.SetPoints(points);
             Map.Highlight = highlight;
             Map.Reset += (s, e) => ApplyView();
             views.Changed += (s, e) => ApplyView();
 
-            Put(new TextLabel
+            foreach (var c in new[] { "#", "NAME", "DOES", "TIMES", "WAIT (MS)", "ON" })
+                caps.Add(Add(new TextLabel { Text = c, TextFont = Theme.F(10.5f, true), Color = Theme.Faint, Align = c == "NAME" || c == "DOES" ? StringAlignment.Near : StringAlignment.Center }));
+            List = Add(new ScrollList
             {
-                Text = "Scroll to zoom, drag to move, double-click to go back. Click a point to find it in the list.",
+                RowH = Theme.S(56),
+                Gap = Theme.S(5),
+                EmptyText = "No points yet.\nAdd points, Record clicks, or press F8 over a spot.",
+                Reorderable = true
+            });
+            hint = Add(new TextLabel
+            {
+                Text = "Map: drag a point to move it, arrow keys nudge the picked one (Shift = 10 px), scroll to zoom, drag empty space to move around, double-click to go back. Ctrl+Z undoes.",
                 TextFont = Theme.F(11.5f), Color = Theme.Muted, Align = StringAlignment.Near
-            }, 24, H - 44, W - 48, 32);
+            });
+
+            // open on the biggest screen, almost filling it
+            var big = Screen.AllScreens.OrderByDescending(sc => (long)sc.WorkingArea.Width * sc.WorkingArea.Height).First().WorkingArea;
+            int w = Math.Min(big.Width - 80, Theme.S(1500)), h = Math.Min(big.Height - 80, Theme.S(900));
+            Bounds = new Rectangle(big.X + (big.Width - w) / 2, big.Y + (big.Height - h) / 2, Math.Max(w, MinimumSize.Width), Math.Max(h, MinimumSize.Height));
+            LayoutAll();
+        }
+
+        readonly ToolTip tips = new ToolTip();
+        protected override void Dispose(bool disposing) { if (disposing) tips.Dispose(); base.Dispose(disposing); }
+
+        T Add<T>(T c) where T : Control
+        {
+            c.BackColor = Theme.Bg;
+            Controls.Add(c);
+            return c;
+        }
+
+        static int S(float v) { return Theme.S(v); }
+
+        void LayoutAll()
+        {
+            int W = ClientSize.Width, H = ClientSize.Height;
+            if (W <= 0 || H <= 0 || List == null || hint == null) return;   // still being built
+            int m = S(20), top = S(16), bh = S(44);
+            title.SetBounds(m, top, S(190), S(24));
+            NameLabel.SetBounds(m, top + S(24), S(260), S(20));
+            int x = W - m;
+            Func<int, Control, int> right = (w, c) => { x -= w; c.SetBounds(x, top, w, bh); x -= S(8); return x; };
+            right(S(100), BtnClose);
+            right(S(48), BtnMax);
+            right(S(150), BtnAdd);
+            right(S(156), BtnRecord);
+            right(S(120), BtnShow);
+            right(S(48), BtnRedo);
+            right(S(48), BtnUndo);
+
+            int listW = Math.Max(S(540), (int)(W * 0.40));
+            int mapW = W - 2 * m - S(16) - listW;
+            int y2 = top + bh + S(14);
+            views.SetBounds(m, y2, Math.Min(mapW, S(Math.Min(6, views.Items.Length) * 118)), S(38));
+            Status.SetBounds(m + mapW + S(16), y2, listW, S(38));
+            int bodyY = y2 + S(50), bodyH = H - bodyY - S(48);
+            Map.SetBounds(m, bodyY, mapW, bodyH);
+            int lx = m + mapW + S(16);
+            // captions line up with the row columns (placed from the right, like the rows)
+            int rw = listW - S(14);
+            int[] cx = { S(8), S(44), rw - S(296) + S(4), rw - S(192), rw - S(148), rw - S(64) };
+            int[] cw = { S(24), S(120), S(96), S(42), S(82), S(36) };
+            for (int i = 0; i < caps.Count; i++) caps[i].SetBounds(lx + cx[i], bodyY, cw[i], S(18));
+            List.SetBounds(lx, bodyY + S(22), listW, bodyH - S(22));
+            hint.SetBounds(m, H - S(40), W - 2 * m, S(30));
+            Invalidate();
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); LayoutAll(); }
+        protected override void OnMove(EventArgs e) { base.OnMove(e); if (IsHandleCreated && WindowState != FormWindowState.Maximized) MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; }
+
+        void ToggleMax()
+        {
+            if (WindowState == FormWindowState.Maximized) { WindowState = FormWindowState.Normal; return; }
+            MaximizedBounds = Screen.FromHandle(Handle).WorkingArea;
+            WindowState = FormWindowState.Maximized;
         }
 
         /// <summary>Opens on the points, or on a given area (a group you clicked in the small map).</summary>
@@ -526,23 +728,41 @@ namespace AC
             else Map.ShowScreen(i - 2);
         }
 
-        T Put<T>(T c, float x, float y, float w, float h) where T : Control
+        /// <summary>Undo and redo keys (the main window does the work).</summary>
+        public event Action<Keys> KeyCommand;
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            c.Bounds = new Rectangle(Theme.S(x), Theme.S(y), Theme.S(w), Theme.S(h));
-            c.BackColor = Theme.Bg;
-            Controls.Add(c);
-            return c;
+            if (keyData == Keys.Escape && Map.Picked < 0 && !(ActiveControl is TextBoxBase)) { Close(); return true; }
+            if (keyData == (Keys.Control | Keys.Z) || keyData == (Keys.Control | Keys.Y) || keyData == (Keys.Control | Keys.Shift | Keys.Z)
+                || keyData == (Keys.Control | Keys.A) || keyData == Keys.Delete)
+            {
+                if (ActiveControl is TextBoxBase && keyData != (Keys.Control | Keys.Z) && keyData != (Keys.Control | Keys.Y)) return base.ProcessCmdKey(ref msg, keyData);
+                if (ActiveControl is TextBoxBase) return base.ProcessCmdKey(ref msg, keyData);
+                var h = KeyCommand; if (h != null) h(keyData);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
-        protected override void OnKeyDown(KeyEventArgs e)
+        const int WM_NCHITTEST = 0x84;
+        protected override void WndProc(ref Message m)
         {
-            if (e.KeyCode == Keys.Escape) { Close(); return; }
-            base.OnKeyDown(e);
+            base.WndProc(ref m);
+            if (m.Msg != WM_NCHITTEST || WindowState == FormWindowState.Maximized) return;
+            var p = PointToClient(new Point((short)((long)m.LParam & 0xFFFF), (short)(((long)m.LParam >> 16) & 0xFFFF)));
+            int g = S(8);
+            bool l = p.X < g, r = p.X >= ClientSize.Width - g, t = p.Y < g, b = p.Y >= ClientSize.Height - g;
+            if (t && l) m.Result = (IntPtr)13; else if (t && r) m.Result = (IntPtr)14;
+            else if (b && l) m.Result = (IntPtr)16; else if (b && r) m.Result = (IntPtr)17;
+            else if (l) m.Result = (IntPtr)10; else if (r) m.Result = (IntPtr)11;
+            else if (t) m.Result = (IntPtr)12; else if (b) m.Result = (IntPtr)15;
         }
 
         protected override void OnShown(EventArgs e) { base.OnShown(e); Map.Focus(); }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle); }
-        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) Native.DragWindow(Handle); base.OnMouseDown(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left && e.Clicks == 1) Native.DragWindow(Handle); base.OnMouseDown(e); }
+        protected override void OnMouseDoubleClick(MouseEventArgs e) { base.OnMouseDoubleClick(e); if (e.Y < S(70)) ToggleMax(); }
 
         protected override void OnPaint(PaintEventArgs e)
         {

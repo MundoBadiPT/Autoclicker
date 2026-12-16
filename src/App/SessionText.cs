@@ -66,7 +66,7 @@ namespace AC
             else
             {
                 if (s.Mode == 3) parts.Add(PicturesText(s));
-                else if (s.Mode == 2) parts.Add(Plural(s.Points.Count, "point", "points"));
+                else if (s.Mode == 2) parts.Add(Plural(SeqModel.PointCount(s.Points), "point", "points"));
                 else if (s.Mode == 1) parts.Add("fixed spot");
                 else parts.Add("follows the mouse");
                 parts.Add(s.SpeedText());
@@ -130,8 +130,8 @@ namespace AC
                 new Group { Label = "Click", Has = k => Is(k, "button", "double"),
                             Say = s => new[] { "Left", "Right", "Middle" }[Math.Max(0, Math.Min(2, s.Button))] + (s.Double ? ", double" : "") },
                 new Group { Label = "Fixed spot", Has = k => Is(k, "x", "y"), Say = s => s.X < 0 ? "not set" : s.X + ", " + s.Y },
-                new Group { Label = "Points", Has = k => Is(k, "points", "seqGap", "seqShuffle"),
-                            Say = s => Plural(s.Points.Count, "point", "points") + (s.SeqShuffle ? ", shuffled" : "") },
+                new Group { Label = "Points", Has = k => Is(k, "points", "seqGap", "seqShuffle", "seqOrder", "seqSpeed", "seqName", "seqLib"),
+                            Say = s => Plural(SeqModel.PointCount(s.Points), "point", "points") + (s.SeqShuffle ? ", shuffled" : "") },
                 new Group { Label = "Pictures on", Has = k => Is(k, "imgOn", "imgEnSet", "imgOff", "imgGroup", "imgOrder"),
                             Say = s => s.ImgEnabledSet ? Names(s.ImgEnabled) : "all" },
                 new Group { Label = "Image options", Has = k => k.StartsWith("img", StringComparison.Ordinal),

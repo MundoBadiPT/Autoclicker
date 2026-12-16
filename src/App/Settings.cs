@@ -10,27 +10,95 @@ namespace AC
     class ClickPoint
     {
         public int X, Y;
-        public int Button;   // 0 left, 1 right, 2 middle
-        public int ExtraMs;  // extra wait after clicking this point
+        public int Button;   // 0 left, 1 right, 2 middle (click and drag)
+        public int ExtraMs;  // extra wait after clicking this point (the least, when WaitMax is bigger)
         public string Name = "";   // "" = "Point N"
-        public int Times = 1;      // clicks each time the sequence gets here
+        public int Times = 1;      // clicks each time the sequence gets here (a group: plays this many times each round)
         public int Style;          // 0 a normal click (the Click tab's Double click counts), 1 double click, 2 hold
-        public int HoldMs = 500;   // Style 2: how long the button stays down
+        public int HoldMs = 500;   // Style 2: how long the button (or key) stays down. A drag: how long the drag takes
         public bool Off;           // skipped, but kept
+        // ---- v1.38: more kinds of points and smarter rounds ----
+        public int Kind;           // 0 click, 1 press a key, 2 drag to X2,Y2, 3 scroll, 4 a group (the points below it, up to the next group)
+        public int Vk, Mods;       // Kind 1: the key, with 1 Ctrl, 2 Shift, 4 Alt, 8 Win
+        public int X2, Y2;         // Kind 2: where the drag ends
+        public int Count = 3;      // Kind 3: scroll ticks, down (above 0) or up (below 0)
+        public int WaitMax;        // bigger than ExtraMs: each wait is a random time between the two
+        public int Every = 1;      // only on every Nth round (rounds N, 2N, 3N...)
+        public int Chance = 100;   // only this % of the time
+        public int Spread;         // clicks a random spot up to this many pixels away
+        public int ColorMode;      // 0 off, 1 wait until the spot is Color, 2 wait until it changes from Color
+        public int Color;          // RGB
+        public int ColorWait = 5000;   // give up after this long (0 = wait forever)
+        public int ColorMiss;      // when it gives up: 0 skip the point, 1 click anyway, 2 stop the run
+        public int ColorTol = 36;  // how close a color counts as the same (0-255 per channel)
+        public bool Folded;        // a group: its points are folded away in the list
+        public string Pic = "";    // its snapshot (PointPics), "" = none
+        public bool Grouped;       // in the group above it (the points right under a group that have this set)
+
+        public bool IsGroup { get { return Kind == 4; } }
+        /// <summary>It's at a spot on screen (a group or a key isn't).</summary>
+        public bool HasSpot { get { return Kind != 4 && Kind != 1; } }
 
         public ClickPoint Clone()
         {
-            return new ClickPoint { X = X, Y = Y, Button = Button, ExtraMs = ExtraMs, Name = Name, Times = Times, Style = Style, HoldMs = HoldMs, Off = Off };
+            return (ClickPoint)MemberwiseClone();
         }
 
         /// <summary>
-        /// Saved as x,y,button,wait (all that versions before 1.17 read) then times,style,hold,off,name.
-        /// Older versions ignore the rest, so a session saved here still opens there.
+        /// Saved as x,y,button,wait (all that versions before 1.17 read) then times,style,hold,off,name (1.17),
+        /// then kind,vk,mods,x2,y2,count,waitMax,every,chance,spread,colorMode,color,colorWait,colorMiss,colorTol,realOff,folded,pic,grouped (1.38).
+        /// Older versions ignore the rest, so a session saved here still opens there. Points they can't do
+        /// (keys, drags, scrolls, groups) are saved as off for them, and the real on/off comes later.
         /// </summary>
         public string Save()
         {
-            return X + "," + Y + "," + Button + "," + ExtraMs + "," + Times + "," + Style + "," + HoldMs + "," + (Off ? 1 : 0) + ","
+            bool oldOff = Off || Kind != 0;
+            var s = X + "," + Y + "," + Button + "," + ExtraMs + "," + Times + "," + Style + "," + HoldMs + "," + (oldOff ? 1 : 0) + ","
                 + Convert.ToBase64String(Encoding.UTF8.GetBytes(Name ?? ""));
+            bool plain = Kind == 0 && WaitMax <= ExtraMs && Every <= 1 && Chance >= 100 && Spread == 0 && ColorMode == 0 && string.IsNullOrEmpty(Pic) && !Grouped;
+            if (plain) return s;   // nothing new: keep the line as short as before
+            return s + "," + Kind + "," + Vk + "," + Mods + "," + X2 + "," + Y2 + "," + Count + "," + WaitMax + "," + Every + "," + Chance + "," + Spread
+                + "," + ColorMode + "," + Color + "," + ColorWait + "," + ColorMiss + "," + ColorTol + "," + (Off ? 1 : 0) + "," + (Folded ? 1 : 0)
+                + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(Pic ?? "")) + "," + (Grouped ? 1 : 0);
+        }
+    }
+
+    /// <summary>A saved sequence in the session's library: its name, points and round settings.</summary>
+    class SavedSeq
+    {
+        public string Name = "";
+        public List<ClickPoint> Points = new List<ClickPoint>();
+        public int GapMs, Order;
+        public double Speed = 1;
+
+        public SavedSeq Clone()
+        {
+            return new SavedSeq { Name = Name, Points = Points.Select(p => p.Clone()).ToList(), GapMs = GapMs, Order = Order, Speed = Speed };
+        }
+
+        /// <summary>One "|" entry: name (base64) ~ gap ~ order ~ speed ~ points (base64 of the points line).</summary>
+        public string Save()
+        {
+            return Convert.ToBase64String(Encoding.UTF8.GetBytes(Name ?? "")) + "~" + GapMs + "~" + Order + "~" + Speed.ToString(CultureInfo.InvariantCulture)
+                + "~" + Convert.ToBase64String(Encoding.UTF8.GetBytes(Settings.PointsText(Points)));
+        }
+
+        public static SavedSeq Parse(string e)
+        {
+            var f = e.Split('~');
+            if (f.Length < 5) return null;
+            try
+            {
+                var q = new SavedSeq { Name = Encoding.UTF8.GetString(Convert.FromBase64String(f[0])).Replace("\n", " ").Trim() };
+                int n; double d;
+                if (int.TryParse(f[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) q.GapMs = Math.Max(0, Math.Min(3600000, n));
+                if (int.TryParse(f[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) q.Order = Math.Max(0, Math.Min(3, n));
+                if (double.TryParse(f[3], NumberStyles.Float, CultureInfo.InvariantCulture, out d)) q.Speed = Math.Max(0.1, Math.Min(10, d));
+                q.Points = Settings.ParsePoints(Encoding.UTF8.GetString(Convert.FromBase64String(f[4])));
+                if (q.Name.Length == 0) q.Name = "Sequence";
+                return q;
+            }
+            catch { return null; }
         }
     }
 
@@ -402,7 +470,15 @@ namespace AC
         public double Limit = 100;
         public List<ClickPoint> Points = new List<ClickPoint>();
         public int SeqGapMs;        // pause after each round of the sequence
-        public bool SeqShuffle;     // a new random order every round
+        public bool SeqShuffle;     // a new random order every round (kept for older versions: SeqOrder == 1)
+        /// <summary>The order of a round: 0 in order, 1 shuffle, 2 ping-pong (forward, then back), 3 reverse.</summary>
+        public int SeqOrder;
+        /// <summary>The whole sequence faster or slower (2 = twice as fast), without changing its waits.</summary>
+        public double SeqSpeed = 1;
+        /// <summary>The name of the sequence you're using now (its points are Points).</summary>
+        public string SeqName = "Main";
+        /// <summary>The session's other saved sequences (the library). The one in use isn't in here.</summary>
+        public List<SavedSeq> SeqLib = new List<SavedSeq>();
         /// <summary>Which Click tab cards are folded up: 1 click style, 2 start and stop, 4 humanize, 8 game window.</summary>
         public int ClickFolds = 15;
         public int ImgLevel = 1;                 // 0 exact, 1 close, 2 loose
@@ -560,6 +636,7 @@ namespace AC
         public bool TutorialSeen = false;
         public int Tours = 0;   // guided tours: 1 Macro invite shown, 2 Image invite shown, 4 Macro tour finished, 8 Image tour finished
         public bool Failsafe = true;
+        public bool PointPictures = true;   // take a small picture of each new sequence point's spot
         public bool KeepAwake = true;    // the PC doesn't sleep (and the screen stays on) while a run is going
         public bool MissShots = true;    // a picture wasn't found in time: save what the screen looked like (Misses folder)
         public int OnBattery;            // a laptop unplugged during a run: 0 keep going, 1 pause until it's plugged in, 2 stop
@@ -630,7 +707,7 @@ namespace AC
             return s;
         }
 
-        bool sawUpdateEvery, sawZoom;
+        bool sawUpdateEvery, sawZoom, sawSeqOrder;
 
         void Parse(IEnumerable<string> lines)
         {
@@ -742,7 +819,18 @@ namespace AC
                     case "limit": if (isDbl && d >= 1) Limit = d; break;
                     case "points": Points = ParsePoints(v); break;
                     case "seqGap": if (isInt) SeqGapMs = Math.Max(0, Math.Min(3600000, n)); break;
-                    case "seqShuffle": SeqShuffle = v == "1"; break;
+                    case "seqShuffle": SeqShuffle = v == "1"; if (!sawSeqOrder) SeqOrder = SeqShuffle ? 1 : 0; break;
+                    case "seqOrder": if (isInt) { SeqOrder = Math.Max(0, Math.Min(3, n)); sawSeqOrder = true; SeqShuffle = SeqOrder == 1; } break;
+                    case "seqSpeed": if (isDbl) SeqSpeed = Math.Max(0.1, Math.Min(10, d)); break;
+                    case "seqName": SeqName = OneLine(v).Length > 0 ? OneLine(v) : "Main"; break;
+                    case "seqLib":
+                        SeqLib.Clear();
+                        foreach (var e in v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            var sq = SavedSeq.Parse(e);
+                            if (sq != null && SeqLib.Count < 50) SeqLib.Add(sq);
+                        }
+                        break;
                     case "holdOn": HoldOn = v == "1"; break;
                     case "holdSec": if (isDbl && d > 0) HoldSec = d; break;
                     case "startDelay": if (isDbl && d >= 0) StartDelaySec = d; break;
@@ -754,6 +842,7 @@ namespace AC
                     case "glide": if (isInt) Glide = Math.Max(0, Math.Min(3, n)); break;
                     case "screens": ScrLayout = v; break;
                     case "keepAwake": KeepAwake = v == "1"; break;
+                    case "pointPics": PointPictures = v == "1"; break;
                     case "missShots": MissShots = v == "1"; break;
                     case "onBattery": if (isInt) OnBattery = Math.Max(0, Math.Min(2, n)); break;
                     case "lowBattery": LowBatteryStop = v == "1"; break;
@@ -837,7 +926,7 @@ namespace AC
             return n - 1;
         }
 
-        static List<ClickPoint> ParsePoints(string v)
+        public static List<ClickPoint> ParsePoints(string v)
         {
             var list = new List<ClickPoint>();
             foreach (var part in v.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
@@ -851,15 +940,43 @@ namespace AC
                 if (f.Length > 5) int.TryParse(f[5], NumberStyles.Integer, Inv, out style);
                 if (f.Length > 6 && !int.TryParse(f[6], NumberStyles.Integer, Inv, out hold)) hold = 500;
                 if (f.Length > 7) int.TryParse(f[7], NumberStyles.Integer, Inv, out off);
-                list.Add(new ClickPoint
+                var p = new ClickPoint
                 {
-                    X = x, Y = y, Button = Math.Max(0, Math.Min(2, b)), ExtraMs = Math.Max(0, ms),
+                    X = x, Y = y, Button = Math.Max(0, Math.Min(2, b)), ExtraMs = Math.Max(0, Math.Min(3600000, ms)),
                     Times = Math.Max(1, Math.Min(100, times)), Style = Math.Max(0, Math.Min(2, style)), HoldMs = Math.Max(10, Math.Min(600000, hold)),
                     Off = off == 1, Name = B64(f, 8)
-                });
+                };
+                if (f.Length > 25)
+                {
+                    Func<int, int, int> num = (i, dflt) => { int n; return f.Length > i && int.TryParse(f[i], NumberStyles.Integer, Inv, out n) ? n : dflt; };
+                    p.Kind = Math.Max(0, Math.Min(4, num(9, 0)));
+                    p.Vk = Math.Max(0, Math.Min(255, num(10, 0)));
+                    p.Mods = num(11, 0) & 15;
+                    p.X2 = num(12, 0); p.Y2 = num(13, 0);
+                    p.Count = Math.Max(-100, Math.Min(100, num(14, 3)));
+                    if (p.Count == 0) p.Count = 3;
+                    p.WaitMax = Math.Max(0, Math.Min(3600000, num(15, 0)));
+                    p.Every = Math.Max(1, Math.Min(10000, num(16, 1)));
+                    p.Chance = Math.Max(1, Math.Min(100, num(17, 100)));
+                    p.Spread = Math.Max(0, Math.Min(500, num(18, 0)));
+                    p.ColorMode = Math.Max(0, Math.Min(2, num(19, 0)));
+                    p.Color = num(20, 0) & 0xFFFFFF;
+                    p.ColorWait = Math.Max(0, Math.Min(3600000, num(21, 5000)));
+                    p.ColorMiss = Math.Max(0, Math.Min(2, num(22, 0)));
+                    p.ColorTol = Math.Max(0, Math.Min(255, num(23, 36)));
+                    p.Off = num(24, 0) == 1;
+                    p.Folded = num(25, 0) == 1;
+                    p.Pic = B64(f, 26);
+                    p.Grouped = num(27, 0) == 1 && p.Kind != 4;
+                    if (p.Kind == 4) p.Times = Math.Max(1, Math.Min(1000, times));
+                }
+                list.Add(p);
             }
             return list;
         }
+
+        /// <summary>The points as one line (the "points=" value).</summary>
+        public static string PointsText(IEnumerable<ClickPoint> pts) { return string.Join(";", pts.Select(p => p.Save())); }
 
         public static List<MacroStep> ParseSteps(string v)
         {
@@ -987,7 +1104,9 @@ namespace AC
                 "double=" + (Double ? 1 : 0), "limitOn=" + (LimitOn ? 1 : 0),
                 "limit=" + Limit.ToString(Inv),
                 "points=" + string.Join(";", Points.Select(p => p.Save())),
-                "seqGap=" + SeqGapMs.ToString(Inv), "seqShuffle=" + (SeqShuffle ? 1 : 0),
+                "seqGap=" + SeqGapMs.ToString(Inv), "seqShuffle=" + (SeqOrder == 1 ? 1 : 0),
+                "seqOrder=" + SeqOrder, "seqSpeed=" + SeqSpeed.ToString(Inv), "seqName=" + OneLine(SeqName),
+                "seqLib=" + string.Join("|", SeqLib.Select(q => q.Save())),
                 "imgLevel=" + ImgLevel, "imgOnce=" + (ImgOnce ? 1 : 0), "imgReturn=" + (ImgReturn ? 1 : 0),
                 "imgUseArea=" + (ImgUseArea ? 1 : 0),
                 "imgArea=" + ImgArea.X + "," + ImgArea.Y + "," + ImgArea.Width + "," + ImgArea.Height,
@@ -1050,7 +1169,7 @@ namespace AC
                 lines.AddRange(new[]
                 {
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
-                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "keepAwake=" + (KeepAwake ? 1 : 0), "missShots=" + (MissShots ? 1 : 0), "onBattery=" + OnBattery, "lowBattery=" + (LowBatteryStop ? 1 : 0), "autoBackup=" + (AutoBackup ? 1 : 0), "lastAutoBackup=" + LastAutoBackup, "rapidGuard=" + (RapidGuard ? 1 : 0),
+                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "keepAwake=" + (KeepAwake ? 1 : 0), "pointPics=" + (PointPictures ? 1 : 0), "missShots=" + (MissShots ? 1 : 0), "onBattery=" + OnBattery, "lowBattery=" + (LowBatteryStop ? 1 : 0), "autoBackup=" + (AutoBackup ? 1 : 0), "lastAutoBackup=" + LastAutoBackup, "rapidGuard=" + (RapidGuard ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
@@ -1239,7 +1358,8 @@ namespace AC
             SpeedRangeOn = s.SpeedRangeOn; SpeedTo = s.SpeedTo;
             Double = s.Double; LimitOn = s.LimitOn; Limit = s.Limit;
             Points = s.Points.Select(p => p.Clone()).ToList();
-            SeqGapMs = s.SeqGapMs; SeqShuffle = s.SeqShuffle;
+            SeqGapMs = s.SeqGapMs; SeqShuffle = s.SeqShuffle; SeqOrder = s.SeqOrder; SeqSpeed = s.SeqSpeed; SeqName = s.SeqName;
+            SeqLib = s.SeqLib.Select(q => q.Clone()).ToList();
             ImgLevel = s.ImgLevel; ImgOnce = s.ImgOnce; ImgReturn = s.ImgReturn;
             ImgUseArea = s.ImgUseArea; ImgArea = s.ImgArea;
             ImgDisabled = s.ImgDisabled.ToList(); ImgEnabled = s.ImgEnabled.ToList(); ImgEnabledSet = s.ImgEnabledSet; ImgGroup = s.ImgGroup;

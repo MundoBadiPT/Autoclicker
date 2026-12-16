@@ -169,6 +169,18 @@ namespace AC
                             new PointF(cx + h * 0.44f, cy + h * 0.85f), new PointF(cx + h * 0.56f, cy - h * 0.52f)
                         });
                         break;
+                    case "expand":   // two corners pointing out: opens bigger
+                    {
+                        float a = h * 0.7f, k = h * 0.35f;
+                        g.DrawLines(pen, new[] { new PointF(cx + a - k, cy - a), new PointF(cx + a, cy - a), new PointF(cx + a, cy - a + k) });
+                        g.DrawLines(pen, new[] { new PointF(cx - a, cy + a - k), new PointF(cx - a, cy + a), new PointF(cx - a + k, cy + a) });
+                        g.DrawLine(pen, cx + a, cy - a, cx + a * 0.25f, cy - a * 0.25f);
+                        g.DrawLine(pen, cx - a, cy + a, cx - a * 0.25f, cy + a * 0.25f);
+                        break;
+                    }
+                    case "play":
+                        g.FillPolygon(br, new[] { new PointF(cx - h * 0.45f, cy - h * 0.6f), new PointF(cx + h * 0.6f, cy), new PointF(cx - h * 0.45f, cy + h * 0.6f) });
+                        break;
                     case "x":
                         g.DrawLine(pen, cx - h * 0.55f, cy - h * 0.55f, cx + h * 0.55f, cy + h * 0.55f);
                         g.DrawLine(pen, cx - h * 0.55f, cy + h * 0.55f, cx + h * 0.55f, cy - h * 0.55f);
