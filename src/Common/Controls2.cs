@@ -7,6 +7,22 @@ using System.Windows.Forms;
 
 namespace AC
 {
+    /// <summary>
+    /// Mouse wheel amounts. A mouse notch is 120, a precision touchpad sends many small amounts, and a fast spin can
+    /// arrive as one big amount. Scrolling follows the amount (leftovers carry to the next event) instead of moving one
+    /// step per event, so touchpads aren't too fast and fast spins aren't too slow.
+    /// </summary>
+    static class WheelMath
+    {
+        public static int Take(ref double rest, int delta, double perNotch)
+        {
+            rest += delta / 120.0 * perNotch;
+            int n = (int)rest;
+            rest -= n;
+            return n;
+        }
+    }
+
     /// <summary>Small line icons drawn with GDI+ (no icon fonts needed).</summary>
     static class Glyphs
     {
@@ -546,13 +562,18 @@ namespace AC
             Invalidate();
         }
 
+        double wheelRest;
+
         public void Wheel(int delta)
         {
             int before = scroll;
-            scroll -= Math.Sign(delta) * (RowH + Gap);
+            int px = WheelMath.Take(ref wheelRest, delta, RowH + Gap);
+            if (px == 0) return;   // a small touchpad move: wait for more
+            scroll -= px;
             Clamp();
             if (scroll == before)
             {
+                wheelRest = 0;
                 // the list can't scroll further (or at all): scroll the page around it instead
                 for (var p = Parent; p != null; p = p.Parent)
                 {

@@ -199,12 +199,16 @@ namespace AC
             foreach (var raw in lines)
             {
                 string l = raw.TrimEnd();
+                // a wrapped line (indented, not a new item) goes on with the line above it
+                bool wrapped = l.Length > 0 && char.IsWhiteSpace(l[0]) && !Regex.IsMatch(l, @"^\s*([-*+]|\d+\.)\s") && sb.Length > 2
+                               && !sb.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal);
                 l = Regex.Replace(l, @"^\s{0,3}#{1,6}\s*", "");
                 l = Regex.Replace(l, @"^(\s*)[-*+]\s+", "$1• ");
                 l = Regex.Replace(l, @"\*\*(.+?)\*\*|__(.+?)__", "$1$2");
                 l = Regex.Replace(l, @"`([^`]*)`", "$1");
                 l = Regex.Replace(l, @"!?\[([^\]]*)\]\([^)]*\)", "$1");
-                sb.Append(l).Append("\r\n");
+                if (wrapped) { sb.Length -= 2; sb.Append(' ').Append(l.Trim()).Append("\r\n"); }
+                else sb.Append(l).Append("\r\n");
             }
             return sb.ToString().Trim();
         }

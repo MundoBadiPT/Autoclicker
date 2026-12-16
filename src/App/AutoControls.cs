@@ -63,7 +63,8 @@ namespace AC
             float pad = Theme.SF(6);
             float k = Math.Min((Width - 2 * pad) / world.Width, (Height - 2 * pad - Theme.SF(18)) / world.Height);
             float w = world.Width * k, h = world.Height * k;
-            return new RectangleF((Width - w) / 2f, pad, w, h);
+            float room = Height - 2 * pad - Theme.SF(18);
+            return new RectangleF((Width - w) / 2f, pad + Math.Max(0, (room - h) / 2f), w, h);   // centered above the footer
         }
 
         protected override void OnMouseMove(MouseEventArgs e) { hoverAt = e.Location; Invalidate(); base.OnMouseMove(e); }

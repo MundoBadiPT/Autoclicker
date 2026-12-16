@@ -320,11 +320,13 @@ namespace AC
             showingTrig = true;
             segTrig.SelectedIndex = t.Kind;
             showingTrig = false;
-            btnTrigValue.Visible = t.Kind != 0;
-            btnTrigValue.Text = string.IsNullOrWhiteSpace(t.Value) ? (t.Kind == 1 ? "Pick a window..." : t.Kind == 2 ? "Pick a picture..." : "Pick a time...")
+            // (not hidden when Off: unfolding the card shows every control again)
+            btnTrigValue.Text = t.Kind == 0 ? "You start it yourself"
+                              : string.IsNullOrWhiteSpace(t.Value) ? (t.Kind == 1 ? "Pick a window..." : t.Kind == 2 ? "Pick a picture..." : "Pick a time...")
                               : t.Kind == 3 ? "Every day " + t.Value : t.Value;
             btnTrigValue.Invalidate();
-            segTrig.Locked = btnTrigValue.Locked = ClickEngine.IsRunning;
+            segTrig.Locked = ClickEngine.IsRunning;
+            btnTrigValue.Locked = ClickEngine.IsRunning || t.Kind == 0;
         }
 
         void EditTriggerValue()
@@ -488,7 +490,8 @@ namespace AC
                     var tt = t;
                     AddItem(m, "Replace \"" + t.Name + "\" with it", () => ReplacePicture(tt, keep), true, known.Count == 1);
                 }
-                AddItem(m, "Save it as a new picture", () => SaveNewPicture(keep));
+                string dir = known.Count > 0 ? Path.GetDirectoryName(known[0].Path) : AddFolder();   // next to the picture it missed
+                AddItem(m, "Save it as a new picture", () => SaveNewPicture(keep, dir));
                 SelectTab(TabImage);
                 m.Show(this, PointToClient(Cursor.Position));
             }
@@ -518,16 +521,18 @@ namespace AC
             finally { crop.Dispose(); }
         }
 
-        void SaveNewPicture(Bitmap crop)
+        void SaveNewPicture(Bitmap crop, string dir)
         {
             try
             {
-                Directory.CreateDirectory(Template.Folder);
+                Directory.CreateDirectory(dir);
                 int n = 1;
-                while (File.Exists(Path.Combine(Template.Folder, "Target " + n + ".png")) || targets.Any(t => string.Equals(t.Name, "Target " + n, StringComparison.OrdinalIgnoreCase))) n++;
-                crop.Save(Path.Combine(Template.Folder, "Target " + n + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                while (File.Exists(Path.Combine(dir, "Target " + n + ".png")) || targets.Any(t => string.Equals(t.Name, "Target " + n, StringComparison.OrdinalIgnoreCase))) n++;
+                crop.Save(Path.Combine(dir, "Target " + n + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                cfg.SetImgOn("Target " + n, false);   // for your macro steps: Find image doesn't start clicking it by itself
+                cfg.Save();
                 RefreshTargets();
-                Flash("Saved \"Target " + n + "\". Rename it in its menu if you like.");
+                Flash("Saved \"Target " + n + "\" next to the picture it missed. It's off in Find image; rename it or turn it on in its menu.");
             }
             catch (Exception ex) { Flash("Couldn't save the picture: " + ex.Message); }
             finally { crop.Dispose(); }
