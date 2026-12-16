@@ -300,6 +300,8 @@ namespace AC
         ChipRow speedChips;
         static readonly double[] SpeedChips = { 1, 5, 10, 20, 50, 100 };
         Segmented segMode, segUnit, segButton;
+        /// <summary>The two big tiles in WHAT TO CLICK. segMode (hidden) still holds the mode 0-4; the tabs pick 2-4.</summary>
+        Segmented segClick;
         TextLabel coordLbl, speedHint, lblLimit, lblSpeedTo;
         PillButton actionBtn;
         Stepper stepSpeed, stepLimit, stepSpeedTo;
@@ -686,7 +688,7 @@ namespace AC
             LayoutHistory();
             UpdateHotkeyLabels();
             tabs.AccessibleName = "Tabs";
-            segMode.AccessibleName = "What to click";
+            segClick.AccessibleName = "What to click";
             NameControls(this);
         }
 
@@ -695,15 +697,26 @@ namespace AC
             // ----- what Start will do, in one sentence
             startSummary = At(pg, new StartSummary(), 0, 0, 472, 58, Theme.Bg);
 
-            // ----- what to click: big mode tiles, then that mode's own line
+            // ----- what to click: two big tiles, then that mode's own line.
+            // Sequence, Find image and Macro are picked by opening their tab (FollowTab); segMode holds
+            // all five modes but stays hidden, and no tile is lit while one of those three is in use.
             cardPos = At(pg, new Card { Title = "WHAT TO CLICK" }, 0, 70, 472, 166, Theme.Bg);
-            segMode = cardPos.Add(new Segmented("Follow mouse", "Fixed spot", "Sequence", "Find image", "Macro")
+            segMode = cardPos.Add(new Segmented("Follow mouse", "Fixed spot", "Sequence", "Find image", "Macro"), 16, 38, 440, 68);
+            segMode.Visible = false;
+            segClick = cardPos.Add(new Segmented("Follow mouse", "Fixed spot")
             {
                 Stacked = true,
-                FontPx = 11f,
-                Icons = new[] { "cursor", "crosshair", "route", "image", "keyboard" },
-                Tooltips = new[] { "Clicks wherever your mouse is", "Clicks one spot you pick", "Clicks your points in order (Sequence tab)", "Clicks a picture when it shows up (Image tab)", "Plays your macro (Macro tab)" }
+                FontPx = 12f,
+                Icons = new[] { "cursor", "crosshair" },
+                Tooltips = new[] { "Clicks wherever your mouse is", "Clicks one spot you pick" }
             }, 16, 38, 440, 68);
+            segClick.Changed += (s, e) => { if (!segClick.NoPick) segMode.SelectedIndex = segClick.SelectedIndex; };
+            segMode.Changed += (s, e) =>
+            {
+                int m = segMode.SelectedIndex;
+                if (m < 2) segClick.SelectedIndex = m;   // also clears NoPick
+                else if (!segClick.NoPick) { segClick.NoPick = true; segClick.Invalidate(); }
+            };
             segMode.Changed += (s, e) =>
             {
                 if (segMode.SelectedIndex != 4) lastNonMacro = segMode.SelectedIndex;
@@ -2271,10 +2284,10 @@ namespace AC
                 int tn = targets.Count == 0 ? 0 : ActiveTargetCount();
                 int sn = cfg.Steps.Count;
                 coordLbl.Text = m == 4 ? (sn == 0 ? "No steps yet. Add some in the Macro tab" : "Plays " + sn + (sn == 1 ? " step" : " steps") + " in order")
-                              : m == 3 ? (tn == 0 ? "No images yet. Add some in the Image tab" : "Clicks the center of " + tn + (tn == 1 ? " image" : " images") + " when found")
+                              : m == 3 ? (tn == 0 ? "Image tab: no pictures yet" : "Image tab: " + tn + (tn == 1 ? " picture" : " pictures") + ", clicked when found")
                               : m == 0 ? "Clicks wherever your cursor is"
-                              : n == 0 ? "No points yet. Add some in the Sequence tab"
-                              : SeqLine();
+                              : n == 0 ? "Sequence tab: no points yet"
+                              : "Sequence tab: " + SeqLine();
                 coordLbl.Color = Theme.Muted;
                 coordLbl.TextFont = Theme.F(12.5f);
                 coordLbl.IsLink = false;
@@ -5089,6 +5102,7 @@ namespace AC
             int n = cfg.Points.Count;
             bool mac = segMode.SelectedIndex == 4;
             segMode.Locked = run;
+            segClick.Locked = run;
             actionBtn.Locked = run && !seq && !mac;
             stepSpeed.Locked = run || mac;
             segUnit.Locked = run || mac;

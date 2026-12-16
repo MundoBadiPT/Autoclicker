@@ -30,8 +30,8 @@ namespace AC
                 "They work even while your game is the active window.",
                 "In the app: Ctrl+1 to Ctrl+7 switch tabs, Ctrl+S saves the session, F1 opens this." } },
             new Sec { Glyph = "crosshair", Title = "Click tab", Lines = new[] {
-                "What to click: the cursor, a fixed spot, a sequence of points, a picture, or a macro.",
-                "Opening the Sequence, Image or Macro tab makes Start use it. The line under Start shows which.",
+                "What to click: Follow mouse clicks wherever your cursor is, Fixed spot clicks one spot you pick.",
+                "For a sequence, pictures or a macro, open that tab and Start uses it. The line under Start shows which.",
                 "Speed: tap 1 to 100 clicks a second, or turn on Random for a range.",
                 "The line at the top says exactly what Start will do.",
                 "Fold-away cards: Click style, Start & stop (timer, limit, stop when a picture shows), Humanize, Game window.",
