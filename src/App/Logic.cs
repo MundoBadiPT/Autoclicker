@@ -21,8 +21,9 @@ namespace AC
     //   Branch: Button = BranchType, Text = Else if's condition or a Case's value / picture (X = 1 picture), Count = Option weight.
     //   Jump:   Button = JumpType (Break, Next lap, Stop, Restart, Return).
     //   Call:   Text = the Action's name.
+    //   When idle (Block, BlockType.Idle): Ms = how long you must leave the mouse and keyboard alone before its steps run.
 
-    enum BlockType { If = 0, Loop = 1, While = 2, Until = 3, WaitUntil = 4, Random = 5, Choose = 6, Try = 7, Action = 8, Whenever = 9 }
+    enum BlockType { If = 0, Loop = 1, While = 2, Until = 3, WaitUntil = 4, Random = 5, Choose = 6, Try = 7, Action = 8, Whenever = 9, Idle = 10 }
     enum BranchType { ElseIf = 0, Else = 1, TimedOut = 2, IfFails = 3, Option = 4, Case = 5 }
     enum JumpType { Break = 0, Next = 1, Stop = 2, Restart = 3, Return = 4 }
 
@@ -98,14 +99,14 @@ namespace AC
         /// <summary>Number check: the name the number read from the screen goes by in its compare.</summary>
         const string NumVar = "__screen_number";
 
-        public static readonly string[] BlockTags = { "IF", "LOOP", "WHILE", "UNTIL", "WAIT UNTIL", "RANDOM", "CHOOSE", "TRY", "ACTION", "WHENEVER" };
-        public static readonly string[] BlockNames = { "If", "Loop", "While", "Until", "Wait until", "Random", "Choose", "Try", "Action", "Whenever" };
+        public static readonly string[] BlockTags = { "IF", "LOOP", "WHILE", "UNTIL", "WAIT UNTIL", "RANDOM", "CHOOSE", "TRY", "ACTION", "WHENEVER", "WHEN IDLE" };
+        public static readonly string[] BlockNames = { "If", "Loop", "While", "Until", "Wait until", "Random", "Choose", "Try", "Action", "Whenever", "When idle" };
         public static readonly string[] BranchTags = { "ELSE IF", "ELSE", "TIMED OUT", "IF IT FAILS", "OPTION", "CASE" };
         public static readonly string[] JumpTags = { "BREAK", "NEXT LAP", "STOP", "RESTART", "RETURN" };
         public static readonly string[] JumpSubs = { "leave the loop", "skip to the next lap", "end the macro", "back to the top", "back to where it was called" };
 
         public static bool IsLogic(StepKind k) { return k == StepKind.Block || k == StepKind.Branch || k == StepKind.End || k == StepKind.Jump || k == StepKind.Call; }
-        public static BlockType BT(MacroStep s) { return (BlockType)Math.Max(0, Math.Min(9, s.Button)); }
+        public static BlockType BT(MacroStep s) { return (BlockType)Math.Max(0, Math.Min(10, s.Button)); }
         public static BranchType RT(MacroStep s) { return (BranchType)Math.Max(0, Math.Min(5, s.Button)); }
         public static JumpType JT(MacroStep s) { return (JumpType)Math.Max(0, Math.Min(4, s.Button)); }
 
@@ -142,7 +143,7 @@ namespace AC
             {
                 case BlockType.If: i = 3; break;
                 case BlockType.Loop: case BlockType.While: case BlockType.Until: i = 0; break;
-                case BlockType.WaitUntil: case BlockType.Try: i = 2; break;
+                case BlockType.WaitUntil: case BlockType.Try: case BlockType.Idle: i = 2; break;
                 case BlockType.Random: case BlockType.Choose: i = 4; break;
                 default: i = 1; break;
             }
@@ -310,6 +311,7 @@ namespace AC
                 case BlockType.Whenever: o.Text = "hp < 30"; o.Ms = 250; break;
                 case BlockType.Action: o.Text = "Heal"; break;
                 case BlockType.Choose: o.X = 1; o.Ms = 10000; break;
+                case BlockType.Idle: o.Ms = 60000; break;
             }
             l.Add(o);
             switch (t)
@@ -806,6 +808,7 @@ namespace AC
                         case BlockType.Choose: return s.X == 1 ? "by the first picture seen" : "by the value of " + (string.IsNullOrWhiteSpace(s.Text) ? "?" : s.Text.Trim());
                         case BlockType.Try: return "if a step fails, go to If it fails";
                         case BlockType.Action: return string.IsNullOrWhiteSpace(s.Text) ? "?" : s.Text.Trim();
+                        case BlockType.Idle: return IdleText(s);
                     }
                     break;
                 case StepKind.Branch:
@@ -825,6 +828,12 @@ namespace AC
             }
             return "";
         }
+
+        /// <summary>When idle: "1 min away (no mouse or keys)". The time comes first, so a narrow row still shows it.</summary>
+        public static string IdleText(MacroStep s) { return Secs(IdleMs(s)) + " away (no mouse or keys)"; }
+
+        /// <summary>When idle: how long you must be away (at least half a second).</summary>
+        public static int IdleMs(MacroStep s) { return Math.Max(500, s.Ms); }
 
         public static string LoopText(MacroStep s)
         {
@@ -851,6 +860,7 @@ namespace AC
                         case BlockType.Choose: return "choose " + t;
                         case BlockType.Random: return "random: " + t;
                         case BlockType.Try: return "try";
+                        case BlockType.Idle: return "when idle: " + t;
                     }
                     break;
                 case StepKind.Branch: return Title(s).ToLowerInvariant() + (RT(s) == BranchType.ElseIf || RT(s) == BranchType.Case ? " " + t : RT(s) == BranchType.Option ? " " + Math.Max(0, s.Count) : "");
@@ -988,7 +998,7 @@ namespace AC
                 case StepKind.Hold: case StepKind.WaitColor: case StepKind.WaitImage: case StepKind.WaitWindow: case StepKind.FindAny:
                 case StepKind.Click: case StepKind.Drag: case StepKind.Type: case StepKind.RunMacro: case StepKind.ReadNumber: case StepKind.Call:
                     return true;
-                case StepKind.Block: return BT(s) == BlockType.WaitUntil || (BT(s) == BlockType.Choose && s.X == 1);
+                case StepKind.Block: return BT(s) == BlockType.WaitUntil || BT(s) == BlockType.Idle || (BT(s) == BlockType.Choose && s.X == 1);
             }
             return false;
         }

@@ -121,8 +121,10 @@ namespace AC
                     int vk = Marshal.ReadInt32(lParam);
                     int msg = wParam.ToInt32();
                     IntPtr extra = Marshal.ReadIntPtr(lParam, 16);
+                    int flags = Marshal.ReadInt32(lParam, 8);
                     int now = Environment.TickCount;
                     lastEvent = now;
+                    if (extra != OwnMarker && (flags & 0x10) == 0) ClickEngine.UserInput();   // 0x10 = sent by a program, not typed by you
                     if (extra != OwnMarker)
                     {
                         if (msg == 0x100 || msg == 0x104) KeyEvent(vk, true, now);        // key down

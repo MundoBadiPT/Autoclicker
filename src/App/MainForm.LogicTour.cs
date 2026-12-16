@@ -42,7 +42,7 @@ namespace AC
             L.Add(new TourStep
             {
                 Title = "Add an If block",
-                Body = "Add step has a BLOCKS row at the bottom: If / Else, Loop, While, Until, Wait until, Random, Choose, Try, Whenever and Actions.",
+                Body = "Add step has a BLOCKS row at the bottom: If / Else, Loop, While, Until, Wait until, Random, Choose, Try, Whenever, When idle and Actions.",
                 Try = "Click Add step, then If / Else. Pick any check (Always is fine) and press OK.",
                 DoneText = "That's an If block: IF, its steps, ELSE, END.",
                 Done = () => firstIf() >= 0,

@@ -22,6 +22,7 @@ namespace AC
             public string VarName;
             public long StartMs;        // While / Until time limit
             public int Return = -1;     // Action / Whenever: where the run carries on after it
+            public int Mark;            // When idle: ClickEngine.userInputs when its steps started
         }
 
         [ThreadStatic] static List<BFrame> curBlocks;          // the blocks of the macro playing now (for "lap")
@@ -29,6 +30,7 @@ namespace AC
         [ThreadStatic] static bool stepFailed;                 // the last step gave up (a time limit passed): Try catches it
         [ThreadStatic] static Point foundAt;                  // where the last picture was found (found_x, found_y)
         [ThreadStatic] static Dictionary<int, long> watchTick; // Whenever: when each one last checked
+        [ThreadStatic] static Dictionary<MacroStep, int> idleDone; // When idle: when each one last finished its steps (TickCount)
 
         // ---- live view (main macro only)
         static readonly object liveLock = new object();
@@ -360,7 +362,7 @@ namespace AC
                     var sw = Stopwatch.StartNew();
                     int timedOut = brs.FirstOrDefault(b => Logic.RT(steps[b]) == BranchType.TimedOut && !steps[b].Off);
                     Chip(i, "waiting");
-                    while (running && !TimeUp())
+                    while (running && !TimeUp() && !IdleCut())
                     {
                         if (PauseGate(rel, press)) sw.Restart();
                         if (!running) break;
@@ -374,6 +376,7 @@ namespace AC
                         SleepI(50, rel, press);
                     }
                     if (!running) return after;
+                    if (IdleCut()) return i;   // you came back: the When idle around it starts over
                     Decide(i, "Wait until " + Short(Logic.RowText(s)) + ": timed out");
                     Chip(i, "timed out", timedOut > 0 ? timedOut : -1);
                     if (timedOut > 0) return timedOut + 1;
@@ -403,8 +406,59 @@ namespace AC
                 case BlockType.Action:
                 case BlockType.Whenever:
                     return after;   // runs only when called (Action) or when its check is true (Whenever)
+                case BlockType.Idle: return RunIdle(steps, sh, i, bs, rel, press);
             }
             return i + 1;
+        }
+
+        /// <summary>
+        /// When idle: waits until you've left the mouse and keyboard alone for its time, then runs the steps inside.
+        /// The wait counts from your last touch, or from when its steps last finished (so it doesn't run back to back).
+        /// If you touch them while the steps run, MacroLoop brings the run back here (IdleRestart).
+        /// </summary>
+        static int RunIdle(MacroStep[] steps, Shape sh, int i, List<BFrame> bs, Action rel, Action press)
+        {
+            var s = steps[i];
+            int need = Logic.IdleMs(s);
+            int k = FindFrame(bs, i);
+            if (k >= 0) CutFrom(bs, k);
+            if (idleDone == null) idleDone = new Dictionary<MacroStep, int>();
+            if (debugOn)
+            {
+                // step by step: you're at the PC pressing Next, so it runs its steps right away
+                bs.Add(new BFrame { Op = i, Type = BlockType.Idle, Mark = Volatile.Read(ref userInputs) });
+                Decide(i, "When idle: step by step doesn't wait for you to be away, ran its steps");
+                Chip(i, "running");
+                return i + 1;
+            }
+            int shown = -1;
+            while (running && !TimeUp())
+            {
+                PauseGate(rel, press);
+                if (!running) break;
+                if (IdleCut()) return i;   // inside another When idle, and you came back: that one starts over
+                int now = Environment.TickCount, done;
+                int away = AwayMs;
+                if (idleDone.TryGetValue(s, out done) && now - done < away) away = now - done;
+                if (away >= need)
+                {
+                    int mark = Volatile.Read(ref userInputs);
+                    bs.Add(new BFrame { Op = i, Type = BlockType.Idle, Mark = mark, StartMs = runSw.ElapsedMilliseconds });
+                    if (!idleOn) { idleOn = true; idleMark = mark; }
+                    Decide(i, "When idle: no mouse or keyboard for " + Logic.TimeText(away) + ", running its steps");
+                    Chip(i, "running");
+                    return i + 1;
+                }
+                int left = (need - away + 999) / 1000;
+                if (left != shown)
+                {
+                    shown = left;
+                    Chip(i, "runs in " + Logic.TimeText(left * 1000));
+                    stepNote = "waiting until you're away for " + Logic.TimeText(need);
+                }
+                Thread.Sleep(50);
+            }
+            return Math.Min(steps.Length, sh.End[i] + 1);
         }
 
         static int RunChoose(MacroStep[] steps, Shape sh, int i, ClickJob job, Action rel, Action press)
@@ -423,7 +477,7 @@ namespace AC
                     if (job.StepImages != null && job.StepImages.TryGetValue(steps[b].Text, out tp) && !list.Contains(tp)) list.Add(tp);
                 var sw = Stopwatch.StartNew();
                 Chip(i, "looking");
-                while (running && !TimeUp() && list.Count > 0 && stepFinder != null)
+                while (running && !TimeUp() && !IdleCut() && list.Count > 0 && stepFinder != null)
                 {
                     if (PauseGate(rel, press)) sw.Restart();
                     if (!running) break;
@@ -452,6 +506,7 @@ namespace AC
                     SleepI(40, rel, press);
                 }
                 if (!running) return after;
+                if (IdleCut()) return i;
                 Decide(i, "Choose: none of its pictures showed up");
                 Chip(i, "none", other > 0 ? other : -1);
                 if (other > 0) return other + 1;
@@ -548,6 +603,14 @@ namespace AC
                     CutFrom(bs, k);
                     Decide(o, Logic.BlockNames[(int)t] + " " + Short(Logic.RowText(s)) + ": done after " + f.Lap + (f.Lap == 1 ? " lap" : " laps"));
                     Chip(o, "done, " + f.Lap + (f.Lap == 1 ? " lap" : " laps"));
+                    return i + 1;
+                }
+                case BlockType.Idle:
+                {
+                    if (k >= 0) CutFrom(bs, k);
+                    if (idleDone == null) idleDone = new Dictionary<MacroStep, int>();
+                    idleDone[steps[o]] = Environment.TickCount;
+                    if (k >= 0) { Decide(o, "When idle: its steps finished"); Chip(o, "done"); }
                     return i + 1;
                 }
                 case BlockType.Action:
