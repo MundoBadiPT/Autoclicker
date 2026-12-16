@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The version lives in version.properties so CI can read it without Gradle.
+def props = new Properties()
+file('../version.properties').withInputStream { props.load(it) }
+
+android {
+    namespace 'com.mundobadipt.autoclicker'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.mundobadipt.autoclicker'
+        minSdk 24
+        targetSdk 35
+        versionCode props['versionCode'].toInteger()
+        versionName props['versionName']
+    }
+
+    // Release builds are signed with the key in android/keys (or the ANDROID_KEYSTORE_* environment values when set),
+    // so every new APK installs over the old one.
+    signingConfigs {
+        release {
+            def ks = System.getenv('ANDROID_KEYSTORE_FILE')
+            storeFile ks ? file(ks) : file('../keys/autoclicker.jks')
+            storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD') ?: 'autoclicker'
+            keyAlias System.getenv('ANDROID_KEY_ALIAS') ?: 'autoclicker'
+            keyPassword System.getenv('ANDROID_KEY_PASSWORD') ?: 'autoclicker'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+    }
+}

@@ -1,0 +1,19 @@
+# Autoclicker for Android
+
+A native Android app (Java, no libraries) in the same spirit as the Windows app.
+
+- Taps and swipes go through an accessibility service (`ClickService`, `dispatchGesture`), the only way Android lets an app tap on other apps without root.
+- The floating panel, spot picker and tap recorder are accessibility overlays, so no "draw over other apps" permission is needed.
+- Settings, spots and macros are saved as JSON in SharedPreferences (`Store`).
+- The UI is built in code (`Ui`) with the Windows app's 18 themes (`Pal`, generated from `src/Common/Theme.cs`).
+
+## Build
+
+```
+cd android
+./gradlew assembleRelease
+```
+
+Needs JDK 17 and the Android SDK (platform 35). The APK is `app/build/outputs/apk/release/app-release.apk`, signed with the key in `keys/` (see `keys/README.md`).
+
+CI (`.github/workflows/android.yml`) builds every push that touches `android/`. Branch builds go to the "Android test build" pre-release. On `main`, a new `versionName` in `version.properties` publishes an `android-vX.Y.Z` release (never marked latest, so the Windows updater isn't affected). Bump `versionCode` by 1 with every release.

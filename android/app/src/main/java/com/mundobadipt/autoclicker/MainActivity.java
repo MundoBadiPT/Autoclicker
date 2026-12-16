@@ -1,0 +1,818 @@
+package com.mundobadipt.autoclicker;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.PopupWindow;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.List;
+
+/** The app screen: Click, Sequence, Macro and Settings tabs, with the Start button at the bottom (near your thumb). */
+public final class MainActivity extends Activity implements Engine.Listener {
+    static final int TAB_CLICK = 0, TAB_SEQUENCE = 1, TAB_MACRO = 2, TAB_SETTINGS = 3;
+    private static final String[] TAB_NAMES = { "Click", "Sequence", "Macro", "Settings" };
+    private static final String[] TAB_ICONS = { "●", "⋯", "≡", "⚙" };
+
+    private Store s;
+    private int tab = TAB_CLICK;
+    private final int[] scrollY = new int[4];
+    private int openSpot = -1, openStep = -1;
+
+    private LinearLayout root;
+    private ScrollView scroll;
+    private LinearLayout page;
+    private TextView startBtn, serviceChip;
+    private final TextView[] tabViews = new TextView[4];
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        s = Store.get(this);
+        tab = s.mode;
+        if (getIntent() != null) tab = getIntent().getIntExtra("tab", tab);
+        build();
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        int t = i.getIntExtra("tab", -1);
+        if (t >= 0) { saveScroll(); tab = t; }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        ClickService.ui = this;
+        showPage();
+        refreshStart();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        saveScroll();
+        if (ClickService.ui == this) ClickService.ui = null;
+        s.save(this);
+    }
+
+    @Override public void onEngine() { runOnUiThread(this::refreshStart); }
+
+    private static boolean serviceOn() { return ClickService.instance != null; }
+
+    // ---------- frame ----------
+
+    @SuppressWarnings("deprecation")
+    private void build() {
+        Ui.init(this);
+        Window w = getWindow();
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        int ui = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        if (Ui.pal.light) {
+            ui |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) ui |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        w.getDecorView().setSystemUiVisibility(ui);
+        w.setBackgroundDrawable(new Ui.Backdrop());
+
+        root = Ui.column(this);
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            int top = ins.getSystemWindowInsetTop(), bottom = ins.getSystemWindowInsetBottom();
+            int left = ins.getSystemWindowInsetLeft(), right = ins.getSystemWindowInsetRight();
+            v.setPadding(left, top, right, bottom);
+            return ins;
+        });
+
+        // header
+        LinearLayout head = Ui.row(this);
+        head.setPadding(Ui.dp(20), Ui.dp(14), Ui.dp(16), Ui.dp(8));
+        LinearLayout names = Ui.column(this);
+        names.addView(Ui.text(this, "Autoclicker", 24, Ui.pal.text, true));
+        names.addView(Ui.text(this, "for Android · v" + version(), 12, Ui.pal.faint, false));
+        head.addView(names, Ui.weight(1));
+        serviceChip = Ui.text(this, "", 12, Ui.pal.text, true);
+        serviceChip.setPadding(Ui.dp(12), Ui.dp(8), Ui.dp(12), Ui.dp(8));
+        serviceChip.setOnClickListener(Ui.haptic(v -> { if (!serviceOn()) openAccessibility(); }));
+        head.addView(serviceChip);
+        root.addView(head);
+
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        page = Ui.column(this);
+        page.setPadding(Ui.dp(14), Ui.dp(4), Ui.dp(14), Ui.dp(20));
+        scroll.addView(page, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        // bottom: the Start button right above the tabs, where the thumb is
+        LinearLayout bottom = Ui.column(this);
+        bottom.setPadding(Ui.dp(14), Ui.dp(8), Ui.dp(14), 0);
+        startBtn = Ui.text(this, "Start", 20, Color.WHITE, true);
+        startBtn.setGravity(Gravity.CENTER);
+        startBtn.setOnClickListener(Ui.haptic(v -> onStartPressed()));
+        bottom.addView(startBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(68)));
+        LinearLayout tabs = Ui.row(this);
+        LinearLayout.LayoutParams tp = Ui.fill();
+        tp.topMargin = Ui.dp(8);
+        for (int i = 0; i < 4; i++) {
+            final int t = i;
+            TextView tv = Ui.text(this, TAB_ICONS[i] + "\n" + TAB_NAMES[i], 12, Ui.pal.muted, true);
+            tv.setGravity(Gravity.CENTER);
+            tv.setMinHeight(Ui.dp(60));
+            tv.setLineSpacing(Ui.dp(2), 1f);
+            tv.setOnClickListener(Ui.haptic(v -> pickTab(t)));
+            tabViews[i] = tv;
+            LinearLayout.LayoutParams p = Ui.weight(1);
+            if (i > 0) p.leftMargin = Ui.dp(4);
+            tabs.addView(tv, p);
+        }
+        bottom.addView(tabs, tp);
+        root.addView(bottom);
+        setContentView(root);
+        root.requestApplyInsets();
+    }
+
+    private String version() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
+    }
+
+    private void pickTab(int t) {
+        saveScroll();
+        tab = t;
+        // The Start mode follows the Click, Sequence and Macro tabs (like the Windows app). Settings keeps it.
+        if (t != TAB_SETTINGS && !(ClickService.instance != null && ClickService.instance.engine.running)) { s.mode = t; s.save(this); }
+        showPage();
+        refreshStart();
+    }
+
+    private void saveScroll() { if (scroll != null) scrollY[tab] = scroll.getScrollY(); }
+
+    private void showPage() {
+        page.removeAllViews();
+        for (int i = 0; i < 4; i++) {
+            boolean on = i == tab;
+            tabViews[i].setTextColor(on ? Color.WHITE : Ui.pal.muted);
+            tabViews[i].setBackground(on ? Ui.gradient(Ui.pal.accent(), Ui.pal.accent2(), 0)
+                    : Ui.pressable(Ui.shape(Ui.pal.chip, Ui.pal.line, 0), Ui.shape(Ui.pal.chipHover, Ui.pal.accent(), 0)));
+        }
+        boolean on = serviceOn();
+        serviceChip.setText(on ? "● Ready" : "● Off: tap to turn on");
+        serviceChip.setTextColor(on ? (Ui.pal.light ? 0xFF047857 : 0xFF6EE7B7) : (Ui.pal.light ? 0xFFC81E3C : 0xFFFF8FA3));
+        serviceChip.setBackground(Ui.shape(Ui.pal.chip, Ui.pal.line, 0));
+        if (!on) add(setupCard());
+        switch (tab) {
+            case TAB_SEQUENCE: buildSequence(); break;
+            case TAB_MACRO: buildMacro(); break;
+            case TAB_SETTINGS: buildSettings(); break;
+            default: buildClick(); break;
+        }
+        final int y = scrollY[tab];
+        scroll.post(() -> scroll.scrollTo(0, y));
+    }
+
+    private void add(View v) {
+        LinearLayout.LayoutParams p = Ui.fill();
+        p.topMargin = Ui.dp(12);
+        page.addView(v, p);
+    }
+
+    private void refreshStart() {
+        if (startBtn == null) return;
+        ClickService svc = ClickService.instance;
+        boolean running = svc != null && svc.engine.running;
+        String mode = TAB_NAMES[s.mode];
+        startBtn.setText(running ? "■  Stop  ·  " + svc.engine.status : "▶  Start " + mode);
+        startBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, running ? 17 : 20);
+        Ui.styleStart(startBtn, running);
+    }
+
+    // ---------- start ----------
+
+    private void onStartPressed() {
+        ClickService svc = ClickService.instance;
+        if (svc == null) {
+            Toast.makeText(this, "First turn on Autoclicker in Accessibility (see the card at the top).", Toast.LENGTH_LONG).show();
+            tab = Math.min(tab, TAB_MACRO);
+            showPage();
+            scroll.post(() -> scroll.smoothScrollTo(0, 0));
+            return;
+        }
+        if (svc.engine.running) { svc.stopRun(); refreshStart(); return; }
+        String err = check(s.mode);
+        if (err != null) { Toast.makeText(this, err, Toast.LENGTH_LONG).show(); return; }
+        s.save(this);
+        svc.startRun(s.mode, s.startDelay);
+        Toast.makeText(this, s.startDelay > 0 ? "Starting in " + s.startDelay + " s. Volume Down stops." : "Starting. Volume Down stops.", Toast.LENGTH_SHORT).show();
+        moveTaskToBack(true);
+    }
+
+    private String check(int mode) {
+        if (mode == Store.MODE_SEQUENCE) {
+            for (Store.Spot p : s.spots) if (!p.off) return null;
+            return "Add a spot first: tap \"Add or move spots on screen\".";
+        }
+        if (mode == Store.MODE_MACRO) {
+            for (Store.Step st : s.macro().steps) if (!st.off) return null;
+            return "This macro has no steps yet. Add some or record your taps.";
+        }
+        return null;
+    }
+
+    // ---------- setup ----------
+
+    private View setupCard() {
+        LinearLayout c = Ui.cardBox(this, "Turn on Autoclicker");
+        c.setBackground(Ui.shape(Ui.alpha(Ui.pal.accent(), 0.16f), Ui.pal.accent(), 18));
+        c.addView(Ui.hint(this, "Android only lets an app tap for you through Accessibility. Autoclicker only taps and swipes; it doesn't read your screen."));
+        c.addView(step("1", "Tap Open Accessibility, find Autoclicker (often under \"Downloaded apps\" or \"Installed apps\") and turn it on."));
+        c.addView(step("2", "If Android says \"Restricted setting\": tap Open app info, then ⋮ at the top right, then \"Allow restricted settings\". Then do step 1 again."));
+        LinearLayout r = Ui.buttonRow(this, Ui.accentButton(this, "Open Accessibility", v -> openAccessibility()),
+                Ui.button(this, "Open app info", v -> openAppInfo()));
+        c.addView(r, Ui.gapTop(12));
+        return c;
+    }
+
+    private View step(String n, String text) {
+        LinearLayout r = Ui.row(this);
+        r.setGravity(Gravity.TOP);
+        r.setPadding(0, Ui.dp(10), 0, 0);
+        TextView num = Ui.text(this, n, 13, Color.WHITE, true);
+        num.setGravity(Gravity.CENTER);
+        num.setBackground(Ui.gradient(Ui.pal.accent(), Ui.pal.accent2(), 999));
+        r.addView(num, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24)));
+        TextView t = Ui.text(this, text, 14, Ui.pal.text, false);
+        t.setPadding(Ui.dp(10), 0, 0, 0);
+        r.addView(t, Ui.weight(1));
+        return r;
+    }
+
+    private void openAccessibility() {
+        try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+        catch (Exception e) { Toast.makeText(this, "Open Settings > Accessibility yourself.", Toast.LENGTH_LONG).show(); }
+    }
+
+    private void openAppInfo() {
+        try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
+        catch (Exception e) { Toast.makeText(this, "Open Settings > Apps > Autoclicker yourself.", Toast.LENGTH_LONG).show(); }
+    }
+
+    /** Hides the app so you can pick spots over your game. */
+    private boolean goPick() {
+        if (!serviceOn()) {
+            Toast.makeText(this, "Turn on Autoclicker in Accessibility first.", Toast.LENGTH_LONG).show();
+            return false;
+        }
+        if (ClickService.instance.engine.running) ClickService.instance.stopRun();
+        s.save(this);
+        moveTaskToBack(true);
+        return true;
+    }
+
+    // ---------- Click tab ----------
+
+    private void buildClick() {
+        LinearLayout where = Ui.cardBox(this, "Where to tap");
+        where.addView(Ui.hint(this, s.clickX >= 0 ? "Spot: " + s.clickX + ", " + s.clickY : "Not picked yet: taps the middle of the screen."));
+        where.addView(Ui.accentButton(this, "◎  Pick spot on screen", v -> {
+            if (goPick()) ClickService.instance.pickClickOrSequence(Store.MODE_CLICK, s.backToApp);
+        }), Ui.gapTop(10));
+        where.addView(Ui.caption(this, "Random spread"));
+        where.addView(new Ui.NumField(this, s.spread, 0, 500, 1, "px", v -> s.spread = v));
+        where.addView(Ui.hint(this, "Each tap lands up to this far from the spot, so it looks more human. Also used by Sequence."));
+        add(where);
+
+        LinearLayout fast = Ui.cardBox(this, "How fast");
+        fast.addView(Ui.caption(this, "Tap every"));
+        final TextView rate = Ui.hint(this, "");
+        fast.addView(new Ui.NumField(this, s.interval, 1, 100000, 1, null, v -> { s.interval = v; rate.setText(rateText()); }));
+        LinearLayout.LayoutParams sp = Ui.gapTop(6);
+        fast.addView(Ui.seg(this, new String[] { "ms", "seconds", "minutes" }, s.unit, v -> { s.unit = v; rate.setText(rateText()); }), sp);
+        rate.setText(rateText());
+        fast.addView(rate);
+        fast.addView(Ui.caption(this, "Random extra wait"));
+        fast.addView(new Ui.NumField(this, s.randomMs, 0, 600000, 10, "ms", v -> s.randomMs = v));
+        fast.addView(Ui.hint(this, "Adds 0 to this many ms to each wait."));
+        add(fast);
+
+        LinearLayout type = Ui.cardBox(this, "Tap type");
+        final LinearLayout typeBody = Ui.column(this);
+        type.addView(Ui.seg(this, new String[] { "Tap", "Double tap", "Hold" }, s.tapType, v -> { s.tapType = v; fillTapType(typeBody); }), Ui.gapTop(10));
+        type.addView(typeBody);
+        fillTapType(typeBody);
+        add(type);
+
+        LinearLayout stop = Ui.cardBox(this, "Stop after");
+        final LinearLayout stopBody = Ui.column(this);
+        stop.addView(Ui.seg(this, new String[] { "Never", "Taps", "Time" }, s.stopMode, v -> { s.stopMode = v; fillStop(stopBody); }), Ui.gapTop(10));
+        stop.addView(stopBody);
+        fillStop(stopBody);
+        add(stop);
+    }
+
+    private String rateText() {
+        int ms = s.intervalMs();
+        if (ms < 1000) return String.format(java.util.Locale.US, "About %.1f taps a second.", 1000.0 / ms);
+        return String.format(java.util.Locale.US, "One tap every %.1f seconds.", ms / 1000.0);
+    }
+
+    private void fillTapType(LinearLayout b) {
+        b.removeAllViews();
+        if (s.tapType == 2) {
+            b.addView(Ui.caption(this, "Hold for"));
+            b.addView(new Ui.NumField(this, s.holdMs, 1, 59000, 10, "ms", v -> s.holdMs = v));
+        } else {
+            b.addView(Ui.caption(this, "Press time"));
+            b.addView(new Ui.NumField(this, s.pressMs, 1, 1000, 1, "ms", v -> s.pressMs = v));
+            b.addView(Ui.hint(this, "How long each tap touches the screen. Some games need 30 ms or more."));
+        }
+    }
+
+    private void fillStop(LinearLayout b) {
+        b.removeAllViews();
+        if (s.stopMode == 1) {
+            b.addView(Ui.caption(this, "Number of taps"));
+            b.addView(new Ui.NumField(this, s.stopCount, 1, 10000000, 1, null, v -> s.stopCount = v));
+        } else if (s.stopMode == 2) {
+            b.addView(Ui.caption(this, "Seconds"));
+            b.addView(new Ui.NumField(this, s.stopSecs, 1, 86400, 1, "s", v -> s.stopSecs = v));
+        } else {
+            b.addView(Ui.hint(this, "Runs until you stop it: the ■ button on the floating panel, Volume Down, or Stop here."));
+        }
+    }
+
+    // ---------- Sequence tab ----------
+
+    private void buildSequence() {
+        LinearLayout c = Ui.cardBox(this, "Spots (" + s.spots.size() + ")");
+        c.addView(Ui.hint(this, "Taps each spot in order, then starts over."));
+        c.addView(Ui.accentButton(this, "◎  Add or move spots on screen", v -> {
+            if (goPick()) ClickService.instance.pickClickOrSequence(Store.MODE_SEQUENCE, s.backToApp);
+        }), Ui.gapTop(10));
+        for (int i = 0; i < s.spots.size(); i++) c.addView(spotRow(i), Ui.gapTop(8));
+        if (!s.spots.isEmpty())
+            c.addView(Ui.dangerButton(this, "Clear all spots", v -> confirm("Clear all spots?", "This removes all " + s.spots.size() + " spots.", "Clear", () -> {
+                s.spots.clear(); openSpot = -1; s.save(this); showPage();
+            })), Ui.gapTop(12));
+        add(c);
+
+        LinearLayout r = Ui.cardBox(this, "Rounds");
+        final LinearLayout body = Ui.column(this);
+        r.addView(Ui.seg(this, new String[] { "Forever", "Set number" }, s.seqRounds == 0 ? 0 : 1, v -> {
+            s.seqRounds = v == 0 ? 0 : Math.max(1, s.seqRounds == 0 ? 10 : s.seqRounds);
+            fillRounds(body);
+        }), Ui.gapTop(10));
+        r.addView(body);
+        fillRounds(body);
+        r.addView(Ui.caption(this, "Pause between rounds"));
+        r.addView(new Ui.NumField(this, s.seqGap, 0, 3600000, 10, "ms", v -> s.seqGap = v));
+        r.addView(Ui.hint(this, "Press time and random spread come from the Click tab."));
+        add(r);
+    }
+
+    private void fillRounds(LinearLayout b) {
+        b.removeAllViews();
+        if (s.seqRounds > 0) {
+            b.addView(Ui.caption(this, "Rounds"));
+            b.addView(new Ui.NumField(this, s.seqRounds, 1, 1000000, 1, null, v -> s.seqRounds = v));
+        }
+    }
+
+    private View spotRow(final int i) {
+        final Store.Spot p = s.spots.get(i);
+        LinearLayout box = Ui.column(this);
+        box.setBackground(Ui.shape(Ui.pal.chip, Ui.pal.line, 0));
+        LinearLayout head = Ui.row(this);
+        head.setMinimumHeight(Ui.dp(56));
+        head.setPadding(Ui.dp(10), Ui.dp(4), Ui.dp(6), Ui.dp(4));
+        TextView num = Ui.text(this, String.valueOf(i + 1), 13, Color.WHITE, true);
+        num.setGravity(Gravity.CENTER);
+        num.setBackground(Ui.gradient(Ui.pal.accent(), Ui.pal.accent2(), 999));
+        head.addView(num, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
+        LinearLayout texts = Ui.column(this);
+        texts.setPadding(Ui.dp(10), 0, 0, 0);
+        texts.addView(Ui.text(this, p.x + ", " + p.y, 15, p.off ? Ui.pal.faint : Ui.pal.text, true));
+        texts.addView(Ui.text(this, "wait " + p.wait + " ms" + (p.times > 1 ? " · " + p.times + "×" : "") + (p.off ? " · off" : ""), 12, Ui.pal.faint, false));
+        head.addView(texts, Ui.weight(1));
+        TextView chev = Ui.text(this, openSpot == i ? "▲" : "▼", 14, Ui.pal.muted, true);
+        chev.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+        head.addView(chev);
+        head.setBackground(Ui.pressable(new ColorDrawable(0), Ui.shape(Ui.pal.chipHover, 0, 0)));
+        head.setOnClickListener(Ui.haptic(v -> { openSpot = openSpot == i ? -1 : i; keepScrollAndShow(); }));
+        box.addView(head);
+        if (openSpot == i) {
+            LinearLayout ed = Ui.column(this);
+            ed.setPadding(Ui.dp(10), 0, Ui.dp(10), Ui.dp(10));
+            ed.addView(Ui.switchRow(this, "On", "Off spots are skipped.", !p.off, v -> { p.off = !v; }));
+            ed.addView(Ui.caption(this, "Wait after this tap"));
+            ed.addView(new Ui.NumField(this, p.wait, 0, 3600000, 10, "ms", v -> p.wait = v));
+            ed.addView(Ui.caption(this, "Times in a row"));
+            ed.addView(new Ui.NumField(this, p.times, 1, 10000, 1, "×", v -> p.times = v));
+            ed.addView(Ui.buttonRow(this,
+                    Ui.button(this, "↑ Up", v -> { moveItem(s.spots, i, -1); openSpot = Math.max(0, i - 1); keepScrollAndShow(); }),
+                    Ui.button(this, "↓ Down", v -> { moveItem(s.spots, i, 1); openSpot = Math.min(s.spots.size() - 1, i + 1); keepScrollAndShow(); }),
+                    Ui.dangerButton(this, "Delete", v -> { s.spots.remove(i); openSpot = -1; keepScrollAndShow(); })), Ui.gapTop(12));
+            box.addView(ed);
+        }
+        return box;
+    }
+
+    private static <T> void moveItem(List<T> list, int i, int d) {
+        int j = i + d;
+        if (j < 0 || j >= list.size()) return;
+        T t = list.remove(i);
+        list.add(j, t);
+    }
+
+    private void keepScrollAndShow() {
+        s.save(this);
+        saveScroll();
+        showPage();
+    }
+
+    // ---------- Macro tab ----------
+
+    private static final int[] KIND_COLOR = { 0, 0, 0, 0, 2, 3, 3, 3, 3 };   // index into the theme's step colors
+
+    private void buildMacro() {
+        final Store.Macro m = s.macro();
+        LinearLayout top = Ui.cardBox(this, null);
+        top.addView(Ui.caption(this, "Macro"));
+        TextView pickBtn = Ui.button(this, m.name + "   ▾", null);
+        pickBtn.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        pickBtn.setOnClickListener(Ui.haptic(this::showMacroList));
+        top.addView(pickBtn);
+        top.addView(Ui.buttonRow(this,
+                Ui.button(this, "Rename", v -> ask("Rename macro", m.name, t -> { m.name = t; keepScrollAndShow(); })),
+                Ui.button(this, "Copy", v -> {
+                    Store.Macro c = m.copy(); c.name = m.name + " copy";
+                    s.macros.add(c); s.macroIndex = s.macros.size() - 1; openStep = -1; keepScrollAndShow();
+                }),
+                Ui.dangerButton(this, "Delete", v -> confirm("Delete \"" + m.name + "\"?", "Its " + m.steps.size() + " steps are deleted too.", "Delete", () -> {
+                    s.macros.remove(m); s.macroIndex = Math.max(0, s.macroIndex - 1); s.macro(); openStep = -1; keepScrollAndShow();
+                }))), Ui.gapTop(8));
+        add(top);
+
+        LinearLayout st = Ui.cardBox(this, "Steps (" + m.steps.size() + ")");
+        st.addView(Ui.accentButton(this, "●  Record my taps", v -> record()), Ui.gapTop(10));
+        st.addView(Ui.hint(this, "Play normally while it records each tap, hold and swipe with its timing."));
+        for (int i = 0; i < m.steps.size(); i++) st.addView(stepRow(m, i), Ui.gapTop(8));
+        if (!m.steps.isEmpty())
+            st.addView(Ui.dangerButton(this, "Clear all steps", v -> confirm("Clear all steps?", "This removes all " + m.steps.size() + " steps of this macro.", "Clear", () -> {
+                m.steps.clear(); openStep = -1; keepScrollAndShow();
+            })), Ui.gapTop(12));
+        add(st);
+
+        LinearLayout addCard = Ui.cardBox(this, "Add a step");
+        LinearLayout grid = Ui.column(this);
+        int[] kinds = { Store.TAP, Store.DOUBLE, Store.HOLD, Store.SWIPE, Store.WAIT, Store.BACK, Store.HOME, Store.RECENTS, Store.NOTIFS };
+        String[] icons = { "●", "◉", "◍", "↗", "⏱", "◁", "○", "▢", "▼" };
+        for (int r = 0; r < 3; r++) {
+            View[] row = new View[3];
+            for (int c = 0; c < 3; c++) {
+                final int k = kinds[r * 3 + c];
+                TextView b = Ui.button(this, icons[r * 3 + c] + "\n" + Store.KIND_NAMES[k], v -> addStep(k));
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                b.setMinHeight(Ui.dp(64));
+                row[c] = b;
+            }
+            grid.addView(Ui.buttonRow(this, row), Ui.gapTop(8));
+        }
+        addCard.addView(grid);
+        add(addCard);
+
+        LinearLayout rep = Ui.cardBox(this, "Repeat");
+        final LinearLayout body = Ui.column(this);
+        int sel = m.repeat == 1 ? 0 : m.repeat == 0 ? 2 : 1;
+        rep.addView(Ui.seg(this, new String[] { "Once", "Set number", "Forever" }, sel, v -> {
+            m.repeat = v == 0 ? 1 : v == 2 ? 0 : Math.max(2, m.repeat);
+            fillRepeat(body, m);
+        }), Ui.gapTop(10));
+        rep.addView(body);
+        fillRepeat(body, m);
+        rep.addView(Ui.caption(this, "Pause between runs"));
+        rep.addView(new Ui.NumField(this, m.gap, 0, 3600000, 10, "ms", v -> m.gap = v));
+        add(rep);
+
+        LinearLayout share = Ui.cardBox(this, "Share");
+        share.addView(Ui.hint(this, "Copy this macro as text to send it, or paste one you got as a new macro."));
+        share.addView(Ui.buttonRow(this, Ui.button(this, "Copy as text", v -> copyMacro(m)), Ui.button(this, "Paste macro", v -> pasteMacro())), Ui.gapTop(10));
+        add(share);
+    }
+
+    private void fillRepeat(LinearLayout b, Store.Macro m) {
+        b.removeAllViews();
+        if (m.repeat > 1) {
+            b.addView(Ui.caption(this, "Times"));
+            b.addView(new Ui.NumField(this, m.repeat, 2, 1000000, 1, "×", v -> m.repeat = v));
+        }
+    }
+
+    private String stepDetail(Store.Step st) {
+        String t;
+        switch (st.kind) {
+            case Store.TAP: t = "at " + st.x + ", " + st.y; break;
+            case Store.DOUBLE: t = "at " + st.x + ", " + st.y; break;
+            case Store.HOLD: t = st.ms + " ms at " + st.x + ", " + st.y; break;
+            case Store.SWIPE: t = st.x + ", " + st.y + " → " + st.x2 + ", " + st.y2 + " in " + st.ms + " ms"; break;
+            case Store.WAIT: t = st.ms >= 1000 ? String.format(java.util.Locale.US, "%.2f s", st.ms / 1000.0) : st.ms + " ms"; break;
+            default: t = "button"; break;
+        }
+        if (st.times > 1) t += " · " + st.times + "×";
+        if (st.off) t += " · off";
+        return t;
+    }
+
+    private View stepRow(final Store.Macro m, final int i) {
+        final Store.Step st = m.steps.get(i);
+        LinearLayout box = Ui.column(this);
+        box.setBackground(Ui.shape(Ui.pal.chip, Ui.pal.line, 0));
+        LinearLayout head = Ui.row(this);
+        head.setMinimumHeight(Ui.dp(56));
+        head.setPadding(0, 0, Ui.dp(6), 0);
+        View stripe = new View(this);
+        stripe.setBackgroundColor(Ui.pal.kinds[KIND_COLOR[st.kind]]);
+        head.addView(stripe, new LinearLayout.LayoutParams(Ui.dp(5), Ui.dp(56)));
+        LinearLayout texts = Ui.column(this);
+        texts.setPadding(Ui.dp(12), Ui.dp(4), 0, Ui.dp(4));
+        texts.addView(Ui.text(this, (i + 1) + "  " + Store.KIND_NAMES[st.kind], 15, st.off ? Ui.pal.faint : Ui.pal.text, true));
+        texts.addView(Ui.text(this, stepDetail(st), 12, Ui.pal.faint, false));
+        head.addView(texts, Ui.weight(1));
+        TextView chev = Ui.text(this, openStep == i ? "▲" : "▼", 14, Ui.pal.muted, true);
+        chev.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+        head.addView(chev);
+        head.setBackground(Ui.pressable(new ColorDrawable(0), Ui.shape(Ui.pal.chipHover, 0, 0)));
+        head.setOnClickListener(Ui.haptic(v -> { openStep = openStep == i ? -1 : i; keepScrollAndShow(); }));
+        box.addView(head);
+        if (openStep == i) {
+            LinearLayout ed = Ui.column(this);
+            ed.setPadding(Ui.dp(10), 0, Ui.dp(10), Ui.dp(10));
+            ed.addView(Ui.switchRow(this, "On", "Off steps are skipped.", !st.off, v -> st.off = !v));
+            if (st.hasSpot()) {
+                ed.addView(Ui.button(this, st.kind == Store.SWIPE ? "↗  Draw the swipe again" : "◎  Pick the spot again", v -> pickForStep(st, false)), Ui.gapTop(6));
+            }
+            if (st.kind == Store.TAP || st.kind == Store.DOUBLE) {
+                ed.addView(Ui.caption(this, "Press time"));
+                ed.addView(new Ui.NumField(this, st.ms, 1, 1000, 1, "ms", v -> st.ms = v));
+            } else if (st.kind == Store.HOLD) {
+                ed.addView(Ui.caption(this, "Hold for"));
+                ed.addView(new Ui.NumField(this, st.ms, 1, 59000, 10, "ms", v -> st.ms = v));
+            } else if (st.kind == Store.SWIPE) {
+                ed.addView(Ui.caption(this, "Swipe time"));
+                ed.addView(new Ui.NumField(this, st.ms, 1, 59000, 10, "ms", v -> st.ms = v));
+            } else if (st.kind == Store.WAIT) {
+                ed.addView(Ui.caption(this, "Wait"));
+                ed.addView(new Ui.NumField(this, st.ms, 0, 3600000, 10, "ms", v -> st.ms = v));
+            }
+            ed.addView(Ui.caption(this, "Times in a row"));
+            ed.addView(new Ui.NumField(this, st.times, 1, 10000, 1, "×", v -> st.times = v));
+            ed.addView(Ui.buttonRow(this,
+                    Ui.button(this, "↑ Up", v -> { moveItem(m.steps, i, -1); openStep = Math.max(0, i - 1); keepScrollAndShow(); }),
+                    Ui.button(this, "↓ Down", v -> { moveItem(m.steps, i, 1); openStep = Math.min(m.steps.size() - 1, i + 1); keepScrollAndShow(); })), Ui.gapTop(12));
+            ed.addView(Ui.buttonRow(this,
+                    Ui.button(this, "Duplicate", v -> { m.steps.add(i + 1, st.copy()); openStep = i + 1; keepScrollAndShow(); }),
+                    Ui.dangerButton(this, "Delete", v -> { m.steps.remove(i); openStep = -1; keepScrollAndShow(); })), Ui.gapTop(8));
+            box.addView(ed);
+        }
+        return box;
+    }
+
+    private void addStep(int kind) {
+        Store.Step st = new Store.Step(kind);
+        if (st.hasSpot()) { pickForStep(st, true); return; }
+        Store.Macro m = s.macro();
+        m.steps.add(st);
+        openStep = kind == Store.WAIT ? m.steps.size() - 1 : -1;
+        keepScrollAndShow();
+        scroll.post(() -> scrollY[tab] = scroll.getScrollY());
+    }
+
+    /** Hides the app, picks the spot (or swipe) over your game, then saves the step and comes back. */
+    private void pickForStep(final Store.Step st, final boolean isNew) {
+        if (!goPick()) return;
+        final Store.Macro m = s.macro();
+        final ClickService svc = ClickService.instance;
+        List<int[]> start = new java.util.ArrayList<>();
+        int mode = st.kind == Store.SWIPE ? PickerView.SWIPE : PickerView.ONE;
+        if (!isNew && st.kind != Store.SWIPE) start.add(new int[] { st.x, st.y });
+        String hint = st.kind == Store.SWIPE ? "Draw the swipe with your finger, from start to end." : "Tap where this step should " + (st.kind == Store.HOLD ? "hold" : "tap") + ".";
+        svc.pick(mode, start, hint, pts -> {
+            if (pts.isEmpty()) return;
+            st.x = pts.get(0)[0]; st.y = pts.get(0)[1];
+            if (st.kind == Store.SWIPE && pts.size() > 1) { st.x2 = pts.get(1)[0]; st.y2 = pts.get(1)[1]; }
+            if (isNew) { m.steps.add(st); openStep = -1; }
+            s.save(this);
+            svc.openApp(TAB_MACRO);
+        });
+    }
+
+    private void record() {
+        if (!goPick()) return;
+        final ClickService svc = ClickService.instance;
+        svc.record(steps -> {
+            if (!steps.isEmpty()) {
+                Store.Macro m = s.macro();
+                if (!m.steps.isEmpty()) {
+                    m = new Store.Macro();
+                    m.name = "Recording " + (s.macros.size() + 1);
+                    s.macros.add(m);
+                    s.macroIndex = s.macros.size() - 1;
+                }
+                m.steps.addAll(steps);
+                openStep = -1;
+                s.save(this);
+            }
+            svc.openApp(TAB_MACRO);
+        });
+    }
+
+    private void showMacroList(View anchor) {
+        LinearLayout list = Ui.column(this);
+        list.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 0));
+        list.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(4));
+        final PopupWindow pop = new PopupWindow((View) null, anchor.getWidth(), ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        for (int i = 0; i < s.macros.size(); i++) {
+            final int idx = i;
+            Store.Macro m = s.macros.get(i);
+            TextView row = Ui.button(this, (i == s.macroIndex ? "✓  " : "     ") + m.name + "   ·   " + m.steps.size() + " steps", v -> {
+                pop.dismiss(); s.macroIndex = idx; openStep = -1; scrollY[TAB_MACRO] = 0; keepScrollAndShow();
+            });
+            row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            if (i == s.macroIndex) row.setTextColor(Ui.pal.accent());
+            list.addView(row, Ui.gapTop(i == 0 ? 0 : 4));
+        }
+        list.addView(Ui.accentButton(this, "+  New macro", v -> {
+            pop.dismiss();
+            Store.Macro m = new Store.Macro();
+            m.name = "Macro " + (s.macros.size() + 1);
+            s.macros.add(m); s.macroIndex = s.macros.size() - 1; openStep = -1; keepScrollAndShow();
+        }), Ui.gapTop(4));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(list, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        pop.setContentView(sv);
+        pop.setBackgroundDrawable(new ColorDrawable(0));
+        pop.setElevation(Ui.dp(12));
+        pop.showAsDropDown(anchor);
+    }
+
+    private void copyMacro(Store.Macro m) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm == null) return;
+        cm.setPrimaryClip(ClipData.newPlainText("Autoclicker macro", Store.toText(m)));
+        Toast.makeText(this, "Copied \"" + m.name + "\" as text.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void pasteMacro() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        String text = null;
+        if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
+            CharSequence t = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+            if (t != null) text = t.toString();
+        }
+        Store.Macro m = Store.fromText(text);
+        if (m == null) { Toast.makeText(this, "The clipboard has no Autoclicker macro.", Toast.LENGTH_LONG).show(); return; }
+        s.macros.add(m);
+        s.macroIndex = s.macros.size() - 1;
+        openStep = -1;
+        keepScrollAndShow();
+        Toast.makeText(this, "Added \"" + m.name + "\" (" + m.steps.size() + " steps).", Toast.LENGTH_SHORT).show();
+    }
+
+    // ---------- Settings tab ----------
+
+    private void buildSettings() {
+        LinearLayout look = Ui.cardBox(this, "Theme");
+        look.addView(Ui.hint(this, "The same 18 themes as the Windows app."));
+        Pal[] all = Pal.THEMES;
+        for (int r = 0; r < (all.length + 2) / 3; r++) {
+            View[] row = new View[3];
+            for (int c = 0; c < 3; c++) {
+                int i = r * 3 + c;
+                if (i >= all.length) { View blank = new View(this); row[c] = blank; continue; }
+                row[c] = themeTile(i);
+            }
+            look.addView(Ui.buttonRow(this, row), Ui.gapTop(8));
+        }
+        add(look);
+
+        LinearLayout run = Ui.cardBox(this, "Running");
+        run.addView(Ui.caption(this, "Countdown before a run"));
+        run.addView(new Ui.NumField(this, s.startDelay, 0, 60, 1, "s", v -> s.startDelay = v));
+        run.addView(Ui.hint(this, "Time to get to your game after tapping Start here. The panel's ▶ starts right away."));
+        run.addView(Ui.switchRow(this, "Volume Down stops", "Press Volume Down to stop a run or a recording.", s.volumeStop, v -> s.volumeStop = v), Ui.gapTop(8));
+        run.addView(Ui.switchRow(this, "Show spots while running", "Small circles where it taps. They never block taps.", s.showSpots, v -> s.showSpots = v));
+        run.addView(Ui.switchRow(this, "Vibrate on start and stop", null, s.vibrate, v -> s.vibrate = v));
+        run.addView(Ui.switchRow(this, "Come back here after picking", "After you pick spots on screen, open this app again.", s.backToApp, v -> s.backToApp = v));
+        add(run);
+
+        LinearLayout pan = Ui.cardBox(this, "Floating panel");
+        pan.addView(Ui.hint(this, "Floats over your games: ▶ start or ■ stop, switch mode, edit spots. Drag it by the top or the status text."));
+        pan.addView(Ui.caption(this, "Size"));
+        pan.addView(Ui.seg(this, new String[] { "Small", "Normal", "Big" }, s.panelSize, v -> { s.panelSize = v; s.save(this); }));
+        pan.addView(Ui.accentButton(this, "Show the panel", v -> {
+            if (!serviceOn()) { Toast.makeText(this, "Turn on Autoclicker in Accessibility first.", Toast.LENGTH_LONG).show(); return; }
+            s.save(this);
+            ClickService.instance.showPanel();
+            moveTaskToBack(true);
+        }), Ui.gapTop(12));
+        add(pan);
+
+        LinearLayout about = Ui.cardBox(this, "About");
+        about.addView(Ui.hint(this, "Autoclicker for Android " + version() + ". Taps so far: " + s.totalTaps + "."));
+        about.addView(Ui.hint(this, "No ads, no internet use. Your spots and macros stay on this phone."));
+        about.addView(Ui.buttonRow(this,
+                Ui.button(this, "Accessibility", v -> openAccessibility()),
+                Ui.button(this, "GitHub page", v -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/MundoBadiPT/Autoclicker"))); } catch (Exception ignored) { }
+                })), Ui.gapTop(10));
+        add(about);
+    }
+
+    private View themeTile(final int i) {
+        Pal p = Pal.THEMES[i];
+        boolean sel = i == s.theme;
+        TextView t = Ui.text(this, p.name, 13, p.text, true);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(Ui.dp(64));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[] { p.bg, Ui.mix(p.bg, p.accent(), 0.45f), Ui.mix(p.bg, p.accent2(), 0.35f) });
+        bg.setCornerRadius(0);
+        bg.setStroke(Ui.dp(sel ? 3 : 1), sel ? Ui.pal.accent() : Ui.pal.line);
+        t.setBackground(bg);
+        t.setOnClickListener(Ui.haptic(v -> {
+            s.theme = i;
+            s.save(this);
+            Ui.init(this);
+            if (ClickService.instance != null) ClickService.instance.refreshLook();
+            saveScroll();
+            build();
+            showPage();
+            refreshStart();
+        }));
+        return t;
+    }
+
+    // ---------- small dialogs (square buttons, rounded card) ----------
+
+    interface TextCb { void on(String t); }
+
+    private Dialog dialog(View content) {
+        Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.setContentView(content);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawable(new ColorDrawable(0));
+            d.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.9f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        return d;
+    }
+
+    private void ask(String title, String initial, TextCb cb) {
+        LinearLayout c = Ui.cardBox(this, title);
+        c.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 18));
+        final EditText e = new EditText(this);
+        e.setText(initial);
+        e.setSelectAllOnFocus(true);
+        e.setSingleLine(true);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        e.setTextColor(Ui.pal.text);
+        e.setBackground(Ui.shape(Ui.pal.light ? 0x99FFFFFF : 0x22000000, Ui.pal.line, 0));
+        e.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
+        e.setMinHeight(Ui.dp(52));
+        c.addView(e, Ui.gapTop(12));
+        final Dialog d = dialog(c);
+        c.addView(Ui.buttonRow(this, Ui.button(this, "Cancel", v -> d.dismiss()), Ui.accentButton(this, "OK", v -> {
+            String t = e.getText().toString().trim();
+            if (!t.isEmpty()) cb.on(t);
+            d.dismiss();
+        })), Ui.gapTop(14));
+        d.show();
+        e.requestFocus();
+    }
+
+    private void confirm(String title, String msg, String ok, Runnable yes) {
+        LinearLayout c = Ui.cardBox(this, title);
+        c.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 18));
+        c.addView(Ui.hint(this, msg));
+        final Dialog d = dialog(c);
+        c.addView(Ui.buttonRow(this, Ui.button(this, "Cancel", v -> d.dismiss()), Ui.dangerButton(this, ok, v -> { d.dismiss(); yes.run(); })), Ui.gapTop(14));
+        d.show();
+    }
+}
