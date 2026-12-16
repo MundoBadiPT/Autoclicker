@@ -23,6 +23,11 @@ namespace AC
         public long MaxRounds;        // mode 2 (0 = no limit)
         public int SeqGapMs;          // mode 2: pause after each round
         public bool SeqShuffle;       // mode 2: a new random order of the points every round
+        public List<SeqBlock> Seq;    // mode 2: the sequence (groups and points), see ClickEngine.Seq.cs
+        public int SeqOrder;          // mode 2: 0 in order, 1 shuffle, 2 ping-pong, 3 reverse
+        public double SeqSpeed = 1;   // mode 2: 2 = every wait halved
+        public int SeqStart = -1;     // mode 2: the first round starts at this point (its index in the list)
+        public bool SeqTest;          // mode 2: testing points: every N rounds and chance don't apply
         public int StartDelayMs;
         // find image
         public List<Template> Targets = new List<Template>();
@@ -81,7 +86,7 @@ namespace AC
         }
     }
 
-    enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4, Picture = 5, GameClosed = 6, Counter = 7, Frozen = 8, MacroStop = 9 }
+    enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4, Picture = 5, GameClosed = 6, Counter = 7, Frozen = 8, MacroStop = 9, ColorMiss = 10 }
 
 #pragma warning disable 649, 169
     /// <summary>Sends mouse clicks on a background thread with precise timing.</summary>
@@ -505,6 +510,7 @@ namespace AC
                 if (job.Mode == 3) { FindLoop(job); return; }
                 if (job.Mode == 4) { MacroLoop(job); return; }
 
+                if (job.Mode == 2 && job.Seq != null) { SeqLoop(job); return; }
                 double interval = Math.Max(1.0, job.IntervalMs);
                 bool seq = job.Mode == 2 && job.Points.Length > 0;
                 int n = job.Points.Length;

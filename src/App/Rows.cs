@@ -12,15 +12,27 @@ namespace AC
     }
 
     /// <summary>
-    /// One point in the sequence: number (drag it), name and position, its click, how many times,
-    /// the wait after it, on/off and a menu. Every part is a full-height column, so it's easy to hit.
+    /// One row of the sequence: a point (number or its picture, name and position, what it does, how many times,
+    /// the wait after it, on/off and a menu) or a group (fold arrow, name, how many times it plays, the pause after it).
+    /// Every part is a full-height column, so it's easy to hit. Points in a group are indented with the group's color.
     /// </summary>
-    class PointRow : SkControl, IListRow
+    class PointRow : SkControl, IListRow, IRailRow
     {
         // ---- pick (Ctrl/Shift click) and drag by the number ----
         bool selectedRow;
         public bool Selected { get { return selectedRow; } set { selectedRow = value; } }
         public bool OnHandle(Point p) { return p.X < Theme.SF(38); }
+
+        // ---- in a group ----
+        public int Indent { get { return P.Grouped ? 1 : 0; } }
+        public Color[] Rails { get { return P.Grouped ? new[] { Rail } : new Color[0]; } }
+        public bool Hidden { get { return HiddenRow; } }
+        /// <summary>The group's color (its rail and badge).</summary>
+        public Color Rail = Theme.Accent1;
+        /// <summary>Its group is folded away.</summary>
+        public bool HiddenRow;
+        /// <summary>A group row: how many points it has.</summary>
+        public int Members;
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -32,6 +44,8 @@ namespace AC
         }
 
         public readonly int Index;
+        /// <summary>Its point number (1, 2, 3...; groups don't count), 0 for a group.</summary>
+        public readonly int Number;
         public readonly ClickPoint P;
         bool active;
         readonly Stepper wait;
@@ -40,43 +54,55 @@ namespace AC
         static readonly string[] ZoneTips =
         {
             "Drag to move it. Ctrl or Shift click to pick several.",
-            "Click: show it on screen. Double-click: rename it.",
-            "How it clicks: left, right or middle, single, double or hold",
+            "Click: show it on screen. Double-click: its options (name, random wait, every N rounds, chance, spread, color). Right-click: menu.",
+            "What it does: a click (left, right, middle, single, double, hold), a key, a drag or a scroll",
             "How many times it clicks here each round",
             "On or off. An off point is skipped but kept.",
-            "Move, duplicate, add a point after it, delete..."
+            "Options, test, play from here, move, copy, group, delete..."
+        };
+        static readonly string[] GroupTips =
+        {
+            "Drag to move the group with its points",
+            "Click: fold or unfold it. Double-click: its options (name, every N rounds, chance).",
+            "Group menu: options, add a point to it, ungroup...",
+            "How many times the group plays each round",
+            "On or off. An off group skips all its points.",
+            "Options, test, play from here, ungroup, delete..."
         };
 
         public event Action<PointRow, string> Act;
-        static readonly string[] BtnNames = { "Left", "Right", "Middle" };
 
-        protected override void Dispose(bool disposing) { if (disposing) tip.Dispose(); base.Dispose(disposing); }
-        protected override void OnKeyActivate() { Raise("ping"); }
+        protected override void Dispose(bool disposing) { if (disposing) { tip.RemoveAll(); tip.Dispose(); } base.Dispose(disposing); }
+        protected override void OnKeyActivate() { Raise(P.IsGroup ? "fold" : "ping"); }
+        protected override void OnMenuKey() { Raise("menu"); }
 
-        public PointRow(int index, ClickPoint p)
+        public PointRow(int index, int number, ClickPoint p)
         {
             Index = index;
+            Number = number;
             P = p;
-            AccessibleName = "Point " + (index + 1) + (string.IsNullOrEmpty(p.Name) ? "" : ", " + p.Name) + ", " + ClickText(p) + (p.Off ? ", off" : "");
+            AccessibleName = (p.IsGroup ? "Group " + GroupName : "Point " + number + (string.IsNullOrEmpty(p.Name) ? "" : ", " + p.Name) + ", " + ClickText(p)) + (p.Off ? ", off" : "");
             AccessibleRole = AccessibleRole.ListItem;
             wait = new Stepper { ZoneScale = 0.78f, Decimals = 0, BackColor = RowColors.Raised };
             wait.FontPx = 12f;
-            wait.SetRange(0, 600000);
+            wait.SetRange(0, 3600000);
             wait.StepFn = v => v < 100 ? 10 : v < 1000 ? 50 : v < 10000 ? 500 : 1000;
             wait.Value = p.ExtraMs;
-            wait.ValueChanged += (s, e) => { P.ExtraMs = (int)wait.Value; Raise("changed"); };
+            wait.ValueChanged += (s, e) =>
+            {
+                int old = P.ExtraMs;
+                P.ExtraMs = (int)wait.Value;
+                if (P.WaitMax > 0) P.WaitMax = Math.Max(P.ExtraMs, P.WaitMax + (P.ExtraMs - old));   // a random range moves along
+                Raise("changed");
+            };
             Controls.Add(wait);
-            tip.SetToolTip(wait, "Wait after this point, in ms (on top of your speed)");
+            tip.SetToolTip(wait, p.IsGroup ? "Pause after the group, in ms" : "Wait after this point, in ms (on top of your speed)" + (p.WaitMax > p.ExtraMs ? ". It waits a random time up to " + p.WaitMax + " ms (Options)." : ""));
         }
 
-        /// <summary>"Left click", "Right double", "Left hold 0.5 s".</summary>
-        public static string ClickText(ClickPoint p)
-        {
-            string b = BtnNames[Math.Max(0, Math.Min(2, p.Button))];
-            if (p.Style == 1) return b + " double";
-            if (p.Style == 2) return b + " hold " + (p.HoldMs / 1000.0).ToString("0.##") + " s";
-            return b + " click";
-        }
+        string GroupName { get { return string.IsNullOrEmpty(P.Name) ? "Group" : P.Name; } }
+
+        /// <summary>"Left click", "Right double", "Key E", "Scroll down 3"...</summary>
+        public static string ClickText(ClickPoint p) { return SeqModel.ActionText(p); }
 
         public bool Active
         {
@@ -117,7 +143,14 @@ namespace AC
         protected override void OnMouseMove(MouseEventArgs e)
         {
             int z = ZoneAt(e.Location);
-            if (z != zone) { zone = z; Invalidate(); tip.SetToolTip(this, z >= 0 ? ZoneTips[z] : null); }
+            if (z != zone)
+            {
+                zone = z; Invalidate();
+                string t = z < 0 ? null : (P.IsGroup ? GroupTips : ZoneTips)[z];
+                if (z == 1 && !P.IsGroup) t = SeqModel.Explain(P) + "\n\n" + t;
+                if (z == 1 && P.IsGroup) t = SeqModel.Explain(P) + "\n\n" + t;
+                tip.SetToolTip(this, t);
+            }
             base.OnMouseMove(e);
             if (!Locked && z == 0 && Parent is ScrollList && ((ScrollList)Parent).Reorderable) Cursor = Cursors.SizeNS;
         }
@@ -127,14 +160,15 @@ namespace AC
         protected override void OnMouseUp(MouseEventArgs e)
         {
             // the name stays clickable (to show the spot) even while a run goes
-            if (Locked && pressed == false && e.Button == MouseButtons.Left && ZoneAt(e.Location) == 1) { Raise("ping"); return; }
+            if (Locked && pressed == false && e.Button == MouseButtons.Left && ZoneAt(e.Location) == 1) { Raise(P.IsGroup ? "fold" : "ping"); return; }
+            if (e.Button == MouseButtons.Right && !Locked) { Raise("menu"); return; }
             base.OnMouseUp(e);
         }
 
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
             base.OnMouseDoubleClick(e);
-            if (!Locked && e.Button == MouseButtons.Left && ZoneAt(e.Location) == 1) Raise("rename");
+            if (!Locked && e.Button == MouseButtons.Left && ZoneAt(e.Location) == 1) Raise("options");
         }
 
         protected override void OnPress(Point p)
@@ -142,7 +176,7 @@ namespace AC
             if ((ModifierKeys & (Keys.Control | Keys.Shift)) != 0) return;   // picking rows, not pressing
             switch (ZoneAt(p))
             {
-                case 1: Raise("ping"); break;
+                case 1: Raise(P.IsGroup ? "fold" : "ping"); break;
                 case 2: Raise("style"); break;
                 case 3: Raise("times"); break;
                 case 4: P.Off = !P.Off; wait.Locked = Locked || P.Off; Invalidate(); Raise("toggle"); break;
@@ -154,6 +188,7 @@ namespace AC
         {
             var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
             using (var b = new SolidBrush(hover ? RowColors.RaisedHover : RowColors.Raised)) g.FillRectangle(b, r);
+            if (P.IsGroup) using (var b = new SolidBrush(Theme.Fade(Rail, 0.10f))) g.FillRectangle(b, r);
             if (active) using (var pen = new Pen(Theme.Accent2, Theme.SF(1.5f))) g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
             if (selectedRow)
             {
@@ -167,26 +202,76 @@ namespace AC
             if (zone >= 1 && zone != 1 && !Locked)
                 using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.10f))) g.FillRectangle(b, Col(zone));
 
-            // number (drag handle)
-            float d = Theme.SF(24), cy = Height / 2f;
-            var bd = new RectangleF(Theme.SF(8), cy - d / 2f, d, d);
-            if (active) using (var b = Theme.Grad(bd, false)) g.FillRectangle(b, bd);
-            else using (var b = new SolidBrush(zone == 0 && !Locked ? Theme.TrackHover : Theme.Track)) g.FillRectangle(b, bd);
-            Theme.DrawText(g, (Index + 1).ToString(), Theme.F(11f, true), active ? Color.White : F(Theme.Text), bd);
-
-            // name and position
+            float cy = Height / 2f;
             var nc = Col(1);
             nc.X += Theme.SF(6); nc.Width -= Theme.SF(8);
-            bool named = !string.IsNullOrEmpty(P.Name);
-            Theme.DrawText(g, named ? P.Name : "Point " + (Index + 1), Theme.F(12.5f, true), F(zone == 1 ? Theme.Accent2 : named ? Theme.Text : Theme.Muted),
-                new RectangleF(nc.X, 0, nc.Width, cy + Theme.SF(1)), StringAlignment.Near, StringAlignment.Far);
-            Theme.DrawText(g, P.X + ", " + P.Y + (P.Off ? "  ·  off" : ""), Theme.F(10.5f), F(Theme.Faint),
-                new RectangleF(nc.X, cy + Theme.SF(1), nc.Width, cy - Theme.SF(2)), StringAlignment.Near, StringAlignment.Near);
 
-            // how it clicks (opens a menu)
+            if (P.IsGroup)
+            {
+                // fold arrow in a square of the group's color (the drag handle)
+                float d = Theme.SF(26);
+                var bd = new RectangleF(Theme.SF(7), cy - d / 2f, d, d);
+                using (var b = new SolidBrush(Theme.Fade(Rail, (zone == 0 && !Locked ? 0.45f : 0.30f) * fade * Alpha))) g.FillRectangle(b, bd);
+                Glyphs.Draw(g, P.Folded ? "right" : "down", bd.X + d / 2f, cy, Theme.SF(12), F(Theme.Text));
+                Theme.DrawText(g, GroupName, Theme.F(12.5f, true), F(zone == 1 ? Theme.Accent2 : Theme.Text),
+                    new RectangleF(nc.X, 0, nc.Width, cy + Theme.SF(1)), StringAlignment.Near, StringAlignment.Far);
+                string sub = Members + (Members == 1 ? " point" : " points") + (P.Folded ? "  ·  folded" : "") + (P.Off ? "  ·  off" : "");
+                string ex = SeqModel.Extras(P);
+                Theme.DrawText(g, ex.Length > 0 ? sub + "  ·  " + ex : sub, Theme.F(10.5f), F(Theme.Faint),
+                    new RectangleF(nc.X, cy + Theme.SF(1), nc.Width, cy - Theme.SF(2)), StringAlignment.Near, StringAlignment.Near);
+            }
+            else
+            {
+                // number (drag handle), or the point's picture with its number on it
+                var pic = PointPics.Get(P.Pic);
+                if (pic != null)
+                {
+                    float d = Math.Min(Theme.SF(32), Height - Theme.SF(10));
+                    var pr = new RectangleF(Theme.SF(5) + (P.Grouped ? Theme.SF(1) : 0), cy - d / 2f, d, d);
+                    var ip = g.InterpolationMode;
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    float k = PointPics.Size * 0.28f;   // the middle of the picture (the spot is its center)
+                    g.DrawImage(pic, pr, new RectangleF(k, k, PointPics.Size - 2 * k, PointPics.Size - 2 * k), GraphicsUnit.Pixel);
+                    g.InterpolationMode = ip;
+                    if (P.Off) using (var b = new SolidBrush(Theme.Fade(RowColors.Raised, 0.55f))) g.FillRectangle(b, pr);
+                    using (var pen = new Pen(active ? Theme.Accent2 : zone == 0 && !Locked ? Theme.Accent1 : Theme.Fade(Theme.Text, 0.25f), 1f)) g.DrawRectangle(pen, pr.X, pr.Y, pr.Width, pr.Height);
+                    // a cross at the exact spot
+                    using (var pen = new Pen(Theme.Fade(Color.White, 0.8f), 1f))
+                    {
+                        float mx = pr.X + pr.Width / 2f, my = pr.Y + pr.Height / 2f, a = Theme.SF(3);
+                        g.DrawLine(pen, mx - a, my, mx + a, my); g.DrawLine(pen, mx, my - a, mx, my + a);
+                    }
+                    string nt = Number.ToString();
+                    var nf = Theme.F(8.5f, true);
+                    float nw = Math.Max(Theme.SF(13), TextRenderer.MeasureText(nt, nf, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.SF(4));
+                    var nr = new RectangleF(pr.Right - nw + Theme.SF(2), pr.Bottom - Theme.SF(12), nw, Theme.SF(13));
+                    if (active) using (var b = Theme.Grad(nr, false)) g.FillRectangle(b, nr);
+                    else using (var b = new SolidBrush(Theme.Fade(Theme.Bg, 0.9f))) g.FillRectangle(b, nr);
+                    Theme.DrawText(g, nt, nf, active ? Color.White : F(Theme.Text), nr);
+                }
+                else
+                {
+                    float d = Theme.SF(24);
+                    var bd = new RectangleF(Theme.SF(8), cy - d / 2f, d, d);
+                    if (active) using (var b = Theme.Grad(bd, false)) g.FillRectangle(b, bd);
+                    else using (var b = new SolidBrush(zone == 0 && !Locked ? Theme.TrackHover : Theme.Track)) g.FillRectangle(b, bd);
+                    Theme.DrawText(g, Number.ToString(), Theme.F(11f, true), active ? Color.White : F(Theme.Text), bd);
+                }
+
+                // name, then where it is and its extras
+                bool named = !string.IsNullOrEmpty(P.Name);
+                Theme.DrawText(g, named ? P.Name : "Point " + Number, Theme.F(12.5f, true), F(zone == 1 ? Theme.Accent2 : named ? Theme.Text : Theme.Muted),
+                    new RectangleF(nc.X, 0, nc.Width, cy + Theme.SF(1)), StringAlignment.Near, StringAlignment.Far);
+                string where = P.Kind == 1 ? "a key" : P.X + ", " + P.Y;
+                string ex = SeqModel.Extras(P);
+                Theme.DrawText(g, where + (ex.Length > 0 ? "  ·  " + ex : "") + (P.Off ? "  ·  off" : ""), Theme.F(10.5f), F(ex.Length > 0 ? Theme.Accent2 : Theme.Faint),
+                    new RectangleF(nc.X, cy + Theme.SF(1), nc.Width, cy - Theme.SF(2)), StringAlignment.Near, StringAlignment.Near);
+            }
+
+            // what it does (opens a menu)
             var cc = Col(2); cc.Inflate(-Theme.SF(4), -Theme.SF(10));
             using (var b = new SolidBrush(zone == 2 && !Locked ? Theme.TrackHover : Theme.Track)) g.FillRectangle(b, cc);
-            Theme.DrawText(g, ClickText(P), Theme.F(11.5f, true), F(Theme.Text), new RectangleF(cc.X + Theme.SF(8), cc.Y, cc.Width - Theme.SF(22), cc.Height), StringAlignment.Near);
+            Theme.DrawText(g, P.IsGroup ? "Group" : ClickText(P), Theme.F(11.5f, true), F(Theme.Text), new RectangleF(cc.X + Theme.SF(8), cc.Y, cc.Width - Theme.SF(22), cc.Height), StringAlignment.Near);
             Glyphs.Draw(g, "down", cc.Right - Theme.SF(10), cy, Theme.SF(10), F(Theme.Muted));
 
             // times
