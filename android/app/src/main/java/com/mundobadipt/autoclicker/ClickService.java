@@ -61,12 +61,12 @@ public final class ClickService extends AccessibilityService implements Engine.L
 
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
-        instance = this;
         store = Store.get(this);
         Ui.init(this);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         engine = new Engine(this);
         engine.listener = this;
+        instance = this;
         tellUi();
     }
 

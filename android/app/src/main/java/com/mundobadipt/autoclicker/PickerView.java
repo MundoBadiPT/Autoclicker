@@ -67,6 +67,7 @@ final class PickerView extends FrameLayout {
         TextView move = Ui.button(c, "Move bar", v -> { barTop = !barTop; placeBar(); });
         doneBtn = Ui.accentButton(c, "Done", v -> { if (ready()) result.on(pts, true); });
         bar.addView(Ui.buttonRow(c, cancel, undo, move, doneBtn));
+        bar.setClickable(true);   // touches on the bar never become spots or recorded taps
         addView(bar);
         placeBar();
         refresh();

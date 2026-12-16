@@ -13,6 +13,14 @@ Get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) a
 - Uninstall from Windows Settings > Apps > Autoclicker.
 - New here? Press the **?** button in the app for a quick tutorial.
 
+### Android
+
+Get **Autoclicker-Android.apk** from the newest [Autoclicker for Android release](../../releases) (tags start with `android-v`) and open it on your phone. Android 7.0 or newer.
+
+- Turn it on in **Settings > Accessibility**: Android only lets apps tap for you that way. On Android 13+, if it says "Restricted setting", open **App info**, tap **⋮** and **Allow restricted settings** first.
+- Click, Sequence and Macro modes (with tap recording), a floating panel over your games, and Volume Down to stop.
+- Source and build notes: [android/](android).
+
 ## Features
 
 - **Click modes:** follow the mouse, a fixed spot, a sequence of points, or find an image on screen and click its center.

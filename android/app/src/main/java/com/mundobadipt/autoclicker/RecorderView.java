@@ -57,6 +57,7 @@ final class RecorderView extends FrameLayout {
         TextView move = Ui.button(c, "Move bar", v -> { barTop = !barTop; placeBar(); });
         TextView stop = Ui.accentButton(c, "■ Stop", v -> finish());
         bar.addView(Ui.buttonRow(c, undo, move, stop));
+        bar.setClickable(true);   // touches on the bar never become spots or recorded taps
         addView(bar);
         placeBar();
         updateInfo();
