@@ -312,7 +312,7 @@ namespace AC
             L.Add(new TourStep
             {
                 Title = "Play it",
-                Body = "Turn on Play with Start (or pick Macro in the Click tab). Then press Start or " + key + ". It counts down, then plays round after round until you press " + key + " again.",
+                Body = "Play with Start must be on (it turns on when you open the Macro tab). Then press Start or " + key + ". It counts down, then plays round after round until you press " + key + " again.",
                 Points = cfg.Failsafe ? new[] { "Emergency stop: push the mouse into the top-left corner of your screen." } : null,
                 Area = () => Spot(startBtn),
                 Enter = top,
@@ -578,7 +578,7 @@ namespace AC
             L.Add(new TourStep
             {
                 Title = "Run it",
-                Body = "This line says what Start will look for. To use pictures, pick Find image in the Click tab (or click this line when it offers to). Then press Start or " + key + ". It keeps looking and clicking until you press " + key + " again.",
+                Body = "This line says what Start will look for. Opening the Image tab makes Start use pictures (or click this line when it offers to). Then press Start or " + key + ". It keeps looking and clicking until you press " + key + " again.",
                 Points = new[] { "In a macro: Wait for image and Find any steps react to pictures in the middle of a macro." },
                 Area = () => Spot(imgInfo),
                 Enter = top,

@@ -661,7 +661,7 @@ namespace AC
                 Border = true,
                 FontPx = 11.5f
             }, 272, 52, 472, 40);
-            tabs.Changed += (s, e) => SelectTab(tabs.SelectedIndex);
+            tabs.Changed += (s, e) => { SelectTab(tabs.SelectedIndex); FollowTab(tabs.SelectedIndex); };
             for (int i = 0; i < pages.Length; i++)
             {
                 pages[i] = Put(new Page(), 272, 104, 486, 408);
@@ -1838,6 +1838,19 @@ namespace AC
             if (Tour.Current == null) MaybeInvite(i);
         }
 
+        /// <summary>
+        /// The tab you open decides what Start does: opening Sequence, Image or Macro makes Start run
+        /// that. Called only when you pick a tab yourself (tab bar or Ctrl+number), never from tours,
+        /// session loads or startup. The Click tab, Sessions, Settings and Stats keep the current choice.
+        /// </summary>
+        void FollowTab(int tab)
+        {
+            int m = tab == TabSequence ? 2 : tab == TabImage ? 3 : tab == TabKeys ? 4 : -1;
+            if (m < 0 || segMode == null || segMode.SelectedIndex == m || ClickEngine.IsRunning || recording) return;
+            segMode.SelectedIndex = m;
+            Flash(m == 2 ? "Start now clicks your sequence" : m == 3 ? "Start now looks for your pictures" : "Start now plays this macro");
+        }
+
         void SetTopMost(bool v)
         {
             TopMost = v;
@@ -2548,7 +2561,7 @@ namespace AC
             stepGap.SetRange(0, 60000);
             stepGap.StepFn = v => v < 100 ? 10 : v < 1000 ? 50 : v < 10000 ? 500 : 5000;
             tips.SetToolTip(stepGap, "Extra pause between all steps. 0 = only the Wait steps you added.");
-            tips.SetToolTip(tglUseMacro, "Same as choosing Macro in the Click tab");
+            tips.SetToolTip(tglUseMacro, "Start plays this macro. Opening the Macro tab turns it on; turn it off to go back to what you used before.");
             tglUseMacro.Changed += (s, e) =>
             {
                 if (tglUseMacro.Checked && segMode.SelectedIndex != 4) segMode.SelectedIndex = 4;
@@ -2928,7 +2941,7 @@ namespace AC
             {
                 Keys k = keyData & Keys.KeyCode;
                 int t = k >= Keys.D1 && k <= Keys.D7 ? k - Keys.D1 : k >= Keys.NumPad1 && k <= Keys.NumPad7 ? k - Keys.NumPad1 : -1;
-                if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); return true; }
+                if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); FollowTab(t); return true; }
                 if (capturing == null && stepCap == null)
                 {
                     // Ctrl + plus / minus / 0: app size, like in a browser
