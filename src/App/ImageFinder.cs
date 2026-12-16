@@ -404,7 +404,7 @@ namespace AC
             return d <= tol && d >= -tol;
         }
 
-        static unsafe bool FindImage(int* scr, int sw, int sh, int stride, Template t, int tol, double miss, Rectangle ex, out Point center)
+        static unsafe bool FindImage(int* scr, int sw, int sh, int stride, Template t, int tol, double miss, Rectangle ex, out Point center, List<Point> all = null)
         {
             center = Point.Empty;
             if (t.W > sw || t.H > sh || t.Anchors == null || t.Anchors.Length == 0) return false;
@@ -438,11 +438,49 @@ namespace AC
 
                     var c = new Point(x + t.W / 2, y + t.H / 2);
                     if (ex.Contains(c)) continue; // ignore matches inside Autoclicker's own window
+                    if (all != null)
+                    {
+                        // every copy: one center per copy (overlapping hits of the same copy count once)
+                        bool dup = false;
+                        foreach (var q in all) if (Math.Abs(q.X - c.X) < Math.Max(4, t.W / 2) && Math.Abs(q.Y - c.Y) < Math.Max(4, t.H / 2)) { dup = true; break; }
+                        if (!dup) { all.Add(c); if (all.Count >= MaxCopies) return true; }
+                        continue;
+                    }
                     center = c;
                     return true;
                 }
             }
+            if (all != null && all.Count > 0) { center = all[0]; return true; }
             return false;
+        }
+
+        /// <summary>At most this many copies of one picture are clicked per look.</summary>
+        public const int MaxCopies = 50;
+
+        /// <summary>
+        /// Every copy of <paramref name="t"/> in the screen shot the last <see cref="Find"/> took of <paramref name="area"/>
+        /// (it doesn't look again), as screen points, top to bottom and left to right. Colors give only their one spot.
+        /// </summary>
+        public unsafe List<Point> FindAllInLast(Template t, Rectangle area, int level, Rectangle exclude, Rectangle own)
+        {
+            var list = new List<Point>();
+            if (buf == null || t == null || t.IsColor || buf.Width != area.Width || buf.Height != area.Height) return list;
+            var data = buf.LockBits(new Rectangle(0, 0, buf.Width, buf.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+            try
+            {
+                int* scr = (int*)data.Scan0;
+                int stride = data.Stride / 4;
+                int lv = Math.Max(0, Math.Min(2, level));
+                var sub = new Rectangle(0, 0, area.Width, area.Height);
+                if (!own.IsEmpty) { own.Offset(-area.X, -area.Y); sub = Rectangle.Intersect(sub, own); if (sub.Width <= 0 || sub.Height <= 0) return list; }
+                var ex = exclude; ex.Offset(-area.X - sub.X, -area.Y - sub.Y);
+                Point first;
+                FindImage(scr + sub.Y * stride + sub.X, sub.Width, sub.Height, stride, t, Tol[lv], Miss[lv], ex, out first, list);
+                for (int i = 0; i < list.Count; i++) list[i] = new Point(list[i].X + sub.X + area.X, list[i].Y + sub.Y + area.Y);
+                int band = Math.Max(1, t.H);
+                return list.OrderBy(q => q.Y / band).ThenBy(q => q.X).ToList();   // reading order: row by row, left to right
+            }
+            finally { buf.UnlockBits(data); }
         }
 
         static unsafe bool Verify(int* scr, int stride, int x, int y, int w, int[] px, int[] idx, int tol, double miss, int step)

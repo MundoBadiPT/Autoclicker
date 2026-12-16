@@ -7,13 +7,17 @@ namespace AC
     /// <summary>A small themed dialog asking for one line of text.</summary>
     class PromptForm : Form
     {
-        readonly InputBox input;
+        readonly InputBox input, input2;
         readonly PillButton ok, cancel;
         public string Value { get { return input.Box.Text.Trim(); } }
-        const int W = 360, H = 170;
+        public string Value2 { get { return input2 == null ? "" : input2.Box.Text.Trim(); } }
+        const int W = 360;
+        int H = 170;
 
-        public PromptForm(string title, string hint, string initial)
+        /// <summary>With <paramref name="hint2"/>: a second line of text under the first (Tab moves between them).</summary>
+        public PromptForm(string title, string hint, string initial, string hint2 = null, string initial2 = null)
         {
+            if (hint2 != null) H += 44;
             Text = title;
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
@@ -32,6 +36,14 @@ namespace AC
             input.Box.Text = initial ?? "";
             input.Bounds = new Rectangle(Theme.S(24), Theme.S(56), Theme.S(W - 48), Theme.S(34));
             input.BackColor = Theme.Card; Controls.Add(input);
+            if (hint2 != null)
+            {
+                input2 = new InputBox { Placeholder = hint2 };
+                input2.Box.Font = Theme.F(13f);
+                input2.Box.Text = initial2 ?? "";
+                input2.Bounds = new Rectangle(Theme.S(24), Theme.S(100), Theme.S(W - 48), Theme.S(34));
+                input2.BackColor = Theme.Card; Controls.Add(input2);
+            }
 
             cancel = new PillButton { Text = "Cancel", FontPx = 13f };
             cancel.Bounds = new Rectangle(Theme.S(W - 24 - 200), Theme.S(H - 52), Theme.S(96), Theme.S(36));
@@ -42,11 +54,13 @@ namespace AC
 
             ok.Pressed += (s, e) => { DialogResult = DialogResult.OK; Close(); };
             cancel.Pressed += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
-            input.Box.KeyDown += (s, e) =>
+            KeyEventHandler keys = (s, e) =>
             {
                 if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; DialogResult = DialogResult.OK; Close(); }
                 else if (e.KeyCode == Keys.Escape) { e.Handled = e.SuppressKeyPress = true; DialogResult = DialogResult.Cancel; Close(); }
             };
+            input.Box.KeyDown += keys;
+            if (input2 != null) input2.Box.KeyDown += keys;
         }
 
         protected override void OnShown(EventArgs e) { base.OnShown(e); TopMost = true; Activate(); input.Box.Focus(); input.Box.SelectAll(); }
@@ -66,6 +80,16 @@ namespace AC
             {
                 var r = owner != null ? f.ShowDialog(owner) : f.ShowDialog();
                 return r == DialogResult.OK && (allowEmpty || f.Value.Length > 0) ? f.Value : null;
+            }
+        }
+
+        /// <summary>Two lines of text (either can be empty). Null if cancelled.</summary>
+        public static string[] Ask2(IWin32Window owner, string title, string hint, string initial, string hint2, string initial2)
+        {
+            using (var f = new PromptForm(title, hint, initial, hint2, initial2))
+            {
+                var r = owner != null ? f.ShowDialog(owner) : f.ShowDialog();
+                return r == DialogResult.OK ? new[] { f.Value, f.Value2 } : null;
             }
         }
     }

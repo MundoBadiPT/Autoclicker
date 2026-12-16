@@ -31,6 +31,7 @@ namespace AC
         public bool ReturnMouse = true;
         public Rectangle Area;
         public bool AreaWindow;       // find image: look inside the window in front (its area is read on every look)
+        public bool ClickAll;         // find image: click every copy of the picture on screen, not just the first
         public int ScanMs = 60;       // find image: look again about this often when nothing is found
         public int AfterClickMs;      // find image, click once: rest this long after each click
         public Dictionary<Template, PicOpt> Opts = new Dictionary<Template, PicOpt>();   // find image: each picture's own options
@@ -629,6 +630,7 @@ namespace AC
             Func<Template, int> levelOf = t => { var o = optOf(t); return o.Level >= 0 ? o.Level : job.MatchLevel; };
             Func<Template, bool> skip = t => { int until; return cooled.TryGetValue(t, out until) && Environment.TickCount - until < 0; };
             Func<Template, Rectangle> areaOf = t => optOf(t).Area;
+            var copiesDone = new List<Point>();   // every copy: the copies already clicked while they stay on screen (Click once)
             try
             {
                 using (var finder = new ImageFinder())
@@ -672,8 +674,37 @@ namespace AC
                         {
                             holding = false;
                             seen = false;
+                            copiesDone.Clear();
                             if (returnTo.HasValue) { GlideTo(returnTo.Value.X, returnTo.Value.Y); returnTo = null; }
                             Thread.Sleep(Math.Max(5, scanMs - ms));
+                            continue;
+                        }
+
+                        if (job.ClickAll && !which.IsColor && optOf(which).Action != 5)
+                        {
+                            // every copy of the picture, in reading order. Click once: a copy is clicked once while it stays put.
+                            var o = optOf(which);
+                            var copies = finder.FindAllInLast(which, area, levelOf(which), Exclude, areaOf(which));
+                            if (o.SpotX >= 0)
+                                copies = copies.Select(c => new Point(c.X + Math.Min(o.SpotX, which.W - 1) - which.W / 2, c.Y + Math.Min(o.SpotY, which.H - 1) - which.H / 2)).ToList();
+                            var todo = job.Once ? copies.Where(c => !copiesDone.Any(d => Math.Abs(c.X - d.X) < 12 && Math.Abs(c.Y - d.Y) < 12)).ToList() : copies;
+                            int done = 0;
+                            foreach (var c in todo)
+                            {
+                                PauseGate();
+                                if (!running || TimeUp()) break;
+                                if (done > 0) SleepI(Math.Max(10, Vary(Gap(job, interval))));
+                                Interlocked.Increment(ref finds);
+                                CountFind(which);
+                                ClickTarget(Jitter(c), job, o);
+                                done++;
+                                long cc = Interlocked.Increment(ref clicks);
+                                if (job.MaxClicks > 0 && cc >= job.MaxClicks) { End(EndReason.Limit); return; }
+                            }
+                            copiesDone = copies;
+                            if (done > 0 && o.CooldownMs > 0) cooled[which] = Environment.TickCount + o.CooldownMs;
+                            if (done > 0 && job.Once && job.AfterClickMs > 0) SleepI(Vary(job.AfterClickMs));
+                            Thread.Sleep(Math.Max(10, (int)Math.Min(job.Once ? interval : Gap(job, interval), 150)));
                             continue;
                         }
 

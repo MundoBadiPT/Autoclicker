@@ -22,7 +22,8 @@ namespace AC
         Stepper stepImgAfter;
         string[] lookKeys = new string[0];
         readonly Dictionary<string, PicNote> picNotes = new Dictionary<string, PicNote>(StringComparer.OrdinalIgnoreCase);
-        const float ImgWhereY = 492, ImgWhereH = 228;
+        const float ImgWhereY = 492, ImgWhereH = 266;
+        ToggleSwitch tglImgAll;
 
         void BuildImagePage(Page pg)
         {
@@ -102,6 +103,12 @@ namespace AC
             tips.SetToolTip(segOnce, "Click once: one click each time it appears.  Keep clicking: clicks at your speed while it's visible.");
             segLevel.Changed += (s, e) => { cfg.ImgLevel = segLevel.SelectedIndex; picNotes.Clear(); tileGrid.Invalidate(); };
             segOnce.Changed += (s, e) => { cfg.ImgOnce = segOnce.SelectedIndex == 0; RefreshImgSummary(); };
+            var lblAll = where.Add(new TextLabel { Text = "Click every copy on screen", IsLink = true }, 16, 222, 380, 32);
+            tglImgAll = where.Add(new ToggleSwitch(), 412, 226, 44, 24);
+            lblAll.Pressed += (s, e) => { if (!tglImgAll.Locked) tglImgAll.Checked = !tglImgAll.Checked; };
+            tips.SetToolTip(lblAll, "On: when a picture shows up several times (like 5 coins), it clicks each one, top to bottom.  Off: only the first one it sees.");
+            tips.SetToolTip(tglImgAll, "On: when a picture shows up several times (like 5 coins), it clicks each one, top to bottom.  Off: only the first one it sees.");
+            tglImgAll.Changed += (s, e) => { cfg.ImgAll = tglImgAll.Checked; RefreshImgSummary(); };
 
             // ---- more (folded away)
             cardImgMore = At(page, new Card { Title = "MORE OPTIONS", Foldable = true, OpenHeight = 204 }, 0, ImgWhereY + ImgWhereH + 12, 472, 204, Theme.Bg);
@@ -445,7 +452,8 @@ namespace AC
             {
                 text = (use ? "Start looks for " : "Looks for ") + on + (on == 1 ? " picture" : " pictures") + " on " + where
                      + (on > 1 ? ", in the order shown," : "")
-                     + (cfg.ImgOnce ? " and clicks once each time one appears." : " and keeps clicking while one is on screen.");
+                     + (cfg.ImgAll ? (cfg.ImgOnce ? " and clicks every copy once each time they appear." : " and keeps clicking every copy while they're on screen.")
+                                   : cfg.ImgOnce ? " and clicks once each time one appears." : " and keeps clicking while one is on screen.");
                 if (!use) text = "Start clicks something else now. Click here to use pictures: " + char.ToLower(text[0]) + text.Substring(1);
             }
             imgInfo.Text = text;

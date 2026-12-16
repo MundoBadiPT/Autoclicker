@@ -109,7 +109,7 @@ namespace AC
 
         static int SlotOfKey(string k)
         {
-            foreach (var pre in new[] { "slotName", "slotKey", "slotLimits", "slotVars", "macro" })
+            foreach (var pre in new[] { "slotName", "slotKey", "slotLimits", "slotVars", "slotNote", "slotTag", "slotFav", "macro" })
             {
                 if (!k.StartsWith(pre, StringComparison.Ordinal)) continue;
                 string rest = k.Substring(pre.Length);

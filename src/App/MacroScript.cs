@@ -70,6 +70,7 @@ namespace AC
             "choose picture click limit 10s   case \"Claim\"\r\n" +
             "choose value round       case 3    else\r\n" +
             "try       iffails\r\n" +
+            "group \"Sell loot\"   (a named set of steps you can fold away, runs once)\r\n" +
             "action Heal              call Heal     return\r\n" +
             "whenever hp < 30 every 250ms\r\n" +
             "whenidle 60s   (runs once you leave the mouse and keyboard alone that long, starts over if you come back)\r\n" +
@@ -182,7 +183,8 @@ namespace AC
                     switch (Logic.BT(st))
                     {
                         case BlockType.If: return "if " + c;
-                        case BlockType.Loop: return st.X == 2 ? "loop " + (Vars.IsName(c) ? c : "i") + " from " + st.Y.ToString(Inv) + " to " + st.X2.ToString(Inv) : st.Count <= 0 ? "loop forever" : "loop " + st.Count.ToString(Inv);
+                        case BlockType.Loop: if (Logic.IsGroup(st)) return "group " + Name(c);
+                                             return st.X == 2 ? "loop " + (Vars.IsName(c) ? c : "i") + " from " + st.Y.ToString(Inv) + " to " + st.X2.ToString(Inv) : st.Count <= 0 ? "loop forever" : "loop " + st.Count.ToString(Inv);
                         case BlockType.While: return "while " + c + Limit(st.Ms);
                         case BlockType.Until: return "until " + c + Limit(st.Ms);
                         case BlockType.WaitUntil: return "waituntil " + c + Limit(st.Ms);
@@ -686,6 +688,12 @@ namespace AC
                     break;
                 }
                 case "random": st.Kind = StepKind.Block; st.Button = (int)BlockType.Random; Done(r); break;
+                case "group":
+                    st.Kind = StepKind.Block; st.Button = (int)BlockType.Loop; st.Count = 1; st.Vk = Logic.GroupMark;
+                    if (r.End) st.Text = "";
+                    else if (r.StartsQuote) { st.Text = r.Quoted(); Done(r); }
+                    else st.Text = r.Rest.Trim();
+                    break;
                 case "whenidle":
                 {
                     st.Kind = StepKind.Block; st.Button = (int)BlockType.Idle;

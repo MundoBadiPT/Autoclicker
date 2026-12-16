@@ -573,6 +573,7 @@ namespace AC
                         return o + 1;
                     }
                     CutFrom(bs, k);
+                    if (Logic.IsGroup(steps[o])) { Decide(o, "Group " + Logic.GroupName(steps[o]) + ": done"); Chip(o, "done"); return i + 1; }
                     Decide(o, "Loop " + Logic.LoopText(steps[o]) + ": done after " + f.Lap + (f.Lap == 1 ? " lap" : " laps"));
                     Chip(o, "done, " + f.Lap + (f.Lap == 1 ? " lap" : " laps"));
                     return i + 1;

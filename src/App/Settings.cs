@@ -381,6 +381,7 @@ namespace AC
         public List<string> ImgOrder = new List<string>();      // picture names in search order (the first found wins); others follow
         public int ImgScan = 1;                                  // how often to look: 0 fast, 1 normal, 2 light
         public int ImgAfterMs;                                   // wait after clicking a found picture (Click once)
+        public bool ImgAll;                                      // click every copy of a found picture, not just the first
         public Dictionary<string, PicOpt> ImgOpts = new Dictionary<string, PicOpt>(StringComparer.OrdinalIgnoreCase);   // per picture (by name)
 
         public PicOpt Opt(string name) { PicOpt o; return ImgOpts.TryGetValue(name ?? "", out o) ? o : new PicOpt(); }
@@ -421,8 +422,9 @@ namespace AC
         public int Glide;                        // how the mouse moves to a spot: 0 jumps there, 1 quick, 2 natural, 3 slow (a curved, eased path)
         /// <summary>The screens when the spots were set: "x,y,w,h|..." (primary first). Empty = not known yet.</summary>
         public string ScrLayout = "";
-        // macro slots: each session has 4 macros, each with a name and an optional hotkey
-        public const int SlotCount = 8;
+        // macro slots: each session has a library of macros, each with a name and an optional hotkey.
+        // Versions before 1.35 read the first 8 (OldSlotCount); later ones are only written when used.
+        public const int SlotCount = 30, OldSlotCount = 8;
         public List<MacroStep>[] Slots = Enumerable.Range(0, SlotCount).Select(i => new List<MacroStep>()).ToArray();
         public string[] SlotNames = Enumerable.Range(1, SlotCount).Select(i => "Macro " + i).ToArray();
         public int[] SlotKeys = new int[SlotCount];
@@ -430,6 +432,18 @@ namespace AC
         public string[] SlotVars = Enumerable.Repeat("", SlotCount).ToArray();
         /// <summary>Each macro's own run limits (0 = none): stop after this many rounds, minutes or pictures found.</summary>
         public SlotLimit[] SlotLimits = Enumerable.Range(0, SlotCount).Select(i => new SlotLimit()).ToArray();
+        /// <summary>Each macro's note (what it does, shown on hover) and tag (a word to group and find it, like "Farming").</summary>
+        public string[] SlotNotes = Enumerable.Repeat("", SlotCount).ToArray(), SlotTags = Enumerable.Repeat("", SlotCount).ToArray();
+        /// <summary>Starred macros: at the top of the macro list.</summary>
+        public bool[] SlotFavs = new bool[SlotCount];
+        public const int SlotNoteMax = 200, SlotTagMax = 24;
+
+        /// <summary>A macro slot that holds nothing of yours (no steps, name, hotkey, note...): not written to the file.</summary>
+        public bool SlotUnused(int i)
+        {
+            return Slots[i].Count == 0 && SlotKeys[i] == 0 && SlotNames[i] == "Macro " + (i + 1) && string.IsNullOrEmpty(SlotVars[i])
+                && SlotLimits[i].IsNone && SlotNotes[i].Length == 0 && SlotTags[i].Length == 0 && !SlotFavs[i];
+        }
         public int CurSlot;
         public string Vars0 { get { return SlotVars[CurSlot] ?? ""; } set { SlotVars[CurSlot] = value ?? ""; } }
         /// <summary>The macro being edited and played with Start (the current slot).</summary>
@@ -595,6 +609,12 @@ namespace AC
                 if (slot >= 0) { SlotVars[slot] = v.Length > 2000 ? v.Substring(0, 2000) : v; continue; }
                 slot = SlotOf(k, "slotLimits", false);
                 if (slot >= 0) { SlotLimits[slot] = SlotLimit.Parse(v); continue; }
+                slot = SlotOf(k, "slotNote", false);
+                if (slot >= 0) { SlotNotes[slot] = v.Length > SlotNoteMax ? v.Substring(0, SlotNoteMax) : v; continue; }
+                slot = SlotOf(k, "slotTag", false);
+                if (slot >= 0) { SlotTags[slot] = v.Length > SlotTagMax ? v.Substring(0, SlotTagMax) : v; continue; }
+                slot = SlotOf(k, "slotFav", false);
+                if (slot >= 0) { SlotFavs[slot] = v == "1"; continue; }
                 switch (k)
                 {
                     case "mode": if (isInt) Mode = Math.Max(0, Math.Min(4, n)); break;
@@ -647,6 +667,7 @@ namespace AC
                     case "imgOrder": ImgOrder = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList(); break;
                     case "imgScan": if (isInt) ImgScan = Math.Max(0, Math.Min(2, n)); break;
                     case "imgAfter": if (isInt) ImgAfterMs = Math.Max(0, Math.Min(600000, n)); break;
+                    case "imgAll": ImgAll = v == "1"; break;
                     case "imgOpts":
                         ImgOpts.Clear();
                         foreach (var e in v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
@@ -910,7 +931,7 @@ namespace AC
                 "imgArea=" + ImgArea.X + "," + ImgArea.Y + "," + ImgArea.Width + "," + ImgArea.Height,
                 "imgOn=" + string.Join("|", ImgEnabled), "imgEnSet=" + (ImgEnabledSet ? 1 : 0),
                 "imgGroup=" + ImgGroup, "imgOff=" + string.Join("|", ImgDisabled),
-                "imgLook=" + ImgLook, "imgOrder=" + string.Join("|", ImgOrder), "imgScan=" + ImgScan, "imgAfter=" + ImgAfterMs,
+                "imgLook=" + ImgLook, "imgOrder=" + string.Join("|", ImgOrder), "imgScan=" + ImgScan, "imgAfter=" + ImgAfterMs, "imgAll=" + (ImgAll ? 1 : 0),
                 "imgOpts=" + string.Join("|", ImgOpts.Select(kv => kv.Value.Save(kv.Key))),
                 "holdOn=" + (HoldOn ? 1 : 0), "holdSec=" + HoldSec.ToString(Inv),
                 "startDelay=" + StartDelaySec.ToString(Inv),
@@ -927,11 +948,15 @@ namespace AC
             };
             for (int i = 0; i < SlotCount; i++)
             {
+                if (i >= OldSlotCount && SlotUnused(i)) continue;   // the library only keeps what you use
                 lines.Add((i == 0 ? "macro" : "macro" + (i + 1)) + "=" + StepsText(Slots[i]));
                 lines.Add("slotName" + (i + 1) + "=" + OneLine(SlotNames[i]));
                 lines.Add("slotKey" + (i + 1) + "=" + SlotKeys[i]);
                 if (!string.IsNullOrEmpty(SlotVars[i])) lines.Add("slotVars" + (i + 1) + "=" + OneLine(SlotVars[i]));
                 if (!SlotLimits[i].IsNone) lines.Add("slotLimits" + (i + 1) + "=" + SlotLimits[i].Save());
+                if (SlotNotes[i].Length > 0) lines.Add("slotNote" + (i + 1) + "=" + OneLine(SlotNotes[i]));
+                if (SlotTags[i].Length > 0) lines.Add("slotTag" + (i + 1) + "=" + OneLine(SlotTags[i]));
+                if (SlotFavs[i]) lines.Add("slotFav" + (i + 1) + "=1");
             }
             return lines;
         }
@@ -1153,7 +1178,7 @@ namespace AC
             ImgLevel = s.ImgLevel; ImgOnce = s.ImgOnce; ImgReturn = s.ImgReturn;
             ImgUseArea = s.ImgUseArea; ImgArea = s.ImgArea;
             ImgDisabled = s.ImgDisabled.ToList(); ImgEnabled = s.ImgEnabled.ToList(); ImgEnabledSet = s.ImgEnabledSet; ImgGroup = s.ImgGroup;
-            ImgLook = s.ImgLook; ImgOrder = s.ImgOrder.ToList(); ImgScan = s.ImgScan; ImgAfterMs = s.ImgAfterMs;
+            ImgLook = s.ImgLook; ImgOrder = s.ImgOrder.ToList(); ImgScan = s.ImgScan; ImgAfterMs = s.ImgAfterMs; ImgAll = s.ImgAll;
             ImgOpts = new Dictionary<string, PicOpt>(StringComparer.OrdinalIgnoreCase);
             foreach (var kv in s.ImgOpts) ImgOpts[kv.Key] = kv.Value.Clone();
             HoldOn = s.HoldOn; HoldSec = s.HoldSec; StartDelaySec = s.StartDelaySec;
@@ -1161,7 +1186,7 @@ namespace AC
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx; Glide = s.Glide; ScrLayout = s.ScrLayout;
             BreakOn = s.BreakOn; BreakEveryMin = s.BreakEveryMin; BreakForMin = s.BreakForMin;
             FollowWin = s.FollowWin; WinApp = s.WinApp; WinRect = s.WinRect;
-            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; SlotLimits[i] = s.SlotLimits[i].Clone(); }
+            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; SlotLimits[i] = s.SlotLimits[i].Clone(); SlotNotes[i] = s.SlotNotes[i]; SlotTags[i] = s.SlotTags[i]; SlotFavs[i] = s.SlotFavs[i]; }
             CurSlot = s.CurSlot; MacroGapMs = s.MacroGapMs; MacroSpeed = s.MacroSpeed;
             StopImgOn = s.StopImgOn; StopImg = s.StopImg;
         }

@@ -225,6 +225,41 @@ namespace AC
         PillButton btnBackup, btnRestore, btnChangelog;
         readonly KeyCapture[] kcSlot = new KeyCapture[Settings.SlotCount];
         readonly TextLabel[] lblSlotKey = new TextLabel[Settings.SlotCount];
+        Card cardHotkeys;
+        TextLabel hkHint;
+        int slotRowsShown = Settings.OldSlotCount;   // macro hotkey rows the Settings page has room for now
+        const int SettingsBaseHeight = 1812 - 34 + 36 * (Settings.OldSlotCount - 4) + 36 + 98 + 44;   // shorter theme row, + session hotkey row, + Portable card, + Keep awake row
+        int forceSlotRow = -1;                       // a macro whose hotkey row shows even if it's unused (you're giving it a key)
+
+        /// <summary>
+        /// The Settings page lists hotkey rows only for the macros you use (they have steps, a name or a key), so a big
+        /// macro library doesn't make a huge page. The cards below move up or down to fit.
+        /// </summary>
+        void LayoutSlotKeyRows()
+        {
+            if (cardHotkeys == null || hkHint == null) return;
+            var show = Enumerable.Range(0, Settings.SlotCount)
+                .Where(k => k == forceSlotRow || cfg.Slots[k].Count > 0 || cfg.SlotKeys[k] != 0 || cfg.SlotNames[k] != "Macro " + (k + 1)).ToList();
+            if (show.Count == 0) show.Add(cfg.CurSlot);
+            for (int k = 0; k < Settings.SlotCount; k++)
+            {
+                int row = show.IndexOf(k);
+                bool vis = row >= 0;
+                if (lblSlotKey[k].Visible != vis) { lblSlotKey[k].Visible = vis; kcSlot[k].Visible = vis; }
+                if (!vis) continue;
+                int y = Theme.S(254 + 36 * row);   // rows sit inside the card
+                if (lblSlotKey[k].Top != y) { lblSlotKey[k].Top = y; kcSlot[k].Top = y; }
+            }
+            int n = show.Count;
+            hkHint.Top = Theme.S(254 + 36 * n + 2);
+            cardHotkeys.Height = Theme.S(254 + 36 * n + 34);
+            int delta = n - slotRowsShown;
+            if (delta == 0) return;
+            foreach (Control c in setScroll.Content.Controls)
+                if (c != cardHotkeys && c.Top > cardHotkeys.Top) c.Top += Theme.S(36 * delta);
+            slotRowsShown = n;
+            setScroll.ContentHeight = SettingsBaseHeight + 36 * (n - Settings.OldSlotCount);
+        }
         TextLabel lblVersion;
         Updater.Release pendingUpdate;
         bool checkingUpdate, updateWaiting, updatePrompted, updateOpen, balloonIsUpdate, balloonIsWhatsNew, whatsNewNoted;
@@ -696,7 +731,7 @@ namespace AC
             LayoutKeysPage();
             BuildSessionsPage(pages[TabSessions]);
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
-            setScroll.ContentHeight = 1812 - 34 + 36 * (Settings.SlotCount - 4) + 36 + 98 + 44;   // shorter theme row, + session hotkey row, + Portable card, + Keep awake row
+            setScroll.ContentHeight = SettingsBaseHeight;   // shorter theme row, + session hotkey row, + Portable card, + Keep awake row
             BuildSettingsPage(setScroll.Content);
             statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             BuildStatsPage(statScroll.Content);
@@ -1173,8 +1208,8 @@ namespace AC
             snd.Add(new InfoLabel { Title = "Finished", Sub = "A chime when a limit or timer ends the run." }, 16, 78, 380, 40);
             tglSoundDone = snd.Add(new ToggleSwitch(), 412, 86, 44, 24);
 
-            int slotRows = 36 * (Settings.SlotCount - 4) + 36;   // more macros (and the session row), more hotkey rows: the cards below move down
-            var hk = At(pg, new Card { Title = "HOTKEYS (WORK EVERYWHERE, EVEN IN GAMES)" }, 0, 694, 472, 396 + slotRows, Theme.Bg);
+            int slotRows = 36 * (Settings.OldSlotCount - 4) + 36;   // room for 8 macro rows (and the session row); LayoutSlotKeyRows fits it to your macros
+            var hk = cardHotkeys = At(pg, new Card { Title = "HOTKEYS (WORK EVERYWHERE, EVEN IN GAMES)" }, 0, 694, 472, 396 + slotRows, Theme.Bg);
             hk.Add(new TextLabel { Text = "Start / Stop" }, 16, 38, 220, 30);
             kcStart = hk.Add(new KeyCapture(), 316, 38, 140, 30);
             hk.Add(new TextLabel { Text = "Set fixed spot to mouse" }, 16, 74, 220, 30);
@@ -1195,7 +1230,7 @@ namespace AC
                 kcSlot[k] = hk.Add(new KeyCapture(), 316, 254 + 36 * k, 140, 30);
                 tips.SetToolTip(kcSlot[k], "Plays this macro from anywhere, whatever mode you're in. Press it again to stop.");
             }
-            hk.Add(new TextLabel { Text = "Click one, then press a key or Mouse 4/5. Esc cancels, Backspace clears.", TextFont = Theme.F(11.5f), Color = Theme.Faint }, 16, 364 + slotRows, 440, 22);
+            hkHint = hk.Add(new TextLabel { Text = "Click one, then press a key or Mouse 4/5. Esc cancels, Backspace clears.", TextFont = Theme.F(11.5f), Color = Theme.Faint }, 16, 364 + slotRows, 440, 22);
             foreach (var kc in AllKeyCaptures())
             {
                 kc.Namer = Settings.KeyName;
@@ -1752,6 +1787,7 @@ namespace AC
                 if (kcSlot[k] != null) kcSlot[k].Key = cfg.SlotKeys[k];
                 if (lblSlotKey[k] != null) { lblSlotKey[k].Text = "Play \"" + cfg.SlotNames[k] + "\""; lblSlotKey[k].Invalidate(); }
             }
+            LayoutSlotKeyRows();
             UpdateSlotBar();
             pointList.EmptyText = "No points yet.\nPress Add points and click spots on screen, or hover a spot and press " + c + ".";
             pointList.Invalidate();
@@ -1763,6 +1799,7 @@ namespace AC
             capturing = null;
             if (kc == null) return;
             kc.Capturing = false;
+            forceSlotRow = -1;
             if (vk == 0x1B) return;              // Esc: cancel
             if (vk == 0x08) vk = 0;              // Backspace: no hotkey
             if (vk == 0x5B || vk == 0x5C || vk == 0x10 || vk == 0x11 || vk == 0x12 || vk == 0xA0 || vk == 0xA1 || vk == 0xA2 || vk == 0xA3 || vk == 0xA4 || vk == 0xA5)
@@ -1980,6 +2017,7 @@ namespace AC
             segOnce.SelectedIndex = cfg.ImgOnce ? 0 : 1;
             SyncImageUi();
             tglReturn.Checked = cfg.ImgReturn;
+            tglImgAll.Checked = cfg.ImgAll;
             stepHold.Value = cfg.HoldSec;
             tglHold.Checked = cfg.HoldOn;
             stepDelay.Value = cfg.StartDelaySec;
@@ -2034,6 +2072,7 @@ namespace AC
             cfg.ImgLevel = segLevel.SelectedIndex;
             cfg.ImgOnce = segOnce.SelectedIndex == 0;
             cfg.ImgReturn = tglReturn.Checked;
+            cfg.ImgAll = tglImgAll.Checked;
             cfg.ImgUseArea = LookKey() == "box";
             stepImgAfter.Commit();
             cfg.ImgAfterMs = (int)stepImgAfter.Value;
@@ -3813,6 +3852,9 @@ namespace AC
             int cur = cfg.CurSlot;
             slotPicker.Set(cur + 1, cfg.SlotNames[cur], SlotSummary(cur));
             if (clickSlotPicker != null) clickSlotPicker.Set(cur + 1, cfg.SlotNames[cur], SlotSummary(cur));
+            string note = cfg.SlotNotes[cur];
+            tips.SetToolTip(slotPicker, note.Length > 0 ? note : "Pick which macro to edit and play. You have " + Settings.SlotCount + ".");
+            if (clickSlotPicker != null) tips.SetToolTip(clickSlotPicker, note.Length > 0 ? note : "Which macro Start plays");
             RefreshClickSummary();
             ShowOwnLimits();
             if (stepList != null) foreach (Control r in stepList.Rows) r.Invalidate();   // "Run macro" steps show macro names
@@ -3823,6 +3865,7 @@ namespace AC
         {
             int n = cfg.Slots[k].Count;
             string s = n == 0 ? "Empty. Record or add steps" : n + (n == 1 ? " step" : " steps");
+            if (cfg.SlotTags[k].Length > 0) s = "#" + cfg.SlotTags[k] + "  ·  " + s;
             if (cfg.SlotKeys[k] != 0) s += "  ·  " + Settings.KeyName(cfg.SlotKeys[k]) + " plays it";
             return s;
         }
@@ -3834,10 +3877,15 @@ namespace AC
             if (recording || DropGuard.JustClosed(anchor)) return;
             var items = new SlotList.Item[Settings.SlotCount];
             for (int k = 0; k < items.Length; k++)
-                items[k] = new SlotList.Item { Name = cfg.SlotNames[k], Steps = cfg.Slots[k].Count, Key = cfg.SlotKeys[k] != 0 ? Settings.KeyName(cfg.SlotKeys[k]) : null };
-            var list = new SlotList(items, cfg.CurSlot, Math.Max(anchor.Width, Theme.S(298)));
+                items[k] = new SlotList.Item
+                {
+                    Name = cfg.SlotNames[k], Steps = cfg.Slots[k].Count, Key = cfg.SlotKeys[k] != 0 ? Settings.KeyName(cfg.SlotKeys[k]) : null,
+                    Note = cfg.SlotNotes[k], Tag = cfg.SlotTags[k], Fav = cfg.SlotFavs[k]
+                };
+            var list = new SlotList(items, cfg.CurSlot, Math.Max(anchor.Width, Theme.S(340)));
             list.Picked += k => BeginInvoke(new Action(() => SelectSlot(k)));
             list.Rename += k => BeginInvoke(new Action(() => RenameSlot(k)));
+            list.Star += k => { cfg.SlotFavs[k] = !cfg.SlotFavs[k]; cfg.Save(); Flash(cfg.SlotFavs[k] ? "Starred \"" + cfg.SlotNames[k] + "\": it's at the top of your macros" : "Unstarred \"" + cfg.SlotNames[k] + "\""); };
             anchor.Open = true;
             var dd = SlotList.ShowUnder(anchor, list);
             dd.Closed += (s, e) => anchor.Open = false;
@@ -3899,6 +3947,8 @@ namespace AC
             };
             add(m.Items, "Edit as text...   (Ctrl+T)", ShowTextView, true);
             add(m.Items, "Rename \"" + cfg.SlotNames[k] + "\"...", () => RenameSlot(k), true);
+            add(m.Items, cfg.SlotNotes[k].Length > 0 || cfg.SlotTags[k].Length > 0 ? "Edit note and tag..." : "Add a note and tag...", () => EditSlotNote(k), true);
+            add(m.Items, cfg.SlotFavs[k] ? "Unstar" : "Star (pin to the top of the list)", () => { cfg.SlotFavs[k] = !cfg.SlotFavs[k]; cfg.Save(); UpdateSlotBar(); }, true);
             add(m.Items, cfg.SlotKeys[k] != 0 ? "Hotkey: " + Settings.KeyName(cfg.SlotKeys[k]) + " (change)" : "Give it a hotkey...", () => CaptureSlotKey(k), true);
             var copy = new ToolStripMenuItem("Copy steps to") { Enabled = cfg.Steps.Count > 0, Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
             ((ToolStripDropDownMenu)copy.DropDown).ShowImageMargin = false;
@@ -3934,11 +3984,29 @@ namespace AC
             Flash("Renamed to \"" + name + "\"");
         }
 
+        /// <summary>A macro's note (what it does, shown on hover and under its name) and tag (a word to find it by).</summary>
+        void EditSlotNote(int k)
+        {
+            var r = PromptForm.Ask2(this, "Note and tag for \"" + cfg.SlotNames[k] + "\"", "What it does, like: Farms coins at the lake until full",
+                                    cfg.SlotNotes[k], "A tag to find it by, like Farming (optional)", cfg.SlotTags[k]);
+            if (r == null) return;
+            string note = r[0].Replace("\r", " ").Replace("\n", " ").Trim(), tag = r[1].Trim().TrimStart('#').Trim();
+            if (note.Length > Settings.SlotNoteMax) note = note.Substring(0, Settings.SlotNoteMax);
+            if (tag.Length > Settings.SlotTagMax) tag = tag.Substring(0, Settings.SlotTagMax);
+            cfg.SlotNotes[k] = note;
+            cfg.SlotTags[k] = tag;
+            cfg.Save();
+            UpdateSlotBar();
+            Flash(note.Length == 0 && tag.Length == 0 ? "Note and tag removed" : "Saved. Hover the macro to see its note.");
+        }
+
         void CaptureSlotKey(int k)
         {
             SelectTab(TabSettings);
             var kc = kcSlot[k];
             if (kc == null) return;
+            forceSlotRow = k;
+            LayoutSlotKeyRows();
             if (capturing != null && capturing != kc) capturing.Capturing = false;
             capturing = kc;
             kc.Capturing = true;
@@ -5225,6 +5293,7 @@ namespace AC
                 ReturnMouse = cfg.ImgReturn,
                 Area = SearchArea(),
                 AreaWindow = LookKey() == "window",
+                ClickAll = cfg.ImgAll,
                 ScanMs = Settings.ImgScanMs[Math.Max(0, Math.Min(2, cfg.ImgScan))],
                 AfterClickMs = cfg.ImgAfterMs,
                 Opts = (active ?? new List<Template>()).Distinct().ToDictionary(t => t, t => cfg.Opt(t.Name).Clone()),
@@ -5335,6 +5404,7 @@ namespace AC
             btnArea.Locked = run;
             segLevel.Locked = run;
             segOnce.Locked = run;
+            tglImgAll.Locked = run;
             segLook.Locked = run;
             screenMap.Locked = run;
             folderBar.Locked = run;
