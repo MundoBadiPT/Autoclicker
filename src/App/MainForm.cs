@@ -2508,8 +2508,13 @@ namespace AC
             foreach (int k in pick.ToList()) if (pts[k].IsGroup) foreach (int mbr in SeqModel.Members(pts, k)) rows.Add(mbr);
             var moved = rows.Select(k => pts[k]).ToList();
             var rest = pts.Where((x, k) => !rows.Contains(k)).ToList();
-            // 'to' is where the dragged row ends up; the rows moved with it keep their places around it
-            int at = Math.Max(0, Math.Min(rest.Count, to - moved.IndexOf(pts[from])));
+            // 'to' is where the dragged row would end up if it moved alone: the row right above it there is the anchor,
+            // and everything that moves goes right under the anchor (rows that move along aren't anchors)
+            to = Math.Max(0, Math.Min(pts.Count - 1, to));
+            int a = to > from ? to : to - 1;
+            while (a >= 0 && rows.Contains(a)) a--;
+            if (to > from && a < from) return;   // dropped inside its own group: nothing moves
+            int at = a < 0 ? 0 : rest.IndexOf(pts[a]) + 1;
             if (moved.Any(p => p.IsGroup))
             {
                 // a group never lands inside another group: it goes before or after that whole group
@@ -5528,6 +5533,9 @@ namespace AC
                 stepRounds.Locked = run || !tglRounds.Checked;
                 stepSeqGap.Locked = run;
                 segOrder.Locked = run;
+                btnSeqSpeed.Locked = run;
+                seqPicker.Locked = run || recording;
+                UpdateSeqButtons();
             }
             btnShow.Locked = !cfg.Points.Any(p => p.HasSpot);
             btnSeqMore.Locked = run || recording;

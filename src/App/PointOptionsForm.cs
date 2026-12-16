@@ -41,6 +41,11 @@ namespace AC
             float y = 20, lx = 24, cx = 172, cw = W - 24 - 172;
             Put(new TextLabel { TextFont = Theme.F(14.5f, true), Text = title, Align = StringAlignment.Near }, lx, y, W - 48, 28);
             y += 44;
+            if (many)
+            {
+                Put(new TextLabel { Text = "These options go to every picked row.", TextFont = Theme.F(11.5f), Color = Theme.Faint, Align = StringAlignment.Near }, lx, y - 12, W - 48, 22);
+                y += 14;
+            }
             Func<string, string, TextLabel> label = (t, tipText) =>
             {
                 var l = Put(new TextLabel { Text = t, Align = StringAlignment.Near }, lx, y, cx - lx - 8, 34);
@@ -79,10 +84,10 @@ namespace AC
             else
             {
                 label("Wait after (ms)", "The wait after this point. Set \"up to\" higher for a random wait each time.");
-                waitMin = Put(stepper(0, 3600000, WaitStep), cx, y, 150, 34);
+                waitMin = Put(stepper(0, 3600000, WaitStep), cx, y, 142, 34);
                 waitMin.Value = p.ExtraMs;
-                Put(new TextLabel { Text = "up to", Color = Theme.Muted, Align = StringAlignment.Center }, cx + 154, y, 52, 34);
-                waitMax = Put(stepper(0, 3600000, WaitStep), cx + 210, y, 150, 34);
+                Put(new TextLabel { Text = "up to", Color = Theme.Muted, Align = StringAlignment.Center }, cx + 144, y, 52, 34);
+                waitMax = Put(stepper(0, 3600000, WaitStep), cx + 198, y, cw - 198, 34);
                 waitMax.Value = Math.Max(p.ExtraMs, p.WaitMax);
                 tips.SetToolTip(waitMax, "Higher than the first number: each wait is a random time between the two. The same: always that wait.");
                 y += 46;
@@ -148,22 +153,19 @@ namespace AC
                 y += 46;
                 colorParts = new Control[] { cl, swatch, hex, readBtn, tl, tol, ll, limit, colorMiss };
                 colorMode.Changed += (s, e) => ShowColor();
-                ShowColor();
-            }
-
-            if (many)
-            {
-                Put(new TextLabel { Text = "These options go to every picked point.", TextFont = Theme.F(11.5f), Color = Theme.Faint, Align = StringAlignment.Near }, lx, y, W - 48, 22);
-                y += 26;
             }
 
             H = (int)y + 64;
             ClientSize = new Size(Theme.S(W), Theme.S(H));
-            var cancel = Put(new PillButton { Text = "Cancel", FontPx = 13f }, W - 24 - 220, H - 52, 104, 38);
-            var ok = Put(new PillButton { Text = "Save", Primary = true, FontPx = 13f }, W - 24 - 108, H - 52, 108, 38);
+            cancel = Put(new PillButton { Text = "Cancel", FontPx = 13f }, W - 24 - 220, H - 52, 104, 38);
+            ok = Put(new PillButton { Text = "Save", Primary = true, FontPx = 13f }, W - 24 - 108, H - 52, 108, 38);
             cancel.Pressed += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
             ok.Pressed += (s, e) => Save();
+            if (colorMode != null) ShowColor();
         }
+
+        PillButton cancel, ok;
+        const int ColorRowsH = 92;   // the color rows, hidden while Wait for color is off
 
         readonly ToolTip tips = new ToolTip();
         protected override void Dispose(bool disposing) { if (disposing) tips.Dispose(); base.Dispose(disposing); }
@@ -181,6 +183,11 @@ namespace AC
         {
             bool on = colorMode.SelectedIndex > 0;
             foreach (var c in colorParts) c.Visible = on;
+            // the box is shorter while they're hidden (nothing but the buttons sits under them)
+            int h = on ? H : H - ColorRowsH;
+            ClientSize = new Size(Theme.S(W), Theme.S(h));
+            cancel.Top = Theme.S(h - 52);
+            ok.Top = Theme.S(h - 52);
         }
 
         /// <summary>Reads the color at the point's spot (or a spot you click, for a key point).</summary>

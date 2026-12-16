@@ -172,7 +172,7 @@ namespace AC
             if (p.Chance < 100) l.Add(p.Chance + "%");
             if (p.Spread > 0) l.Add("±" + p.Spread + " px");
             if (p.ColorMode > 0) l.Add(p.ColorMode == 1 ? "waits for color" : "waits for change");
-            return string.Join("  ·  ", l);
+            return string.Join(" · ", l);
         }
 
         /// <summary>The whole explanation, for a tooltip.</summary>
@@ -377,7 +377,7 @@ namespace AC
                     var mem = SeqModel.Members(pts, i).Where(k => !pts[k].Off).ToList();
                     if (p.Off || mem.Count == 0) { i += SeqModel.Members(pts, i).Count; continue; }
                     var inner = new List<MacroStep>();
-                    foreach (int k in mem) inner.AddRange(PointSteps(pts[k], nums[k], wait, dbl));
+                    foreach (int k in mem) inner.AddRange(Conditions(pts[k], PointSteps(pts[k], nums[k], wait, dbl)));
                     if (p.ExtraMs > 0) inner.Add(new MacroStep { Kind = StepKind.Wait, Ms = p.ExtraMs });
                     var blk = p.Times > 1 ? Logic.NewBlock(BlockType.Loop) : Logic.NewGroup(string.IsNullOrEmpty(p.Name) ? "Group" : p.Name);
                     if (p.Times > 1) { blk[0].Count = p.Times; blk[0].Note = p.Name ?? ""; }
@@ -401,7 +401,7 @@ namespace AC
             if (p.Every > 1) conds.Add("round % " + p.Every + " == 0");
             if (p.Chance < 100) conds.Add("random < " + p.Chance);
             if (conds.Count == 0) return inner;
-            var blk = Logic.NewBlock(BlockType.If);
+            var blk = Logic.NewBlock(BlockType.If).Where(s => s.Kind != StepKind.Branch).ToList();   // no empty Else
             blk[0].Text = string.Join(" and ", conds);
             blk.InsertRange(1, inner);
             return blk;

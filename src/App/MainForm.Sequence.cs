@@ -64,7 +64,7 @@ namespace AC
             card.Add(new TextLabel { Text = "Pause" }, 194, 118, 62, 30);
             stepSeqGap = card.Add(new Stepper(), 258, 118, 120, 30);
             tips.SetToolTip(stepSeqGap, "An extra pause after each round, in ms, before it starts again");
-            btnSeqSpeed = card.Add(new PillButton { Text = "1x", Icon = "down" }, 384, 118, 72, 30);
+            btnSeqSpeed = card.Add(new PillButton { Text = "1x" }, 384, 118, 72, 30);
             btnSeqSpeed.FontPx = 12f;
             tips.SetToolTip(btnSeqSpeed, "Speed of the whole sequence: 2x halves every wait, 0.5x doubles them. Your waits stay as they are.");
             segOrder = card.Add(new Segmented(OrderNames) { FontPx = 11f }, 194, 152, 262, 30);
@@ -291,14 +291,14 @@ namespace AC
             }
         }
 
-        /// <summary>"5 points · 1 off · 3.2 s a round".</summary>
+        /// <summary>"5 points · 3.2 s (one round)".</summary>
         string SeqSummary()
         {
             var pts = cfg.Points;
-            int n = SeqModel.PointCount(pts), off = pts.Count(p => !p.IsGroup && p.Off);
+            int n = SeqModel.PointCount(pts);
             if (n == 0) return "No points yet";
             double ms = SeqModel.RoundMs(pts, IntervalMs(), cfg.SeqGapMs, cfg.SeqSpeed);
-            return n + (n == 1 ? " point" : " points") + (off > 0 ? " · " + off + " off" : "") + " · " + SeqModel.Duration(ms) + " a round";
+            return n + (n == 1 ? " point" : " points") + " · " + SeqModel.Duration(ms);
         }
 
         void SetMapHighlight(int i)
@@ -360,7 +360,10 @@ namespace AC
             if (text != seqLiveText)
             {
                 seqLiveText = text;
-                seqPicker.Set(seqPicker.Number, cfg.SeqName, text);
+                // the small picker: the round on top, then time left (or per round)
+                string top = "Round " + (rounds + 1).ToString("#,##0", CultureInfo.CurrentCulture) + (limit > 0 ? " of " + limit.ToString("#,##0", CultureInfo.CurrentCulture) : "");
+                string sub = limit > 0 ? SeqModel.Duration(Math.Max(0, (limit - rounds - inRound) * avg)) + " left" : SeqModel.Duration(avg) + "/round";
+                seqPicker.Set(seqPicker.Number, top, sub);
                 if (bigMap != null && !bigMap.IsDisposed) { bigMap.Status.Text = text; bigMap.Status.Invalidate(); }
             }
             if (Math.Abs(pointMap.Progress - prog) > 0.002) { pointMap.Progress = prog; pointMap.Invalidate(); }

@@ -262,9 +262,12 @@ namespace AC
                 bool named = !string.IsNullOrEmpty(P.Name);
                 Theme.DrawText(g, named ? P.Name : "Point " + Number, Theme.F(12.5f, true), F(zone == 1 ? Theme.Accent2 : named ? Theme.Text : Theme.Muted),
                     new RectangleF(nc.X, 0, nc.Width, cy + Theme.SF(1)), StringAlignment.Near, StringAlignment.Far);
-                string where = P.Kind == 1 ? "a key" : P.X + ", " + P.Y;
+                // its extras when it has some (they matter more than where it is; the tooltip has both), else where it is
                 string ex = SeqModel.Extras(P);
-                Theme.DrawText(g, where + (ex.Length > 0 ? "  ·  " + ex : "") + (P.Off ? "  ·  off" : ""), Theme.F(10.5f), F(ex.Length > 0 ? Theme.Accent2 : Theme.Faint),
+                bool wide = nc.Width > Theme.SF(260);
+                string where = P.Kind == 1 ? "a key" : P.Kind == 2 ? P.X + ", " + P.Y + " → " + P.X2 + ", " + P.Y2 : P.X + ", " + P.Y;
+                string line = ex.Length == 0 ? where : wide ? where + "  ·  " + ex : ex;
+                Theme.DrawText(g, line + (P.Off ? "  ·  off" : ""), Theme.F(10.5f), F(ex.Length > 0 ? Theme.Accent2 : Theme.Faint),
                     new RectangleF(nc.X, cy + Theme.SF(1), nc.Width, cy - Theme.SF(2)), StringAlignment.Near, StringAlignment.Near);
             }
 

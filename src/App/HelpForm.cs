@@ -37,9 +37,11 @@ namespace AC
                 "Fold-away cards: Click style, Start & stop (timer, limit, stop when a picture shows), Humanize, Game window.",
                 "Spots pins your click spots on screen. Dry run shows them in order without clicking." } },
             new Sec { Glyph = "list", Title = "Sequence tab", Lines = new[] {
-                "Spots clicked in order. Add one with F8 over a spot, or record your clicks.",
-                "Each point has its own button, click style, times and wait. Double-click a name to rename it.",
-                "Drag a number to move a point. The map shows where they are; click it for the big map." } },
+                "Spots clicked in order. Add one with F8 over a spot, or record your clicks. Each point keeps a small picture of its spot.",
+                "A point can click, press a key, drag or scroll. Double-click its name for options: random wait, every N rounds, chance, spread, wait for a color.",
+                "Groups (Ctrl+G) play points together, several times or every N rounds. Order: in order, shuffle, ping-pong or reverse. Speed changes every wait at once.",
+                "Ctrl+Z undoes. The picker on top keeps several sequences. Big editor: the map and points side by side; drag a point on the map to move it.",
+                "Right-click a point to test it, play from there, or make a group. ... copies a sequence code or turns it into a macro." } },
             new Sec { Glyph = "image", Title = "Image tab", Lines = new[] {
                 "Finds pictures on your screen and clicks them. Take the Image tour above to learn it hands-on." } },
             new Sec { Glyph = "record", Title = "Macro tab", Lines = new[] {

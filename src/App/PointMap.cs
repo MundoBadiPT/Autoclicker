@@ -671,7 +671,7 @@ namespace AC
         void LayoutAll()
         {
             int W = ClientSize.Width, H = ClientSize.Height;
-            if (W <= 0 || H <= 0) return;
+            if (W <= 0 || H <= 0 || List == null || hint == null) return;   // still being built
             int m = S(20), top = S(16), bh = S(44);
             title.SetBounds(m, top, S(190), S(24));
             NameLabel.SetBounds(m, top + S(24), S(260), S(20));
