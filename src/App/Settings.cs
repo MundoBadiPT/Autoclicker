@@ -485,10 +485,14 @@ namespace AC
         public bool SlotUnused(int i)
         {
             return Slots[i].Count == 0 && SlotKeys[i] == 0 && SlotNames[i] == "Macro " + (i + 1) && string.IsNullOrEmpty(SlotVars[i])
-                && SlotLimits[i].IsNone && SlotNotes[i].Length == 0 && SlotTags[i].Length == 0 && !SlotFavs[i] && string.IsNullOrEmpty(FlowPos[i]) && SlotTrigs[i].IsNone;
+                && SlotLimits[i].IsNone && SlotNotes[i].Length == 0 && SlotTags[i].Length == 0 && !SlotFavs[i] && string.IsNullOrEmpty(FlowPos[i]) && string.IsNullOrEmpty(FlowMeta[i]) && SlotTrigs[i].IsNone;
         }
         /// <summary>Beta tab: blocks placed by hand in each macro's graph ("count|step:x,y;...", empty = automatic).</summary>
         public string[] FlowPos = Enumerable.Repeat("", SlotCount).ToArray();
+        /// <summary>Beta tab: each macro graph's folded blocks, frames and top-to-bottom places ("count|f=..|v=..|g=..").</summary>
+        public string[] FlowMeta = Enumerable.Repeat("", SlotCount).ToArray();
+        /// <summary>Beta tab view: mini map, small blocks, top to bottom, snap to the grid.</summary>
+        public bool FlowMini = true, FlowCompact, FlowVertical, FlowSnap = true;
         public int CurSlot;
         public string Vars0 { get { return SlotVars[CurSlot] ?? ""; } set { SlotVars[CurSlot] = value ?? ""; } }
         /// <summary>The macro being edited and played with Start (the current slot).</summary>
@@ -669,6 +673,8 @@ namespace AC
                 if (slot >= 0) { SlotFavs[slot] = v == "1"; continue; }
                 slot = SlotOf(k, "flowPos", false);
                 if (slot >= 0) { FlowPos[slot] = v.Length > 20000 ? "" : v; continue; }
+                slot = SlotOf(k, "flowMeta", false);
+                if (slot >= 0) { FlowMeta[slot] = v.Length > 40000 ? "" : v; continue; }
                 switch (k)
                 {
                     case "mode": if (isInt) Mode = Math.Max(0, Math.Min(4, n)); break;
@@ -693,6 +699,10 @@ namespace AC
                     case "macroGap": if (isDbl && d >= 0) MacroGapMs = d; break;
                     case "macroSpeed": if (isDbl && d >= 0.1 && d <= 10) MacroSpeed = d; break;
                     case "pauseAway": PauseAway = v == "1"; break;
+                    case "flowMini": FlowMini = v == "1"; break;
+                    case "flowCompact": FlowCompact = v == "1"; break;
+                    case "flowVertical": FlowVertical = v == "1"; break;
+                    case "flowSnap": FlowSnap = v == "1"; break;
                     case "overlay": Overlay = v == "1"; break;
                     case "overlayPos": if (isInt) OverlayPos = Math.Max(0, Math.Min(2, n)); break;
                     case "accent": if (isInt) Accent = Math.Max(0, Math.Min(Theme.Accents.Length - 1, n)); break;
@@ -1022,6 +1032,7 @@ namespace AC
                 if (SlotFavs[i]) lines.Add("slotFav" + (i + 1) + "=1");
                 if (!SlotTrigs[i].IsNone) lines.Add("slotTrig" + (i + 1) + "=" + SlotTrigs[i].Save());
                 if (!string.IsNullOrEmpty(FlowPos[i])) lines.Add("flowPos" + (i + 1) + "=" + OneLine(FlowPos[i]));
+                if (!string.IsNullOrEmpty(FlowMeta[i])) lines.Add("flowMeta" + (i + 1) + "=" + OneLine(FlowMeta[i]));
             }
             return lines;
         }
@@ -1053,7 +1064,8 @@ namespace AC
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "keepAwake=" + (KeepAwake ? 1 : 0), "missShots=" + (MissShots ? 1 : 0), "onBattery=" + OnBattery, "lowBattery=" + (LowBatteryStop ? 1 : 0), "autoBackup=" + (AutoBackup ? 1 : 0), "lastAutoBackup=" + LastAutoBackup, "rapidGuard=" + (RapidGuard ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
-                    "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
+                    
+                    "pauseAway=" + (PauseAway ? 1 : 0), "flowMini=" + (FlowMini ? 1 : 0), "flowCompact=" + (FlowCompact ? 1 : 0), "flowVertical=" + (FlowVertical ? 1 : 0), "flowSnap=" + (FlowSnap ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
                     "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion, "bgCheck=" + (BgCheck ? 1 : 0), "bgNotified=" + BgNotified,
@@ -1251,7 +1263,7 @@ namespace AC
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx; Glide = s.Glide; ScrLayout = s.ScrLayout;
             BreakOn = s.BreakOn; BreakEveryMin = s.BreakEveryMin; BreakForMin = s.BreakForMin;
             FollowWin = s.FollowWin; WinApp = s.WinApp; WinRect = s.WinRect;
-            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; SlotLimits[i] = s.SlotLimits[i].Clone(); SlotNotes[i] = s.SlotNotes[i]; SlotTags[i] = s.SlotTags[i]; SlotFavs[i] = s.SlotFavs[i]; FlowPos[i] = s.FlowPos[i]; SlotTrigs[i] = s.SlotTrigs[i].Clone(); }
+            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; SlotLimits[i] = s.SlotLimits[i].Clone(); SlotNotes[i] = s.SlotNotes[i]; SlotTags[i] = s.SlotTags[i]; SlotFavs[i] = s.SlotFavs[i]; FlowPos[i] = s.FlowPos[i]; FlowMeta[i] = s.FlowMeta[i]; SlotTrigs[i] = s.SlotTrigs[i].Clone(); }
             StuckOn = s.StuckOn; StuckMin = s.StuckMin; StuckSlot = s.StuckSlot;
             CurSlot = s.CurSlot; MacroGapMs = s.MacroGapMs; MacroSpeed = s.MacroSpeed;
             StopImgOn = s.StopImgOn; StopImg = s.StopImg;

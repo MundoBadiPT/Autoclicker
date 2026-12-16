@@ -3156,6 +3156,7 @@ namespace AC
                 if (k == Keys.S && !ClickEngine.IsRunning) { QuickSave(); return true; }
                 if (k == Keys.T && pages[TabKeys].Visible && capturing == null && stepCap == null) { ShowTextView(); return true; }
                 if (k == Keys.F && pages[TabKeys].Visible && capturing == null && stepCap == null) { OpenFind(); return true; }
+                if (k == Keys.F && pages[TabFlow].Visible && capturing == null && stepCap == null) { OpenFlowFind(); return true; }
                 if (k == Keys.V && pages[TabImage].Visible && capturing == null && stepCap == null && !(ActiveControl is TextBoxBase)) { PastePicture(); return true; }
                 if (k == Keys.F && capturing == null && stepCap == null) { SelectTab(TabSettings); setSearch.Focus(); setSearch.SelectAll(); return true; }
             }
