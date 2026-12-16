@@ -214,9 +214,6 @@ namespace AC
                         g.DrawEllipse(pen, cx - h * 0.85f, cy - h * 0.85f, h * 1.7f, h * 1.7f);
                         g.DrawLines(pen, new[] { new PointF(cx, cy - h * 0.5f), new PointF(cx, cy), new PointF(cx + h * 0.38f, cy + h * 0.22f) });
                         break;
-                    case "play":
-                        g.FillPolygon(br, new[] { new PointF(cx - h * 0.5f, cy - h * 0.75f), new PointF(cx + h * 0.75f, cy), new PointF(cx - h * 0.5f, cy + h * 0.75f) });
-                        break;
                     case "window":
                         g.DrawRectangle(pen, cx - h * 0.85f, cy - h * 0.7f, h * 1.7f, h * 1.4f);
                         g.DrawLine(pen, cx - h * 0.85f, cy - h * 0.3f, cx + h * 0.85f, cy - h * 0.3f);
