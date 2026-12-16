@@ -688,8 +688,8 @@ namespace AC
                 if (rt == BranchType.Case) m.Items.Add(LItem("Change the case...", () => EditCase(i), true, true));
                 m.Items.Add(LItem(string.IsNullOrEmpty(s.Note) ? "Add a note..." : "Edit note...", () => EditStepNote(i)));
                 m.Items.Add(new ToolStripSeparator());
-                m.Items.Add(LItem("Move up   (Alt+Up)", () => MoveSteps(i, i - 1), i > 0));
-                m.Items.Add(LItem("Move down   (Alt+Down)", () => MoveSteps(i, i + 1), i < st.Count - 1));
+                m.Items.Add(LItem("Move up   (Alt+Up)", () => StepUpDown(i, true), i > 0));
+                m.Items.Add(LItem("Move down   (Alt+Down)", () => StepUpDown(i, false), Math.Min(sh.N - 1, sh.IsOpener(i) ? sh.End[i] : i) < st.Count - 1));
                 m.Items.Add(new ToolStripSeparator());
                 m.Items.Add(LItem("Delete " + Logic.Title(s) + " and its steps", () => DeleteSteps(new List<int> { i })));
             }
@@ -702,8 +702,8 @@ namespace AC
                     m.Items.Add(LItem("Show the start of this block (step " + (o + 1) + ")", () => stepList.ScrollTo(o)));
                     m.Items.Add(LItem("Pick the whole block", () => stepList.SetSelection(rows)));
                     m.Items.Add(new ToolStripSeparator());
-                    m.Items.Add(LItem("Move up   (Alt+Up)", () => MoveSteps(i, i - 1), i > o + 1));
-                    m.Items.Add(LItem("Move down   (Alt+Down)", () => MoveSteps(i, i + 1), i < st.Count - 1));
+                    m.Items.Add(LItem("Move up   (Alt+Up)", () => StepUpDown(i, true), i > o + 1));
+                    m.Items.Add(LItem("Move down   (Alt+Down)", () => StepUpDown(i, false), i < st.Count - 1));
                     m.Items.Add(new ToolStripSeparator());
                     m.Items.Add(LItem("Delete the whole block", () => DeleteSteps(new List<int> { i })));
                 }
@@ -733,8 +733,8 @@ namespace AC
                 m.Items.Add(LItem(string.IsNullOrEmpty(s.Note) ? "Add a note..." : "Edit note...", () => EditStepNote(i)));
                 m.Items.Add(LItem(s.Off ? "Turn on" : "Turn off (skip it)", () => SetStepsOff(new List<int> { i }, !s.Off)));
                 m.Items.Add(new ToolStripSeparator());
-                m.Items.Add(LItem("Move up   (Alt+Up)", () => MoveSteps(i, i - 1), i > 0));
-                m.Items.Add(LItem("Move down   (Alt+Down)", () => MoveSteps(i, i + 1), i < st.Count - 1));
+                m.Items.Add(LItem("Move up   (Alt+Up)", () => StepUpDown(i, true), i > 0));
+                m.Items.Add(LItem("Move down   (Alt+Down)", () => StepUpDown(i, false), i < st.Count - 1));
                 m.Items.Add(LItem("Duplicate", () => DuplicateStep(i), st.Count < 500));
                 m.Items.Add(LItem("Copy", () => CopySteps(new List<MacroStep> { st[i] })));
                 m.Items.Add(new ToolStripSeparator());
@@ -886,6 +886,7 @@ namespace AC
             int at = to > e ? to - blk.Count + 1 : to;
             list.InsertRange(Math.Max(0, Math.Min(list.Count, at)), blk);
             ApplyStepOrder(list, new[] { blk[0] });
+            KeepPicked(blk[0]);
             return true;
         }
     }

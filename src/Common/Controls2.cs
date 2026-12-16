@@ -637,12 +637,13 @@ namespace AC
         {
             base.OnMouseUp(e);
             dragging = false;
+            // read the drop before letting go of the mouse: losing the mouse cancels a drag (OnMouseCaptureChanged)
+            int from = dragRow, to = dragTo;
+            bool moved = rowDragging;
+            dragRow = -1; dragTo = -1; rowDragging = false;
             Capture = false;
-            if (dragRow >= 0)
+            if (from >= 0)
             {
-                int from = dragRow, to = dragTo;
-                bool moved = rowDragging;
-                dragRow = -1; dragTo = -1; rowDragging = false;
                 Cursor = Cursors.Default;
                 LayoutRows();
                 if (moved && from != to) { var h = Reordered; if (h != null) h(from, to); }
