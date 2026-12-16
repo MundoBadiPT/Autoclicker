@@ -466,6 +466,7 @@ namespace AC
             KeepVersions();                 // the macros you had, before they're replaced
             cfg.CopySessionFrom(s);
             ApplySession();
+            RescaleForScreens();            // saved on another screen size: its spots fit this one
             cfg.Save();
             lastAutoLoaded = info.Path;
             currentSession = info.Name;

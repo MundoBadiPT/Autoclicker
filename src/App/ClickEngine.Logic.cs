@@ -141,8 +141,8 @@ namespace AC
                 if (ok) foundAt = at;
                 return ok;
             }
-            public int Pixel(int x, int y) { return ReadPixel(x, y); }
-            public string ReadText(Rectangle area) { return Ocr.ReadScreen(area); }
+            public int Pixel(int x, int y) { var p = Follow(x, y); return ReadPixel(p.X, p.Y); }
+            public string ReadText(Rectangle area) { return Ocr.ReadScreen(FollowArea(area)); }
             public bool WindowOpen(string name) { return !string.IsNullOrWhiteSpace(name) && WinFind.Find(name.Trim()) != IntPtr.Zero; }
             public bool WindowFront(string name)
             {
@@ -492,7 +492,7 @@ namespace AC
                         {
                             var p = Jitter(c);
                             EnsureActive(p);
-                            MoveReal(p.X, p.Y);
+                            GlideTo(p.X, p.Y);
                             Thread.Sleep(70);
                             PressN(0, job.Double, Math.Max(50, Vary(50)));
                             Thread.Sleep(40);
@@ -573,6 +573,7 @@ namespace AC
                         return o + 1;
                     }
                     CutFrom(bs, k);
+                    if (Logic.IsGroup(steps[o])) { Decide(o, "Group " + Logic.GroupName(steps[o]) + ": done"); Chip(o, "done"); return i + 1; }
                     Decide(o, "Loop " + Logic.LoopText(steps[o]) + ": done after " + f.Lap + (f.Lap == 1 ? " lap" : " laps"));
                     Chip(o, "done, " + f.Lap + (f.Lap == 1 ? " lap" : " laps"));
                     return i + 1;

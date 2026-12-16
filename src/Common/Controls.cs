@@ -179,7 +179,7 @@ namespace AC
                     foreach (var c in foldHidden) if (!c.IsDisposed) c.Visible = true;
                     foldHidden.Clear();
                 }
-                AccessibleDescription = folded ? "Folded. Click the title to open." : null;
+                AccessibleDescription = folded ? "Folded. Click the title or press Enter to open." : null;
                 Invalidate();
                 var h = FoldChanged; if (h != null) h(this, EventArgs.Empty);
             }
@@ -189,6 +189,59 @@ namespace AC
         public float WantHeight { get { return Foldable && folded ? FoldedHeight : OpenHeight; } }
 
         bool OnHead(Point p) { return Foldable && p.Y < Theme.S(40); }
+
+        // ---- keyboard: Tab stops on a foldable card's title row, Enter or Space folds and opens it ----
+        protected override void OnCreateControl()
+        {
+            base.OnCreateControl();
+            SetStyle(ControlStyles.Selectable, Foldable);
+            TabStop = Foldable;
+        }
+
+        protected override bool IsInputKey(Keys k) { return (Foldable && (k == Keys.Enter || k == Keys.Space)) || base.IsInputKey(k); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.Handled || !Foldable || e.Modifiers != Keys.None) return;
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { Folded = !Folded; e.Handled = e.SuppressKeyPress = true; }
+            else if (e.KeyCode == Keys.Left && !folded) { Folded = true; e.Handled = true; }
+            else if (e.KeyCode == Keys.Right && folded) { Folded = false; e.Handled = true; }
+        }
+
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(new Rectangle(0, 0, Width, Theme.S(40))); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(new Rectangle(0, 0, Width, Theme.S(40))); }
+
+        protected override AccessibleObject CreateAccessibilityInstance() { return new CardAcc(this); }
+
+        /// <summary>A screen reader hears "While running, grouping" and, for foldable cards, whether it's open.</summary>
+        class CardAcc : ControlAccessibleObject
+        {
+            readonly Card c;
+            public CardAcc(Card c) : base(c) { this.c = c; }
+            public override string Name
+            {
+                get
+                {
+                    if (!string.IsNullOrEmpty(c.AccessibleName)) return c.AccessibleName;
+                    string t = c.Title ?? "";
+                    return t.Length > 1 && t == t.ToUpperInvariant() ? t.Substring(0, 1) + t.Substring(1).ToLowerInvariant() : t;
+                }
+                set { }
+            }
+            public override AccessibleRole Role { get { return c.Foldable ? AccessibleRole.OutlineButton : AccessibleRole.Grouping; } }
+            public override AccessibleStates State
+            {
+                get
+                {
+                    var s = base.State;
+                    if (c.Foldable) s |= c.folded ? AccessibleStates.Collapsed : AccessibleStates.Expanded;
+                    return s;
+                }
+            }
+            public override string DefaultAction { get { return c.Foldable ? (c.folded ? "Open" : "Fold") : null; } }
+            public override void DoDefaultAction() { if (c.Foldable) c.Folded = !c.Folded; }
+        }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
@@ -299,6 +352,11 @@ namespace AC
                     new RectangleF(Theme.SF(25), Theme.SF(9), Width - Theme.SF(41), Theme.SF(22)), StringAlignment.Near);
             }
             if (Foldable) DrawFoldHead(g);
+            // keyboard focus ring on the title row (only after you use the keyboard, like Windows does)
+            if (Foldable && Focused && ShowFocusCues)
+                using (var p = Theme.Round(new RectangleF(Theme.SF(6), Theme.SF(4), Width - Theme.SF(12), Theme.SF(32)), Theme.SF(9)))
+                using (var pen = new Pen(Theme.Accent2, Theme.SF(2f)))
+                    g.DrawPath(pen, p);
         }
     }
 
@@ -885,7 +943,7 @@ namespace AC
     /// <summary>Title bar buttons.</summary>
     public class IconButton : SkControl
     {
-        public enum Kind { Close, Minimize, Pin, Mini, Expand, Help, Maximize }
+        public enum Kind { Close, Minimize, Pin, Mini, Expand, Help, Maximize, Search }
         public Kind Glyph;
         bool active;
         public bool Active { get { return active; } set { active = value; Invalidate(); } }
@@ -946,6 +1004,7 @@ namespace AC
                     g.DrawLine(pen, cx - e, cy + e - t, cx - e, cy + e);
                     g.DrawLine(pen, cx - e, cy + e, cx - e + t, cy + e);
                 }
+                else if (Glyph == Kind.Search) Glyphs.Draw(g, "search", cx, cy, Theme.SF(15), c);
                 else if (Glyph == Kind.Help)
                 {
                     var f = Theme.F(13f, true);   // shared cached font: never dispose it
