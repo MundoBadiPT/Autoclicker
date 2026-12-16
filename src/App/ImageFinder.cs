@@ -123,16 +123,52 @@ namespace AC
             try
             {
                 Directory.CreateDirectory(Folder);
-                LoadTree(Folder, "", 0, list, known);
+                var found = new List<KeyValuePair<string, string>>();   // file, folder
+                ListTree(Folder, "", 0, found);
+                // New or changed pictures are read on all CPU cores at once (startup with many pictures was slow);
+                // the list keeps the folder order either way.
+                var slots = new Template[found.Count];
+                var todo = new List<int>();
+                for (int i = 0; i < found.Count; i++)
+                {
+                    string f = found[i].Key;
+                    var fi = new FileInfo(f);
+                    Template t;
+                    if (known.TryGetValue(f, out t) && t.Stamp == fi.LastWriteTimeUtc && t.Len == fi.Length && t.Thumb != null) slots[i] = t;
+                    else todo.Add(i);
+                }
+                if (todo.Count > 3)
+                    System.Threading.Tasks.Parallel.ForEach(todo, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount)) },
+                        i => slots[i] = LoadStamped(found[i].Key));
+                else foreach (int i in todo) slots[i] = LoadStamped(found[i].Key);
+                for (int i = 0; i < found.Count; i++)
+                    if (slots[i] != null) { slots[i].Group = found[i].Value; list.Add(slots[i]); }
             }
             catch { }
             return list;
         }
 
-        /// <summary>A folder's pictures, then the folders inside it (Hidden keeps only its own pictures, as before).</summary>
-        static void LoadTree(string dir, string group, int depth, List<Template> list, Dictionary<string, Template> known)
+        static Template LoadStamped(string f)
         {
-            LoadFrom(dir, group, list, known);
+            try
+            {
+                var fi = new FileInfo(f);
+                var t = Load(f);
+                if (t != null) { t.Stamp = fi.LastWriteTimeUtc; t.Len = fi.Length; }
+                return t;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>A folder's pictures, then the folders inside it (Hidden keeps only its own pictures, as before).</summary>
+        static void ListTree(string dir, string group, int depth, List<KeyValuePair<string, string>> found)
+        {
+            try
+            {
+                foreach (var f in Directory.GetFiles(dir).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                    if (Exts.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())) found.Add(new KeyValuePair<string, string>(f, group));
+            }
+            catch { }
             if (depth >= MaxDepth || group == HiddenGroup) return;
             try
             {
@@ -140,29 +176,7 @@ namespace AC
                 {
                     if ((new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) != 0) continue;   // no loops through links
                     string n = System.IO.Path.GetFileName(d);
-                    LoadTree(d, group.Length == 0 ? n : group + "\\" + n, depth + 1, list, known);
-                }
-            }
-            catch { }
-        }
-
-        static void LoadFrom(string dir, string group, List<Template> list, Dictionary<string, Template> known)
-        {
-            try
-            {
-                foreach (var f in Directory.GetFiles(dir).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-                {
-                    if (!Exts.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())) continue;
-                    var fi = new FileInfo(f);
-                    Template t;
-                    if (known.TryGetValue(f, out t) && t.Stamp == fi.LastWriteTimeUtc && t.Len == fi.Length && t.Thumb != null)
-                    {
-                        t.Group = group;
-                        list.Add(t);
-                        continue;
-                    }
-                    t = Load(f);
-                    if (t != null) { t.Group = group; t.Stamp = fi.LastWriteTimeUtc; t.Len = fi.Length; list.Add(t); }
+                    ListTree(d, group.Length == 0 ? n : group + "\\" + n, depth + 1, found);
                 }
             }
             catch { }
@@ -404,7 +418,7 @@ namespace AC
             return d <= tol && d >= -tol;
         }
 
-        static unsafe bool FindImage(int* scr, int sw, int sh, int stride, Template t, int tol, double miss, Rectangle ex, out Point center)
+        static unsafe bool FindImage(int* scr, int sw, int sh, int stride, Template t, int tol, double miss, Rectangle ex, out Point center, List<Point> all = null)
         {
             center = Point.Empty;
             if (t.W > sw || t.H > sh || t.Anchors == null || t.Anchors.Length == 0) return false;
@@ -438,11 +452,49 @@ namespace AC
 
                     var c = new Point(x + t.W / 2, y + t.H / 2);
                     if (ex.Contains(c)) continue; // ignore matches inside Autoclicker's own window
+                    if (all != null)
+                    {
+                        // every copy: one center per copy (overlapping hits of the same copy count once)
+                        bool dup = false;
+                        foreach (var q in all) if (Math.Abs(q.X - c.X) < Math.Max(4, t.W / 2) && Math.Abs(q.Y - c.Y) < Math.Max(4, t.H / 2)) { dup = true; break; }
+                        if (!dup) { all.Add(c); if (all.Count >= MaxCopies) return true; }
+                        continue;
+                    }
                     center = c;
                     return true;
                 }
             }
+            if (all != null && all.Count > 0) { center = all[0]; return true; }
             return false;
+        }
+
+        /// <summary>At most this many copies of one picture are clicked per look.</summary>
+        public const int MaxCopies = 50;
+
+        /// <summary>
+        /// Every copy of <paramref name="t"/> in the screen shot the last <see cref="Find"/> took of <paramref name="area"/>
+        /// (it doesn't look again), as screen points, top to bottom and left to right. Colors give only their one spot.
+        /// </summary>
+        public unsafe List<Point> FindAllInLast(Template t, Rectangle area, int level, Rectangle exclude, Rectangle own)
+        {
+            var list = new List<Point>();
+            if (buf == null || t == null || t.IsColor || buf.Width != area.Width || buf.Height != area.Height) return list;
+            var data = buf.LockBits(new Rectangle(0, 0, buf.Width, buf.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+            try
+            {
+                int* scr = (int*)data.Scan0;
+                int stride = data.Stride / 4;
+                int lv = Math.Max(0, Math.Min(2, level));
+                var sub = new Rectangle(0, 0, area.Width, area.Height);
+                if (!own.IsEmpty) { own.Offset(-area.X, -area.Y); sub = Rectangle.Intersect(sub, own); if (sub.Width <= 0 || sub.Height <= 0) return list; }
+                var ex = exclude; ex.Offset(-area.X - sub.X, -area.Y - sub.Y);
+                Point first;
+                FindImage(scr + sub.Y * stride + sub.X, sub.Width, sub.Height, stride, t, Tol[lv], Miss[lv], ex, out first, list);
+                for (int i = 0; i < list.Count; i++) list[i] = new Point(list[i].X + sub.X + area.X, list[i].Y + sub.Y + area.Y);
+                int band = Math.Max(1, t.H);
+                return list.OrderBy(q => q.Y / band).ThenBy(q => q.X).ToList();   // reading order: row by row, left to right
+            }
+            finally { buf.UnlockBits(data); }
         }
 
         static unsafe bool Verify(int* scr, int stride, int x, int y, int w, int[] px, int[] idx, int tol, double miss, int step)

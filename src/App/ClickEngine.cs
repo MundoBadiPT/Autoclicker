@@ -31,6 +31,7 @@ namespace AC
         public bool ReturnMouse = true;
         public Rectangle Area;
         public bool AreaWindow;       // find image: look inside the window in front (its area is read on every look)
+        public bool ClickAll;         // find image: click every copy of the picture on screen, not just the first
         public int ScanMs = 60;       // find image: look again about this often when nothing is found
         public int AfterClickMs;      // find image, click once: rest this long after each click
         public Dictionary<Template, PicOpt> Opts = new Dictionary<Template, PicOpt>();   // find image: each picture's own options
@@ -61,6 +62,11 @@ namespace AC
         public bool TimeSteps;        // keep a per-step timing report (off for tests)
         public bool Debug;            // step by step: wait for Next before every step
         public Dictionary<string, double> StartVars;   // the macro's variables and their start values (Variables window)
+        public int Glide;             // mouse moves: 0 jump, 1 quick, 2 natural, 3 slow (see GlideTo)
+        public bool KeepAwake = true; // the PC doesn't sleep and the screen stays on while it runs
+        public IntPtr FollowHwnd;     // spots follow this window while it runs (Zero = off)
+        public Rectangle FollowRect;  // its inside area when the spots were set
+        public long MaxFinds;         // macro: stop after this many pictures were found (0 = no limit)
         public bool RapidGuard = true; // crash guard: at most 200 clicks/keys a second, no spinning steps, stop if Autoclicker freezes
 
         /// <summary>The macro (or one it plays) has a When idle block: the run needs to know when you use the mouse or keyboard.</summary>
@@ -119,6 +125,8 @@ namespace AC
         static readonly uint myPid = (uint)Process.GetCurrentProcess().Id;
         [ThreadStatic] static IntPtr failedRoot;   // a window Windows refused to activate (don't keep retrying it)
         [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint p);
+        [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+        const uint EsContinuous = 0x80000000, EsSystem = 0x00000001, EsDisplay = 0x00000002;
         [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint p);
 
         // Every run gets its own number. A run that outlives Stop() (stuck in a slow step) sees that it is no
@@ -464,6 +472,9 @@ namespace AC
         static void Loop(ClickJob job)
         {
             timeBeginPeriod(1);
+            // keep the PC awake: no sleep, screen stays on (this thread's request ends with the run)
+            if (job.KeepAwake) try { SetThreadExecutionState(EsContinuous | EsSystem | EsDisplay); } catch { }
+            followHwnd = job.FollowHwnd; followFrom = job.FollowRect; followNow = job.FollowRect; followTick = 0;
             failedRoot = IntPtr.Zero;
             // give this thread a message queue (needed to hand focus to the target window)
             IntPtr msg = Marshal.AllocHGlobal(64);
@@ -512,11 +523,11 @@ namespace AC
                     {
                         if (idx == 0 && job.SeqShuffle && n > 1) order = ShuffledOrder(job.Points, rng);
                         var p = job.Points[order[idx]];
-                        var at = Jitter(new Point(p.X, p.Y));
+                        var at = Jitter(Follow(p.X, p.Y));
                         if (!CursorAt(at.X, at.Y))
                         {
                             EnsureActive(at);
-                            MoveReal(at.X, at.Y);
+                            GlideTo(at.X, at.Y);
                             if (settle > 0) Thread.Sleep(settle);
                         }
                         heldThis = p.Style == 2;
@@ -530,11 +541,11 @@ namespace AC
                     {
                         if (job.Mode == 1)
                         {
-                            var at = Jitter(new Point(job.X, job.Y));
+                            var at = Jitter(Follow(job.X, job.Y));
                             if (!CursorAt(at.X, at.Y))
                             {
                                 EnsureActive(at);
-                                MoveReal(at.X, at.Y);
+                                GlideTo(at.X, at.Y);
                                 if (settle > 0) Thread.Sleep(settle);
                             }
                         }
@@ -568,6 +579,7 @@ namespace AC
             finally
             {
                 timeEndPeriod(1);
+                if (job.KeepAwake) try { SetThreadExecutionState(EsContinuous); } catch { }
                 if (Mine)
                 {
                     runSw.Stop();
@@ -618,6 +630,7 @@ namespace AC
             Func<Template, int> levelOf = t => { var o = optOf(t); return o.Level >= 0 ? o.Level : job.MatchLevel; };
             Func<Template, bool> skip = t => { int until; return cooled.TryGetValue(t, out until) && Environment.TickCount - until < 0; };
             Func<Template, Rectangle> areaOf = t => optOf(t).Area;
+            var copiesDone = new List<Point>();   // every copy: the copies already clicked while they stay on screen (Click once)
             try
             {
                 using (var finder = new ImageFinder())
@@ -661,8 +674,37 @@ namespace AC
                         {
                             holding = false;
                             seen = false;
-                            if (returnTo.HasValue) { MoveReal(returnTo.Value.X, returnTo.Value.Y); returnTo = null; }
+                            copiesDone.Clear();
+                            if (returnTo.HasValue) { GlideTo(returnTo.Value.X, returnTo.Value.Y); returnTo = null; }
                             Thread.Sleep(Math.Max(5, scanMs - ms));
+                            continue;
+                        }
+
+                        if (job.ClickAll && !which.IsColor && optOf(which).Action != 5)
+                        {
+                            // every copy of the picture, in reading order. Click once: a copy is clicked once while it stays put.
+                            var o = optOf(which);
+                            var copies = finder.FindAllInLast(which, area, levelOf(which), Exclude, areaOf(which));
+                            if (o.SpotX >= 0)
+                                copies = copies.Select(c => new Point(c.X + Math.Min(o.SpotX, which.W - 1) - which.W / 2, c.Y + Math.Min(o.SpotY, which.H - 1) - which.H / 2)).ToList();
+                            var todo = job.Once ? copies.Where(c => !copiesDone.Any(d => Math.Abs(c.X - d.X) < 12 && Math.Abs(c.Y - d.Y) < 12)).ToList() : copies;
+                            int done = 0;
+                            foreach (var c in todo)
+                            {
+                                PauseGate();
+                                if (!running || TimeUp()) break;
+                                if (done > 0) SleepI(Math.Max(10, Vary(Gap(job, interval))));
+                                Interlocked.Increment(ref finds);
+                                CountFind(which);
+                                ClickTarget(Jitter(c), job, o);
+                                done++;
+                                long cc = Interlocked.Increment(ref clicks);
+                                if (job.MaxClicks > 0 && cc >= job.MaxClicks) { End(EndReason.Limit); return; }
+                            }
+                            copiesDone = copies;
+                            if (done > 0 && o.CooldownMs > 0) cooled[which] = Environment.TickCount + o.CooldownMs;
+                            if (done > 0 && job.Once && job.AfterClickMs > 0) SleepI(Vary(job.AfterClickMs));
+                            Thread.Sleep(Math.Max(10, (int)Math.Min(job.Once ? interval : Gap(job, interval), 150)));
                             continue;
                         }
 
@@ -694,7 +736,7 @@ namespace AC
                             if (ko.Action != 5 && !CursorAt(at.X, at.Y))
                             {
                                 EnsureActive(at);
-                                MoveReal(at.X, at.Y);
+                                GlideTo(at.X, at.Y);
                                 Thread.Sleep(SettleMs);
                             }
                             if (ko.Action == 4) { Thread.Sleep(Math.Max(10, scanMs)); continue; }   // just move there
@@ -721,7 +763,7 @@ namespace AC
             }
             finally
             {
-                if (returnTo.HasValue) { Thread.Sleep(AfterMs); MoveReal(returnTo.Value.X, returnTo.Value.Y); }
+                if (returnTo.HasValue) { Thread.Sleep(AfterMs); GlideTo(returnTo.Value.X, returnTo.Value.Y); }
             }
         }
 
@@ -759,7 +801,7 @@ namespace AC
             Point old = Point.Empty;
             bool back = o.Action != 4 && job.ReturnMouse && GetCursorPos(out old);
             EnsureActive(p);
-            MoveReal(p.X, p.Y);
+            GlideTo(p.X, p.Y);
             Thread.Sleep(SettleMs);
             if (o.Action == 4) return;   // just move there
             int button = o.Action == 1 || o.Action == 3 ? 0 : o.Action == 2 ? 1 : job.Button;
@@ -768,7 +810,7 @@ namespace AC
             if (back)
             {
                 Thread.Sleep(AfterMs);
-                MoveReal(old.X, old.Y);
+                GlideTo(old.X, old.Y);
             }
         }
 
@@ -844,7 +886,7 @@ namespace AC
         static void ReadNumber(MacroStep st)
         {
             if (!Vars.IsName(st.Text ?? "")) return;
-            var r = Rectangle.FromLTRB(Math.Min(st.X, st.X2), Math.Min(st.Y, st.Y2), Math.Max(st.X, st.X2), Math.Max(st.Y, st.Y2));
+            var r = FollowArea(Rectangle.FromLTRB(Math.Min(st.X, st.X2), Math.Min(st.Y, st.Y2), Math.Max(st.X, st.X2), Math.Max(st.Y, st.Y2)));
             string text = Ocr.ReadScreen(r);
             double v;
             if (Ocr.ParseNumber(text, st.Button == 1, out v)) { SetVarValue(st.Text, v); stepNote = "read " + Vars.Show(v) + " into " + st.Text; }
@@ -1032,6 +1074,7 @@ namespace AC
                 {
                     PauseGate(releaseHeld, pressHeld);
                     if (!running) break;
+                    if (job.MaxFinds > 0 && Interlocked.Read(ref finds) >= job.MaxFinds) { End(EndReason.Limit); break; }   // this macro's own limit
                     if (++burst > (guardOn ? GuardStepsPerWindow : 1000))
                     {
                         long el = burstSw.ElapsedMilliseconds;
@@ -1269,11 +1312,11 @@ namespace AC
                 case StepKind.Click:
                     if (st.At)
                     {
-                        var p = Jitter(new Point(st.X, st.Y));
+                        var p = Jitter(Follow(st.X, st.Y));
                         if (!CursorAt(p.X, p.Y))
                         {
                             EnsureActive(p);
-                            MoveReal(p.X, p.Y);
+                            GlideTo(p.X, p.Y);
                             Thread.Sleep(45);
                         }
                     }
@@ -1281,8 +1324,8 @@ namespace AC
                     break;
                 case StepKind.Move:
                 {
-                    var p = Jitter(new Point(st.X, st.Y));
-                    MoveReal(p.X, p.Y);
+                    var p = Jitter(Follow(st.X, st.Y));
+                    GlideTo(p.X, p.Y);
                     Thread.Sleep(15);
                     break;
                 }
@@ -1329,7 +1372,8 @@ namespace AC
                 return st.Button == 0 ? vis : !vis;
             }
             if (!st.At) return false;
-            int px = ReadPixel(st.X, st.Y);
+            var fp = Follow(st.X, st.Y);
+            int px = ReadPixel(fp.X, fp.Y);
             bool same = ColorNear(px, st.Color, 36);
             return st.Button == 2 ? same : (px >= 0 && !same);
         }
@@ -1352,7 +1396,7 @@ namespace AC
                     {
                         var p = Jitter(c);
                         EnsureActive(p);
-                        MoveReal(p.X, p.Y);
+                        GlideTo(p.X, p.Y);
                         Thread.Sleep(70);
                         PressN(0, job.Double, Math.Max(50, Vary(50)));
                         Thread.Sleep(40);
@@ -1393,7 +1437,7 @@ namespace AC
                     {
                         var p = Jitter(c);
                         EnsureActive(p);
-                        MoveReal(p.X, p.Y);
+                        GlideTo(p.X, p.Y);
                         Thread.Sleep(70);
                         PressN(0, job.Double, Math.Max(50, Vary(50)));
                         Thread.Sleep(40);
@@ -1411,10 +1455,10 @@ namespace AC
 
         static void Drag(MacroStep st, ClickJob job)
         {
-            var a = Jitter(new Point(st.X, st.Y));
-            var b = Jitter(new Point(st.X2, st.Y2));
+            var a = Jitter(Follow(st.X, st.Y));
+            var b = Jitter(Follow(st.X2, st.Y2));
             EnsureActive(a);
-            MoveReal(a.X, a.Y);
+            GlideTo(a.X, a.Y);
             Thread.Sleep(50);
             uint down, up;
             Buttons(st.Button, out down, out up);
@@ -1478,7 +1522,8 @@ namespace AC
             while (running && !TimeUp() && !IdleCut())
             {
                 if (PauseGate()) sw.Restart();
-                int c = ReadPixel(st.X, st.Y);
+                var fp = Follow(st.X, st.Y);
+                int c = ReadPixel(fp.X, fp.Y);
                 bool same = ColorNear(c, st.Color, 36);
                 if (c >= 0 && (st.Button == 0 ? same : !same)) { stepNote = st.Button == 0 ? "the color matched" : "the color changed"; return; }
                 if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "gave up, the time limit passed"; stepFailed = true; return; }
@@ -1733,6 +1778,88 @@ namespace AC
             return Math.Abs(((a >> 16) & 255) - ((b >> 16) & 255)) <= tol
                 && Math.Abs(((a >> 8) & 255) - ((b >> 8) & 255)) <= tol
                 && Math.Abs((a & 255) - (b & 255)) <= tol;
+        }
+
+        // ---- spots follow the game window while it runs
+
+        [ThreadStatic] static IntPtr followHwnd;
+        [ThreadStatic] static Rectangle followFrom, followNow;
+        [ThreadStatic] static int followTick;
+
+        /// <summary>
+        /// A saved spot, moved with the linked game window if it moved or changed size since the run started
+        /// (Click tab > Game window). Reads the window's place at most 5 times a second.
+        /// </summary>
+        static Point Follow(int x, int y)
+        {
+            if (followHwnd == IntPtr.Zero || followFrom.Width <= 0 || followFrom.Height <= 0) return new Point(x, y);
+            int now = Environment.TickCount;
+            if (now - followTick > 200 || followTick == 0)
+            {
+                followTick = now;
+                try
+                {
+                    RECTC r;
+                    var p = new Point(0, 0);
+                    if (!IsIconic(followHwnd) && GetClientRect(followHwnd, out r) && ClientToScreen(followHwnd, ref p) && r.R - r.L > 8 && r.B - r.T > 8)
+                        followNow = new Rectangle(p.X, p.Y, r.R - r.L, r.B - r.T);
+                }
+                catch { }
+            }
+            if (followNow == followFrom || followNow.Width <= 0) return new Point(x, y);
+            return new Point(followNow.X + (int)Math.Round((x - followFrom.X) * (double)followNow.Width / followFrom.Width),
+                             followNow.Y + (int)Math.Round((y - followFrom.Y) * (double)followNow.Height / followFrom.Height));
+        }
+
+        static Rectangle FollowArea(Rectangle r)
+        {
+            if (followHwnd == IntPtr.Zero) return r;
+            var a = Follow(r.Left, r.Top);
+            var b = Follow(r.Right, r.Bottom);
+            return Rectangle.FromLTRB(a.X, a.Y, Math.Max(a.X + 1, b.X), Math.Max(a.Y + 1, b.Y));
+        }
+
+        // ---- human-like mouse paths
+
+        static readonly double[] GlideBaseMs = { 0, 45, 90, 170 }, GlideBitMs = { 0, 22, 45, 80 };
+
+        /// <summary>
+        /// Moves the mouse to (x, y) like a hand would: along a gentle curve, fast in the middle and slow at both ends.
+        /// Far spots take longer than near ones (Fitts's law: time = a + b * log2(distance / size + 1)), with a bit of
+        /// randomness so no two moves look the same. With Glide off (or a tiny distance) it jumps straight there.
+        /// </summary>
+        static void GlideTo(int x, int y)
+        {
+            var j = cur;
+            int g = j == null ? 0 : Math.Max(0, Math.Min(3, j.Glide));
+            Point from;
+            if (g == 0 || !GetCursorPos(out from)) { MoveReal(x, y); return; }
+            double dx = x - from.X, dy = y - from.Y, dist = Math.Sqrt(dx * dx + dy * dy);
+            if (dist < 6) { MoveReal(x, y); return; }
+            var r = rng ?? new Random();
+            double ms = (GlideBaseMs[g] + GlideBitMs[g] * Math.Log(dist / 10.0 + 1, 2)) * (0.85 + r.NextDouble() * 0.3);
+            ms = Math.Min(1500, ms);
+            // one control point a little to the side of the straight line: a soft bow, either way
+            double bend = (r.NextDouble() * 2 - 1) * Math.Min(dist * 0.2, 140);
+            double nx = -dy / dist, ny = dx / dist, along = 0.3 + r.NextDouble() * 0.4;
+            double cx = from.X + dx * along + nx * bend, cy = from.Y + dy * along + ny * bend;
+            int n = Math.Max(4, (int)(ms / 8));
+            var sw = Stopwatch.StartNew();
+            const uint MOVE = 0x0001, ABSOLUTE = 0x8000, VIRTUALDESK = 0x4000;
+            int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77);
+            int vw = Math.Max(2, GetSystemMetrics(78)), vh = Math.Max(2, GetSystemMetrics(79));
+            for (int i = 1; i < n && running; i++)
+            {
+                double t = (double)i / n;
+                t = t * t * t * (10 - 15 * t + 6 * t * t);   // minimum-jerk easing: how people move
+                double u = 1 - t;
+                double px = u * u * from.X + 2 * u * t * cx + t * t * x, py = u * u * from.Y + 2 * u * t * cy + t * t * y;
+                lastEngineMove = Environment.TickCount;
+                SendMouse(MOVE | ABSOLUTE | VIRTUALDESK, (int)Math.Round((px - vx) * 65535.0 / (vw - 1)), (int)Math.Round((py - vy) * 65535.0 / (vh - 1)));
+                double due = ms * i / n - sw.Elapsed.TotalMilliseconds;
+                if (due > 1) Thread.Sleep((int)due);
+            }
+            MoveReal(x, y);
         }
 
         /// <summary>

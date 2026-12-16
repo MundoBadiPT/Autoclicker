@@ -120,7 +120,7 @@
       <a class="btn ghost" href="https://github.com/MundoBadiPT/Autoclicker/releases">All versions</a>
     </div>
     <p class="small">Free and open source (MIT) · Windows 10 and 11 · Updates itself · <a href="macros.html">Shared macros</a></p>
-    <div class="shot"><img src="img/click.png" alt="Autoclicker main window" width="760" height="528"></div>
+    <div class="shot"><img src="img/tour.gif" alt="A tour of the Autoclicker window: Click, Sequence, Image, Macro, Sessions and Settings tabs" width="760" height="528"></div>
   </div>
 </div>
 
@@ -131,12 +131,14 @@
     <div class="grid">
       <div class="card"><div class="ico">🎯</div><h3>5 ways to click</h3><p>Follow your mouse, a fixed spot, a sequence of spots, a picture it finds on screen, or a full macro.</p></div>
       <div class="card"><div class="ico">⌨️</div><h3>Keyboard and mouse macros</h3><p>Record what you do, or build it step by step: keys, clicks, waits, scrolls, drags, If, Repeat, Counter, variables and math. It can even read numbers on screen, like your HP.</p></div>
-      <div class="card"><div class="ico">🗂️</div><h3>8 macros per game</h3><p>Farm, Rebirth, Sell... each with its own hotkey (Mouse 4 and 5 work too), and one macro can play another.</p></div>
-      <div class="card"><div class="ico">🖼️</div><h3>Image finding</h3><p>Capture a button once and it clicks it wherever it appears. Or wait for a picture before moving on.</p></div>
+      <div class="card"><div class="ico">🗂️</div><h3>30 macros per game</h3><p>Farm, Rebirth, Sell... each with its own hotkey (Mouse 4 and 5 work too), a note, a tag and a star. Type to search them. One macro can play another.</p></div>
+      <div class="card"><div class="ico">🖼️</div><h3>Image finding</h3><p>Capture a button once and it clicks it wherever it appears, or every copy of it on screen. Or wait for a picture before moving on.</p></div>
       <div class="card"><div class="ico">💾</div><h3>Sessions</h3><p>Save a whole setup per game, with notes. It can load by itself when that game comes to the front.</p></div>
-      <div class="card"><div class="ico">👀</div><h3>Spots that follow the game</h3><p>Link your game and every spot moves when its window moves. Dry run shows where it would click, without clicking.</p></div>
-      <div class="card"><div class="ico">⏱️</div><h3>Timers, stops and schedules</h3><p>Run for 30 minutes, stop after 50 sells or when a "Full inventory" popup appears, or start by itself every day at 03:00.</p></div>
-      <div class="card"><div class="ico">🎨</div><h3>Plays like a person</h3><p>Human timing, short breaks every hour, and it pauses the moment you grab the mouse. A live dashboard charts every run.</p></div>
+      <div class="card"><div class="ico">👀</div><h3>Spots that follow the game</h3><p>Link your game and every spot moves with its window, even during a run. Change your screen size and spots move to fit. Dry run shows where it would click, without clicking.</p></div>
+      <div class="card"><div class="ico">⏱️</div><h3>Timers, stops and schedules</h3><p>Run for 30 minutes, stop after 50 sells or when a "Full inventory" popup appears, give each macro its own limit, or start by itself every day at 03:00.</p></div>
+      <div class="card"><div class="ico">🎨</div><h3>Plays like a person</h3><p>The mouse glides on natural curves, timing varies, it takes short breaks, and it pauses the moment you grab the mouse.</p></div>
+      <div class="card"><div class="ico">🔎</div><h3>Find anything with Ctrl+K</h3><p>Type a few letters to jump to any setting, macro, session, theme or action. Every part of the app works with the keyboard alone.</p></div>
+      <div class="card"><div class="ico">🌙</div><h3>Safe overnight runs</h3><p>Keeps the PC awake while it runs, and backs up your sessions, macros and pictures every day (the last 7 are kept).</p></div>
     </div>
   </div>
 </section>
@@ -147,12 +149,29 @@
     <p class="sub">Every part of the window is explained in the built-in tutorial (press F1).</p>
     <div class="tabs" role="tablist">
       <button class="on" data-i="0">Click</button>
-      <button data-i="1">Macros</button>
-      <button data-i="2">Sequence</button>
-      <button data-i="3">Settings</button>
+      <button data-i="1">Sequence</button>
+      <button data-i="2">Image</button>
+      <button data-i="3">Macros</button>
+      <button data-i="4">Sessions</button>
+      <button data-i="5">Settings</button>
     </div>
     <div class="shot"><img id="gimg" src="img/click.png" alt="Click tab" width="760" height="528"></div>
     <p id="gtxt">Pick what to click, how fast, and when to stop. "Recommended" has safe speeds for popular game types.</p>
+  </div>
+</section>
+
+<section id="search">
+  <div class="wrap two">
+    <div>
+      <h2>Press Ctrl+K, type, go</h2>
+      <p class="sub">Every setting, macro, session, theme and action is a few letters away. Up and Down pick, Enter goes, and each result shows its shortcut.</p>
+      <ul class="checks">
+        <li><b>Keyboard only:</b> Tab reaches every button, switch and card, Enter or Space presses it.</li>
+        <li><b>Screen readers</b> hear the name of every control and whether a card is open.</li>
+        <li><b>F1</b> opens the tutorial at any time.</li>
+      </ul>
+    </div>
+    <div class="shot" style="margin:0"><img src="img/quick-search.gif" alt="Typing in quick search finds Keep the PC awake, a macro and the dark theme" width="760" height="528" loading="lazy"></div>
   </div>
 </section>
 
@@ -227,9 +246,11 @@
 <script>
   var shots = [
     ["img/click.png", "Pick what to click, how fast, and when to stop. \"Recommended\" has safe speeds for popular game types."],
-    ["img/keys.png", "Up to 8 macros per session. Drag steps by their number, pick several with Ctrl or Shift, and give each macro a hotkey."],
     ["img/sequence.png", "Click a list of spots in order, each with its own button and extra wait. Add one by hovering a spot and pressing F8."],
-    ["img/settings.png", "Themes, light mode by day, bigger text, hotkeys, backups and update checks."]
+    ["img/image.png", "Capture a button once, sort pictures into folders, and it clicks them wherever they show up. Test them all with one press."],
+    ["img/keys.png", "Build macros with blocks: loops, if and else, waits for a picture, named groups you can fold away. Up to 30 macros, each with a hotkey."],
+    ["img/sessions.png", "A saved setup per game, with notes, stars and tags. Play several in a row with the playlist."],
+    ["img/settings.png", "18 themes, light mode by day, app size, hotkeys, daily backups and update checks."]
   ];
   var btns = document.querySelectorAll(".tabs button");
   btns.forEach(function (b) {

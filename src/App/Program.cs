@@ -24,6 +24,7 @@ namespace AC
             AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowError(e.ExceptionObject as Exception, "background", e.IsTerminating);
 
             AppInfo.DetectPortable(Application.ExecutablePath);
+            StartJitProfile();
             bool background = args.Any(a => a.Trim('-', '/').Equals("background", StringComparison.OrdinalIgnoreCase));
             bool restart = args.Any(a => a.Trim('-', '/').Equals("restart", StringComparison.OrdinalIgnoreCase));
             bool showUpdate = args.Any(a => a.Trim('-', '/').Equals("show-update", StringComparison.OrdinalIgnoreCase));
@@ -60,6 +61,7 @@ namespace AC
                 try
                 {
                     var st = Settings.Load();
+                    Log.Mark("settings");
                     Theme.Scale = Theme.Dpi * st.UiZoom / 100f;
                     Theme.UseTheme(st.EffectiveTheme());
                     Theme.UseAccent(st.Accent);
@@ -90,6 +92,25 @@ namespace AC
                     Application.Run(form);
                 }
             }
+        }
+
+        /// <summary>
+        /// Faster start: .NET remembers which code ran at startup last time and compiles it on the other
+        /// CPU cores while the app starts (multicore JIT). Needs no admin rights; the profile is a small file.
+        /// </summary>
+        static void StartJitProfile()
+        {
+            try
+            {
+                string dir = System.IO.Path.Combine(AppInfo.DataDir, "Cache");
+                System.IO.Directory.CreateDirectory(dir);
+                System.Runtime.ProfileOptimization.SetProfileRoot(dir);
+                System.Runtime.ProfileOptimization.StartProfile("startup-" + AppInfo.Version + ".jit");
+                // profiles from older versions are no use: remove them
+                foreach (var f in System.IO.Directory.GetFiles(dir, "startup-*.jit"))
+                    if (!f.EndsWith("startup-" + AppInfo.Version + ".jit", StringComparison.OrdinalIgnoreCase)) try { System.IO.File.Delete(f); } catch { }
+            }
+            catch { }
         }
 
         static int lastErrorBox;

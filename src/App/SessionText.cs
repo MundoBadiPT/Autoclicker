@@ -109,7 +109,7 @@ namespace AC
 
         static int SlotOfKey(string k)
         {
-            foreach (var pre in new[] { "slotName", "slotKey", "macro" })
+            foreach (var pre in new[] { "slotName", "slotKey", "slotLimits", "slotVars", "slotNote", "slotTag", "slotFav", "macro" })
             {
                 if (!k.StartsWith(pre, StringComparison.Ordinal)) continue;
                 string rest = k.Substring(pre.Length);
@@ -141,6 +141,8 @@ namespace AC
                 new Group { Label = "Start delay", Has = k => k == "startDelay", Say = s => s.StartDelaySec.ToString("0.#", Cc) + " s" },
                 new Group { Label = "Human timing", Has = k => Is(k, "humanOn", "humanPct", "humanPx"),
                             Say = s => s.HumanOn ? s.HumanPct.ToString("0", Cc) + "%, " + s.HumanPx.ToString("0", Cc) + " px" : "off" },
+                new Group { Label = "Mouse moves", Has = k => k == "glide", Say = s => new[] { "jump", "quick", "natural", "slow" }[Math.Max(0, Math.Min(3, s.Glide))] },
+                new Group { Label = "Screens", Has = k => k == "screens", Say = s => s.ScrLayout.Length == 0 ? "not known" : Plural(s.ScrLayout.Split('|').Length, "screen", "screens") },
                 new Group { Label = "Breaks", Has = k => Is(k, "breakOn", "breakEvery", "breakFor"),
                             Say = s => s.BreakOn ? s.BreakForMin.ToString("0.#", Cc) + " min every " + s.BreakEveryMin.ToString("0.#", Cc) + " min" : "off" },
                 new Group { Label = "Follow window", Has = k => Is(k, "followWin", "winApp", "winRect"), Say = s => s.FollowWin ? (s.WinApp.Length > 0 ? s.WinApp : "on") : "off" },

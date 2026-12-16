@@ -20,7 +20,7 @@ namespace AC
             {
                 switch (S.Kind)
                 {
-                    case StepKind.Block: return Logic.BlockTags[(int)Logic.BT(S)];
+                    case StepKind.Block: return Logic.IsGroup(S) ? "GROUP" : Logic.BlockTags[(int)Logic.BT(S)];
                     case StepKind.Branch: return Logic.BranchTags[(int)Logic.RT(S)];
                     case StepKind.End: return "END";
                     case StepKind.Jump: return Logic.JumpTags[(int)Logic.JT(S)];
@@ -132,6 +132,7 @@ namespace AC
                          : "Options for this " + Logic.Title(S);
                 case 15:
                     if (Logic.HasCond(S)) return (S.Kind == StepKind.Branch ? "Else if " : Logic.BlockNames[(int)Logic.BT(S)] + " ") + Logic.RowText(S) + ".\nClick to change the check (no typing needed).";
+                    if (Logic.IsGroup(S)) return "The group's name. Click to rename it. Its steps run once, in order.";
                     if (S.Kind == StepKind.Block && Logic.BT(S) == BlockType.Loop) return "How many times. Click to change.";
                     if (S.Kind == StepKind.Block && Logic.BT(S) == BlockType.Action) return "The action's name. Call it from anywhere with a Call step.";
                     if (S.Kind == StepKind.Block && Logic.BT(S) == BlockType.Idle) return "The steps inside run once you leave the mouse and keyboard alone this long.\nIf you touch them while the steps run, it stops and starts over when you're away again.\nClick to change the time.";

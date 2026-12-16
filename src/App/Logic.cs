@@ -114,6 +114,27 @@ namespace AC
 
         public static bool IsLoop(BlockType t) { return t == BlockType.Loop || t == BlockType.While || t == BlockType.Until; }
 
+        /// <summary>Marks a Loop that runs once as a Group (Vk = GroupMark): a named, foldable set of steps.</summary>
+        public const int GroupMark = 7;
+
+        /// <summary>
+        /// A Group: a few steps under a name, folded away to keep long macros tidy. It's stored as "Loop 1 time" with a
+        /// mark and its name in Text, so it runs the same everywhere, and versions without groups play it the same way.
+        /// </summary>
+        public static bool IsGroup(MacroStep s)
+        {
+            return s != null && s.Kind == StepKind.Block && BT(s) == BlockType.Loop && s.Vk == GroupMark && s.X == 0 && s.Count == 1;
+        }
+
+        public static string GroupName(MacroStep s) { return string.IsNullOrWhiteSpace(s.Text) ? "Steps" : s.Text.Trim(); }
+
+        public static List<MacroStep> NewGroup(string name)
+        {
+            var l = NewBlock(BlockType.Loop);
+            l[0].Count = 1; l[0].Vk = GroupMark; l[0].Text = name ?? "";
+            return l;
+        }
+
         /// <summary>The step holds a condition in its Text.</summary>
         public static bool HasCond(MacroStep s)
         {
@@ -255,7 +276,7 @@ namespace AC
         {
             switch (s.Kind)
             {
-                case StepKind.Block: return BlockNames[(int)BT(s)];
+                case StepKind.Block: return IsGroup(s) ? "Group" : BlockNames[(int)BT(s)];
                 case StepKind.Branch: return new[] { "Else if", "Else", "Timed out", "If it fails", "Option", "Case" }[(int)RT(s)];
                 case StepKind.End: return "End";
                 case StepKind.Jump: return new[] { "Break", "Next lap", "Stop", "Restart", "Return" }[(int)JT(s)];
@@ -805,7 +826,7 @@ namespace AC
                     {
                         case BlockType.If: case BlockType.While: case BlockType.Until: case BlockType.WaitUntil: case BlockType.Whenever:
                             return string.IsNullOrWhiteSpace(s.Text) ? "" : DescribeText(s.Text);
-                        case BlockType.Loop: return LoopText(s);
+                        case BlockType.Loop: return IsGroup(s) ? GroupName(s) : LoopText(s);
                         case BlockType.Random: return "pick one option each time";
                         case BlockType.Choose: return s.X == 1 ? "by the first picture seen" : "by the value of " + (string.IsNullOrWhiteSpace(s.Text) ? "?" : s.Text.Trim());
                         case BlockType.Try: return "if a step fails, go to If it fails";
@@ -853,7 +874,7 @@ namespace AC
                     switch (BT(s))
                     {
                         case BlockType.If: return "if " + t;
-                        case BlockType.Loop: return "loop " + t;
+                        case BlockType.Loop: return IsGroup(s) ? "group " + t : "loop " + t;
                         case BlockType.While: return "while " + t + (s.Ms > 0 ? " (max " + Secs(s.Ms) + ")" : "");
                         case BlockType.Until: return "until " + t + (s.Ms > 0 ? " (max " + Secs(s.Ms) + ")" : "");
                         case BlockType.WaitUntil: return "wait until " + t + (s.Ms > 0 ? " (max " + Secs(s.Ms) + ")" : "");

@@ -108,7 +108,12 @@ namespace AC
             int y = 0;
             for (var x = c; x != null && x != Content; x = x.Parent) y += x.Top;
             if (y < scroll) scroll = Math.Max(0, y - Theme.S(40));
-            else if (y + c.Height > scroll + Height) scroll = y + c.Height - Height + Theme.S(40);
+            else
+            {
+                // (a card taller than the view: its title row is what matters)
+                int h = c is Card ? Theme.S(44) : c.Height;
+                if (y + h > scroll + Height) scroll = y + h - Height + Theme.S(40);
+            }
             PlaceContent();
         }
 
@@ -172,8 +177,8 @@ namespace AC
 
         // tabs
         Segmented tabs;
-        readonly Page[] pages = new Page[7];
-        const int TabClick = 0, TabSequence = 1, TabImage = 2, TabKeys = 3, TabSessions = 4, TabSettings = 5, TabStats = 6;
+        readonly Page[] pages = new Page[8];
+        const int TabClick = 0, TabSequence = 1, TabImage = 2, TabKeys = 3, TabSessions = 4, TabSettings = 5, TabStats = 6, TabFlow = 7;
 
         // Macro tab (keyboard macro)
         TextLabel keysInfo;
@@ -216,7 +221,7 @@ namespace AC
         PillButton btnUpdateBadge, btnCheckNow;
         ThemeChip themeChip;
         Segmented segUpdateEvery, segThemeAuto;
-        ToggleSwitch tglGameClosed, tglTouch, tglFollowWin, tglBreak;
+        ToggleSwitch tglGameClosed, tglTouch, tglFollowWin, tglBreak, tglKeepAwake;
         Stepper stepBreakEvery, stepBreakFor;
         InfoLabel winInfo;
         PillButton btnLinkWin;
@@ -225,6 +230,43 @@ namespace AC
         PillButton btnBackup, btnRestore, btnChangelog;
         readonly KeyCapture[] kcSlot = new KeyCapture[Settings.SlotCount];
         readonly TextLabel[] lblSlotKey = new TextLabel[Settings.SlotCount];
+        Card cardHotkeys;
+        TextLabel hkHint;
+        int slotRowsShown = Settings.OldSlotCount;   // macro hotkey rows the Settings page has room for now
+        const int SettingsBaseHeight = 1812 - 34 + 36 * (Settings.OldSlotCount - 4) + 36 + 98 + 44 + 44;   // shorter theme row, + session hotkey row, + Portable card, + Keep awake row, + daily backup row
+        InfoLabel autoBackupInfo;
+        ToggleSwitch tglAutoBackup;
+        int forceSlotRow = -1;                       // a macro whose hotkey row shows even if it's unused (you're giving it a key)
+
+        /// <summary>
+        /// The Settings page lists hotkey rows only for the macros you use (they have steps, a name or a key), so a big
+        /// macro library doesn't make a huge page. The cards below move up or down to fit.
+        /// </summary>
+        void LayoutSlotKeyRows()
+        {
+            if (cardHotkeys == null || hkHint == null) return;
+            var show = Enumerable.Range(0, Settings.SlotCount)
+                .Where(k => k == forceSlotRow || cfg.Slots[k].Count > 0 || cfg.SlotKeys[k] != 0 || cfg.SlotNames[k] != "Macro " + (k + 1)).ToList();
+            if (show.Count == 0) show.Add(cfg.CurSlot);
+            for (int k = 0; k < Settings.SlotCount; k++)
+            {
+                int row = show.IndexOf(k);
+                bool vis = row >= 0;
+                if (lblSlotKey[k].Visible != vis) { lblSlotKey[k].Visible = vis; kcSlot[k].Visible = vis; }
+                if (!vis) continue;
+                int y = Theme.S(254 + 36 * row);   // rows sit inside the card
+                if (lblSlotKey[k].Top != y) { lblSlotKey[k].Top = y; kcSlot[k].Top = y; }
+            }
+            int n = show.Count;
+            hkHint.Top = Theme.S(254 + 36 * n + 2);
+            cardHotkeys.Height = Theme.S(254 + 36 * n + 34);
+            int delta = n - slotRowsShown;
+            if (delta == 0) return;
+            foreach (Control c in setScroll.Content.Controls)
+                if (c != cardHotkeys && c.Top > cardHotkeys.Top) c.Top += Theme.S(36 * delta);
+            slotRowsShown = n;
+            setScroll.ContentHeight = SettingsBaseHeight + 36 * (n - Settings.OldSlotCount);
+        }
         TextLabel lblVersion;
         Updater.Release pendingUpdate;
         bool checkingUpdate, updateWaiting, updatePrompted, updateOpen, balloonIsUpdate, balloonIsWhatsNew, whatsNewNoted;
@@ -237,13 +279,14 @@ namespace AC
 
         // Click tab: hold, timer, humanize
         ToggleSwitch tglHold, tglRunFor, tglStopAt, tglHuman;
+        Segmented segGlide;
         Stepper stepHold, stepDelay, stepRunFor, stepHumanPct, stepHumanPx;
         InputBox stopAtBox;
 
         // Settings tab: sounds, hotkeys, auto-load
         ToggleSwitch tglSoundFound, tglSoundDone, tglAutoLoad, tglBgCheck;
         KeyCapture kcStart, kcFixed, kcAdd, kcPause, capturing;
-        IconButton btnMini, btnHelp;
+        IconButton btnMini, btnHelp, btnSearch;
         bool tutorialPending;
         PillButton btnPresets;
         ToggleSwitch tglFailsafe, tglRapidGuard;
@@ -253,6 +296,10 @@ namespace AC
         PillButton btnLogs, btnReport, btnUndo, btnShare, btnTiming, btnRedo, btnTextView;
         FlowGutter flowGutter;
         Card cardPlay;
+        TextLabel lblOwnLimits;
+        readonly Stepper[] stepOwn = new Stepper[3];
+        readonly ToggleSwitch[] tglOwn = new ToggleSwitch[3];
+        bool showingOwn;
         ScrollPanel keysScroll;
         bool wasPaused, whatsNewPending;
         Stepper stepSpeedM;
@@ -338,6 +385,7 @@ namespace AC
             var bgSync = new System.Windows.Forms.Timer { Interval = 3 * 60 * 1000 };
             bgSync.Tick += (s, e) => { bgSync.Stop(); bgSync.Dispose(); SyncBgCheck(); };
             bgSync.Start();
+            StartAutoBackups();
             Theme.UseTheme(cfg.ThemeIdx);
             Theme.UseAccent(cfg.Accent);
             Theme.IconColors = cfg.IconColors();
@@ -358,11 +406,15 @@ namespace AC
             titleIcon = Theme.AppBitmap(Theme.S(20));
             shownIconKey = Theme.LogoKey;
 
+            Log.Mark("setup");
             BuildUi();
+            Log.Mark("ui");
             ApplyAll();
+            Log.Mark("apply");
             RestoreWindowSize();
             PlaceWindow();
             InitZoom();
+            Log.Mark("place");
 
             tray.IsRunning = () => ClickEngine.IsRunning;
             tray.StartKey = () => Settings.KeyName(cfg.HkStart);
@@ -370,6 +422,8 @@ namespace AC
             tray.ToggleRequested += () => { if (ClickEngine.IsRunning) ClickEngine.Stop(); else StartClicking(0); };
             tray.ExitRequested += ExitApp;
             tray.SessionRequested += si => LoadSession(si, Visible);
+            // a new resolution or monitor: spots keep their place on their screen (not during a run: the next start does it)
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnScreensChanged;
             tray.BalloonClicked += () =>
             {
                 if (balloonIsWhatsNew)
@@ -453,6 +507,14 @@ namespace AC
             if (cfg.WinMax && !cfg.Mini && WindowState != FormWindowState.Maximized) ToggleMaximize();
             if (cfg.Mini) BeginInvoke(new Action(EnterMini));
             SyncShortcutIcons();   // an update puts the shortcuts back to the exe's icon: give them yours again
+            if (!ClickEngine.IsRunning) RescaleForScreens();
+            BeginInvoke(new Action(() => Log.MarksDone()));   // after the first paint
+        }
+
+        void OnScreensChanged(object sender, EventArgs e)
+        {
+            if (IsDisposed) return;
+            try { BeginInvoke(new Action(() => { if (!ClickEngine.IsRunning && !recording && !picking) RescaleForScreens(); })); } catch { }
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -598,6 +660,7 @@ namespace AC
             if (mhook != null) mhook.Dispose();
             StartTouchWatch(false);
             Log.Info(AppInfo.Name + " closed");
+            if (!e.Cancel) Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnScreensChanged;
             base.OnFormClosing(e);
         }
 
@@ -631,12 +694,15 @@ namespace AC
             btnHelp = Put(new IconButton { Glyph = IconButton.Kind.Help }, W - 276, 0, 46, 40);
             btnHelp.Pressed += (s, e) => ShowTutorial();
             tips.SetToolTip(btnHelp, "Tutorial: what each part does");
-            themeChip = Put(new ThemeChip(), W - 390, 8, 108, 28);
+            btnSearch = Put(new IconButton { Glyph = IconButton.Kind.Search }, W - 322, 0, 46, 40);
+            btnSearch.Pressed += (s, e) => ShowQuickSearch();
+            tips.SetToolTip(btnSearch, "Quick search (Ctrl+K): find any setting, macro, session or action");
+            themeChip = Put(new ThemeChip(), W - 436, 8, 108, 28);
             themeChip.AccessibleName = "Theme";
             themeChip.Pressed += (s, e) => ShowThemeMenu();
             tips.SetToolTip(themeChip, "Theme: pick a look (more in Settings)");
-            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 488, 9, 94, 26);
-            titleRight.AddRange(new Control[] { btnClose, btnMax, btnMin, btnPin, btnMini, btnHelp, themeChip, btnUpdateBadge });
+            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 534, 9, 94, 26);
+            titleRight.AddRange(new Control[] { btnClose, btnMax, btnMin, btnPin, btnMini, btnHelp, btnSearch, themeChip, btnUpdateBadge });
             btnUpdateBadge.Visible = false;
             zoomBadge = Put(new ZoomBadge(), 262, 9, 120, 26);
             btnUpdateBadge.Pressed += (s, e) => ShowUpdate();
@@ -654,11 +720,11 @@ namespace AC
             hotkeys = Put(new HotkeyHint { RowH = 26 }, 40, 404, 222, 106);
 
             // ----- tabs
-            tabs = Put(new Segmented("Click", "Sequence", "Image", "Macro", "Sessions", "", "")
+            tabs = Put(new Segmented("Click", "Sequence", "Image", "Macro", "Sessions", "", "", "Beta")
             {
-                Icons = new[] { "target", "list", "image", "keyboard", "bookmark", "gear", "chart" },
-                Weights = new[] { 1f, 1.3f, 1.05f, 1f, 1.25f, 0.62f, 0.62f },
-                Tooltips = new[] { null, null, null, "Keyboard macro", null, "Settings", "Stats" },
+                Icons = new[] { "target", "list", "image", "keyboard", "bookmark", "gear", "chart", "route" },
+                Weights = new[] { 1f, 1.3f, 1.05f, 1f, 1.25f, 0.62f, 0.62f, 0.95f },
+                Tooltips = new[] { null, null, null, "Keyboard macro", null, "Settings", "Stats", "Beta: your macro as blocks joined by wires" },
                 TrackColor = Theme.Card,
                 Border = true,
                 FontPx = 11.5f
@@ -681,10 +747,11 @@ namespace AC
             LayoutKeysPage();
             BuildSessionsPage(pages[TabSessions]);
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
-            setScroll.ContentHeight = 1812 - 34 + 36 * (Settings.SlotCount - 4) + 36 + 98;   // shorter theme row, + session hotkey row, + Portable card
+            setScroll.ContentHeight = SettingsBaseHeight;   // shorter theme row, + session hotkey row, + Portable card, + Keep awake row
             BuildSettingsPage(setScroll.Content);
             statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             BuildStatsPage(statScroll.Content);
+            BuildFlowPage(pages[TabFlow]);
             LayoutHistory();
             UpdateHotkeyLabels();
             tabs.AccessibleName = "Tabs";
@@ -828,13 +895,23 @@ namespace AC
             };
 
             // ----- humanize (folds up)
-            var human = cardHuman = At(pg, new Card { Title = "HUMANIZE", Foldable = true, OpenHeight = 286 }, 0, 824, 472, 286, Theme.Bg);
-            human.Add(new InfoLabel { Title = "Take short breaks", Sub = "Rests now and then, like a person. Times vary a bit." }, 16, 158, 380, 40);
-            tglBreak = human.Add(new ToggleSwitch(), 412, 166, 44, 24);
-            human.Add(new TextLabel { Text = "About every (minutes)" }, 16, 204, 210, 32);
-            stepBreakEvery = human.Add(new Stepper(), 236, 204, 164, 32);
-            human.Add(new TextLabel { Text = "Rest for about (minutes)" }, 16, 242, 210, 32);
-            stepBreakFor = human.Add(new Stepper(), 236, 242, 164, 32);
+            var human = cardHuman = At(pg, new Card { Title = "HUMANIZE", Foldable = true, OpenHeight = 330 }, 0, 824, 472, 330, Theme.Bg);
+            human.Add(new InfoLabel { Title = "Mouse moves", Sub = "How it gets to each spot." }, 16, 156, 140, 40);
+            segGlide = human.Add(new Segmented("Jump", "Quick", "Natural", "Slow")
+            {
+                FontPx = 11.5f,
+                Tooltips = new[] { "Jumps straight to the spot (fastest)",
+                                   "Glides there along a slight curve, quickly",
+                                   "Glides like a hand: a gentle curve, slower for far spots",
+                                   "Glides slowly and calmly, like someone taking their time" }
+            }, 160, 160, 296, 32);
+            segGlide.Changed += (s, e) => RefreshClickSummary();
+            human.Add(new InfoLabel { Title = "Take short breaks", Sub = "Rests now and then, like a person. Times vary a bit." }, 16, 202, 380, 40);
+            tglBreak = human.Add(new ToggleSwitch(), 412, 210, 44, 24);
+            human.Add(new TextLabel { Text = "About every (minutes)" }, 16, 248, 210, 32);
+            stepBreakEvery = human.Add(new Stepper(), 236, 248, 164, 32);
+            human.Add(new TextLabel { Text = "Rest for about (minutes)" }, 16, 286, 210, 32);
+            stepBreakFor = human.Add(new Stepper(), 236, 286, 164, 32);
             stepBreakEvery.Decimals = 0; stepBreakEvery.SetRange(1, 1440); stepBreakEvery.StepFn = v => v < 10 ? 1 : v < 60 ? 5 : 15;
             stepBreakFor.Decimals = 1; stepBreakFor.SetRange(0.5, 240); stepBreakFor.StepFn = v => v < 2 ? 0.5 : v < 10 ? 1 : 5;
             tips.SetToolTip(tglBreak, "Pauses the run for a few minutes about every hour (each time a bit different). Breaks don't count toward Run for.");
@@ -1148,8 +1225,8 @@ namespace AC
             snd.Add(new InfoLabel { Title = "Finished", Sub = "A chime when a limit or timer ends the run." }, 16, 78, 380, 40);
             tglSoundDone = snd.Add(new ToggleSwitch(), 412, 86, 44, 24);
 
-            int slotRows = 36 * (Settings.SlotCount - 4) + 36;   // more macros (and the session row), more hotkey rows: the cards below move down
-            var hk = At(pg, new Card { Title = "HOTKEYS (WORK EVERYWHERE, EVEN IN GAMES)" }, 0, 694, 472, 396 + slotRows, Theme.Bg);
+            int slotRows = 36 * (Settings.OldSlotCount - 4) + 36;   // room for 8 macro rows (and the session row); LayoutSlotKeyRows fits it to your macros
+            var hk = cardHotkeys = At(pg, new Card { Title = "HOTKEYS (WORK EVERYWHERE, EVEN IN GAMES)" }, 0, 694, 472, 396 + slotRows, Theme.Bg);
             hk.Add(new TextLabel { Text = "Start / Stop" }, 16, 38, 220, 30);
             kcStart = hk.Add(new KeyCapture(), 316, 38, 140, 30);
             hk.Add(new TextLabel { Text = "Set fixed spot to mouse" }, 16, 74, 220, 30);
@@ -1170,7 +1247,7 @@ namespace AC
                 kcSlot[k] = hk.Add(new KeyCapture(), 316, 254 + 36 * k, 140, 30);
                 tips.SetToolTip(kcSlot[k], "Plays this macro from anywhere, whatever mode you're in. Press it again to stop.");
             }
-            hk.Add(new TextLabel { Text = "Click one, then press a key or Mouse 4/5. Esc cancels, Backspace clears.", TextFont = Theme.F(11.5f), Color = Theme.Faint }, 16, 364 + slotRows, 440, 22);
+            hkHint = hk.Add(new TextLabel { Text = "Click one, then press a key or Mouse 4/5. Esc cancels, Backspace clears.", TextFont = Theme.F(11.5f), Color = Theme.Faint }, 16, 364 + slotRows, 440, 22);
             foreach (var kc in AllKeyCaptures())
             {
                 kc.Namer = Settings.KeyName;
@@ -1182,7 +1259,7 @@ namespace AC
                 };
             }
 
-            var wr = At(pg, new Card { Title = "WHILE RUNNING" }, 0, 1102 + slotRows, 472, 346, Theme.Bg);
+            var wr = At(pg, new Card { Title = "WHILE RUNNING" }, 0, 1102 + slotRows, 472, 390, Theme.Bg);
             wr.Add(new InfoLabel { Title = "Pause when another app is in front", Sub = "Alt-tab away and it waits. Come back and it continues." }, 16, 34, 380, 40);
             tglAway = wr.Add(new ToggleSwitch(), 412, 42, 44, 24);
             wr.Add(new InfoLabel { Title = "Status badge on top of the game", Sub = "Shows the step, round or count while it runs." }, 16, 78, 380, 40);
@@ -1209,23 +1286,32 @@ namespace AC
             tglTouch = wr.Add(new ToggleSwitch(), 412, 306, 44, 24);
             tglTouch.Changed += (s, e) => { cfg.PauseOnTouch = tglTouch.Checked; cfg.Save(); };
             tips.SetToolTip(tglTouch, "Not used in Follow mouse mode, where you move the mouse on purpose.");
+            wr.Add(new InfoLabel { Title = "Keep the PC awake", Sub = "No sleep and no screen off while it runs." }, 16, 342, 380, 40);
+            tglKeepAwake = wr.Add(new ToggleSwitch(), 412, 350, 44, 24);
+            tglKeepAwake.Changed += (s, e) => { cfg.KeepAwake = tglKeepAwake.Checked; cfg.Save(); };
+            tips.SetToolTip(tglKeepAwake, "Long runs keep going overnight: Windows won't sleep or turn the screen off until the run ends. Your usual power settings come back after.");
 
-            var auto = At(pg, new Card { Title = "SESSIONS" }, 0, 1460 + slotRows, 472, 86, Theme.Bg);
+            var auto = At(pg, new Card { Title = "SESSIONS" }, 0, 1504 + slotRows, 472, 86, Theme.Bg);
             auto.Add(new InfoLabel { Title = "Auto-load linked sessions", Sub = "Loads a session when its linked app comes to the front." }, 16, 34, 380, 40);
             tglAutoLoad = auto.Add(new ToggleSwitch(), 412, 42, 44, 24);
 
-            var data = At(pg, new Card { Title = "BACKUP" }, 0, 1558 + slotRows, 472, 86, Theme.Bg);
+            var data = At(pg, new Card { Title = "BACKUP" }, 0, 1602 + slotRows, 472, 130, Theme.Bg);
             data.Add(new InfoLabel { Title = "Back up everything", Sub = "Sessions, pictures and settings in one file." }, 16, 34, 240, 40);
+            autoBackupInfo = data.Add(new InfoLabel { Title = "Back up by itself every day", Sub = "" }, 16, 78, 380, 40);
+            tglAutoBackup = data.Add(new ToggleSwitch(), 412, 86, 44, 24);
+            tglAutoBackup.Changed += (s, e) => { if (applying) return; cfg.AutoBackup = tglAutoBackup.Checked; cfg.Save(); if (cfg.AutoBackup) AutoBackupIfDue(); };
+            tips.SetToolTip(tglAutoBackup, "Once a day it saves a backup in the Backups folder and keeps the last 7. Restore shows them first.");
+            UpdateBackupInfo();
             btnBackup = data.Add(new PillButton { Text = "Back up", Icon = "down" }, 258, 40, 96, 30);
             btnRestore = data.Add(new PillButton { Text = "Restore", Icon = "undo" }, 360, 40, 96, 30);
             btnBackup.FontPx = btnRestore.FontPx = 12f;
             btnBackup.Pressed += (s, e) => BackupAll();
-            btnRestore.Pressed += (s, e) => RestoreAll();
+            btnRestore.Pressed += (s, e) => ShowRestoreMenu();
             tips.SetToolTip(btnBackup, "Saves a .zip you can keep, or move to another PC");
-            tips.SetToolTip(btnRestore, "Loads a backup. Your current data is backed up first, just in case.");
+            tips.SetToolTip(btnRestore, "Loads a backup (your daily ones are listed first). Your current data is backed up first, just in case.");
 
-            BuildPortableCard(pg, 1656 + slotRows);
-            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1754 + slotRows, 472, 244, Theme.Bg);
+            BuildPortableCard(pg, 1744 + slotRows);
+            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1842 + slotRows, 472, 244, Theme.Bg);
             upd.Add(new InfoLabel { Title = "Check for updates", Sub = "Always asks first. Never stops a run." }, 16, 34, 200, 40);
             segUpdateEvery = upd.Add(new Segmented("30 min", "1 hour", "1 day", "Never") { FontPx = 11.5f }, 216, 38, 240, 32);
             segUpdateEvery.Changed += (s, e) =>
@@ -1293,9 +1379,9 @@ namespace AC
             { "WINDOW", "always on top pin" },
             { "SOUNDS", "sound ping chime audio beep" },
             { "HOTKEYS", "hotkey keys shortcut key f6 f7 f8 f9 record macro play slot session next cycle switch" },
-            { "WHILE RUNNING", "pause away alt tab badge overlay status failsafe emergency stop corner crash game closes mouse touch" },
+            { "WHILE RUNNING", "pause away alt tab badge overlay status failsafe emergency stop corner crash game closes mouse touch sleep awake screen off power overnight" },
             { "SESSIONS", "auto load linked session" },
-            { "BACKUP", "backup restore export save zip copy move pc" },
+            { "BACKUP", "backup restore export save zip copy move pc daily automatic auto every day" },
             { "PORTABLE", "portable usb stick copy folder next to exe" },
             { "UPDATES", "update updates version logs log bug report changelog privacy github tutorial help closed background task notification skip" },
         };
@@ -1347,7 +1433,7 @@ namespace AC
                     else if (ib != null)
                         name = ib.Glyph == IconButton.Kind.Close ? "Close" : ib.Glyph == IconButton.Kind.Minimize ? "Minimize"
                              : ib.Glyph == IconButton.Kind.Pin ? "Always on top" : ib.Glyph == IconButton.Kind.Mini ? "Mini mode"
-                             : ib.Glyph == IconButton.Kind.Help ? "Tutorial" : "Expand";
+                             : ib.Glyph == IconButton.Kind.Help ? "Tutorial" : ib.Glyph == IconButton.Kind.Search ? "Quick search" : "Expand";
                     else if (tl != null && tl.IsLink) name = tl.Text;
                     else if (c is ToggleSwitch || c is Stepper || c is Segmented || c is KeyCapture || c is InputBox)
                         name = LabelFor(c);
@@ -1723,6 +1809,7 @@ namespace AC
                 if (kcSlot[k] != null) kcSlot[k].Key = cfg.SlotKeys[k];
                 if (lblSlotKey[k] != null) { lblSlotKey[k].Text = "Play \"" + cfg.SlotNames[k] + "\""; lblSlotKey[k].Invalidate(); }
             }
+            LayoutSlotKeyRows();
             UpdateSlotBar();
             pointList.EmptyText = "No points yet.\nPress Add points and click spots on screen, or hover a spot and press " + c + ".";
             pointList.Invalidate();
@@ -1734,6 +1821,7 @@ namespace AC
             capturing = null;
             if (kc == null) return;
             kc.Capturing = false;
+            forceSlotRow = -1;
             if (vk == 0x1B) return;              // Esc: cancel
             if (vk == 0x08) vk = 0;              // Backspace: no hotkey
             if (vk == 0x5B || vk == 0x5C || vk == 0x10 || vk == 0x11 || vk == 0x12 || vk == 0xA0 || vk == 0xA1 || vk == 0xA2 || vk == 0xA3 || vk == 0xA4 || vk == 0xA5)
@@ -1848,6 +1936,7 @@ namespace AC
             if (i == TabSessions) RefreshSessions();
             if (i == TabImage) RefreshTargets();
             if (i == TabStats) { UpdateStats(ClickEngine.IsRunning); RefreshHistory(); }
+            if (i == TabFlow) RefreshFlow();
             if (Tour.Current == null) MaybeInvite(i);
         }
 
@@ -1858,7 +1947,7 @@ namespace AC
         /// </summary>
         void FollowTab(int tab)
         {
-            int m = tab == TabSequence ? 2 : tab == TabImage ? 3 : tab == TabKeys ? 4 : -1;
+            int m = tab == TabSequence ? 2 : tab == TabImage ? 3 : tab == TabKeys || tab == TabFlow ? 4 : -1;
             if (m < 0 || segMode == null || segMode.SelectedIndex == m || ClickEngine.IsRunning || recording) return;
             segMode.SelectedIndex = m;
             Flash(m == 2 ? "Start now clicks your sequence" : m == 3 ? "Start now looks for your pictures" : "Start now plays this macro");
@@ -1917,6 +2006,8 @@ namespace AC
             tglTouch.Checked = cfg.PauseOnTouch;
             tglAway.Checked = cfg.PauseAway;
             tglFailsafe.Checked = cfg.Failsafe;
+            tglKeepAwake.Checked = cfg.KeepAwake;
+            applying = true; tglAutoBackup.Checked = cfg.AutoBackup; applying = false;
             tglRapidGuard.Checked = cfg.RapidGuard;
             tglAwayK.Checked = cfg.PauseAway;
             tglOverlay.Checked = cfg.Overlay;
@@ -1950,6 +2041,7 @@ namespace AC
             segOnce.SelectedIndex = cfg.ImgOnce ? 0 : 1;
             SyncImageUi();
             tglReturn.Checked = cfg.ImgReturn;
+            tglImgAll.Checked = cfg.ImgAll;
             stepHold.Value = cfg.HoldSec;
             tglHold.Checked = cfg.HoldOn;
             stepDelay.Value = cfg.StartDelaySec;
@@ -1967,6 +2059,7 @@ namespace AC
             applying = false;
             UpdateWinInfo();
             tglHuman.Checked = cfg.HumanOn;
+            segGlide.SelectedIndex = Math.Max(0, Math.Min(3, cfg.Glide));
             stepGap.Value = cfg.MacroGapMs;
             stepSpeedM.Value = cfg.MacroSpeed;
             tglUseMacro.Checked = cfg.Mode == 4;
@@ -2003,6 +2096,7 @@ namespace AC
             cfg.ImgLevel = segLevel.SelectedIndex;
             cfg.ImgOnce = segOnce.SelectedIndex == 0;
             cfg.ImgReturn = tglReturn.Checked;
+            cfg.ImgAll = tglImgAll.Checked;
             cfg.ImgUseArea = LookKey() == "box";
             stepImgAfter.Commit();
             cfg.ImgAfterMs = (int)stepImgAfter.Value;
@@ -2015,6 +2109,7 @@ namespace AC
             cfg.StopAtOn = tglStopAt.Checked;
             cfg.StopAt = stopAtBox.Box.Text.Trim();
             cfg.HumanOn = tglHuman.Checked;
+            cfg.Glide = segGlide.SelectedIndex;
             cfg.HumanPct = stepHumanPct.Value;
             cfg.HumanPx = stepHumanPx.Value;
             stepBreakEvery.Commit(); stepBreakFor.Commit();
@@ -2178,6 +2273,11 @@ namespace AC
             string at = stopAtBox.Box.Text.Trim();
             if (tglStopAt.Checked && at.Length > 0) list.Add("at " + at);
             if (tglStopImg.Checked && !string.IsNullOrEmpty(cfg.StopImg)) list.Add(sentence ? "when it sees " + cfg.StopImg : "on a picture");
+            if (m == 4)
+            {
+                string own = cfg.SlotLimits[cfg.CurSlot].Text();   // the macro's own limits (Playback card)
+                if (own.Length > 0) list.Add(sentence ? own.Substring("stops ".Length) : "its own limits");
+            }
             return list;
         }
 
@@ -2239,6 +2339,7 @@ namespace AC
 
             parts.Clear();
             if (tglHuman.Checked) parts.Add("±" + Num(stepHumanPct.Value, "0") + "% timing, ±" + Num(stepHumanPx.Value, "0") + " px");
+            if (segGlide.SelectedIndex > 0) parts.Add(new[] { "", "quick", "natural", "slow" }[segGlide.SelectedIndex] + " mouse moves");
             if (tglBreak.Checked) parts.Add("breaks every " + Num(stepBreakEvery.Value, "0") + " min");
             SetSummary(cardHuman, parts.Count == 0 ? "Off" : string.Join("  ·  ", parts));
 
@@ -2544,7 +2645,7 @@ namespace AC
             BuildFind(card);
             BuildMacroExtras(card);
 
-            var opt = cardPlay = At(pg, new Card { Title = "PLAYBACK", Foldable = true, OpenHeight = 140 }, 0, 416, 472, 140, Theme.Bg);
+            var opt = cardPlay = At(pg, new Card { Title = "PLAYBACK", Foldable = true, OpenHeight = 282 }, 0, 416, 472, 282, Theme.Bg);
             opt.Add(new TextLabel { Text = "Step gap (ms)" }, 16, 42, 104, 28);
             stepGap = opt.Add(new Stepper(), 118, 42, 112, 28);
             opt.Add(new TextLabel { Text = "Speed (\u00d7)" }, 248, 42, 82, 28);
@@ -2555,6 +2656,25 @@ namespace AC
             tglUseMacro = opt.Add(new ToggleSwitch(), 412, 77, 44, 24);
             opt.Add(new TextLabel { Text = "Pause when another app is in front" }, 16, 104, 330, 30);
             tglAwayK = opt.Add(new ToggleSwitch(), 412, 107, 44, 24);
+            // this macro's own limits: they travel with the macro, whatever the Click tab says (first one reached wins)
+            lblOwnLimits = opt.Add(new TextLabel { Text = "THIS MACRO STOPS AFTER", TextFont = Theme.F(10.5f, true), Color = Theme.Faint }, 16, 142, 300, 22);
+            var limitRows = new[] { "Rounds", "Minutes", "Pictures found" };
+            for (int i = 0; i < 3; i++)
+            {
+                int k = i;
+                var lbl = opt.Add(new TextLabel { Text = limitRows[i], IsLink = true }, 16, 168 + 36 * i, 210, 32);
+                stepOwn[i] = opt.Add(new Stepper(), 236, 168 + 36 * i, 164, 32);
+                tglOwn[i] = opt.Add(new ToggleSwitch(), 412, 172 + 36 * i, 44, 24);
+                stepOwn[i].Decimals = 0;
+                stepOwn[i].SetRange(1, k == 1 ? 10080 : 10000000);
+                stepOwn[i].StepFn = v => v < 10 ? 1 : v < 100 ? 5 : v < 1000 ? 50 : 500;
+                lbl.Pressed += (s, e) => { if (!tglOwn[k].Locked) tglOwn[k].Checked = !tglOwn[k].Checked; };
+                tglOwn[k].Changed += (s, e) => SaveOwnLimits();
+                stepOwn[k].ValueChanged += (s, e) => SaveOwnLimits();
+            }
+            tips.SetToolTip(tglOwn[0], "This macro stops after this many rounds. It goes with the macro, also when a hotkey plays it.");
+            tips.SetToolTip(tglOwn[1], "This macro stops after running this many minutes");
+            tips.SetToolTip(tglOwn[2], "This macro stops once its steps have found pictures this many times");
             cardPlay.Folded = (cfg.ClickFolds & 16) == 0;   // folded unless you opened it
             cardPlay.FoldChanged += (s, e) =>
             {
@@ -2588,6 +2708,35 @@ namespace AC
 
             btnRecord.Pressed += (s, e) => ToggleRecord();
             btnAddStep.Pressed += (s, e) => AddStep();
+        }
+
+        /// <summary>Shows the current macro's own limits in the Playback card.</summary>
+        void ShowOwnLimits()
+        {
+            if (stepOwn[0] == null) return;
+            var l = cfg.SlotLimits[cfg.CurSlot];
+            showingOwn = true;
+            double[] vals = { l.Rounds, l.Minutes, l.Finds }, dflt = { 10, 30, 5 };
+            for (int i = 0; i < 3; i++)
+            {
+                tglOwn[i].Checked = vals[i] > 0;
+                stepOwn[i].Value = vals[i] > 0 ? vals[i] : Math.Max(stepOwn[i].Value, dflt[i]);
+                stepOwn[i].Locked = ClickEngine.IsRunning || !tglOwn[i].Checked;
+            }
+            showingOwn = false;
+        }
+
+        void SaveOwnLimits()
+        {
+            if (showingOwn || stepOwn[2] == null) return;
+            var l = cfg.SlotLimits[cfg.CurSlot];
+            l.Rounds = tglOwn[0].Checked ? (int)stepOwn[0].Value : 0;
+            l.Minutes = tglOwn[1].Checked ? stepOwn[1].Value : 0;
+            l.Finds = tglOwn[2].Checked ? (int)stepOwn[2].Value : 0;
+            for (int i = 0; i < 3; i++) stepOwn[i].Locked = ClickEngine.IsRunning || !tglOwn[i].Checked;
+            cfg.Save();
+            RefreshMacroSummary();
+            RefreshClickSummary();
         }
 
         /// <summary>Places the Playback card under the macro and sizes the page to them.</summary>
@@ -2627,6 +2776,8 @@ namespace AC
                 parts.Add(Num(stepSpeedM.Value, "0.##") + "\u00d7 speed");
                 if (tglRecMouse.Checked) parts.Add("records mouse");
                 if (tglUseMacro.Checked) parts.Add("plays with Start");
+                string ownL = cfg.SlotLimits[cfg.CurSlot].Text();
+                if (ownL.Length > 0) parts.Add(ownL);
                 string ps = string.Join("  \u00b7  ", parts);
                 if (cardPlay.Summary != ps) { cardPlay.Summary = ps; cardPlay.Invalidate(); }
             }
@@ -2657,6 +2808,7 @@ namespace AC
             UpdatePositionUi();
             UpdateLocks();
             RefreshVarsWindow();
+            FlowStepsChanged();
         }
 
         static bool IsKeyStep(StepKind k) { return k == StepKind.Press || k == StepKind.Hold || k == StepKind.Down || k == StepKind.Up; }
@@ -2860,6 +3012,7 @@ namespace AC
             cfg.Save();
             Flash("Step " + (row.Index + 1) + ": " + MacroStep.KeyText(vk, mods));
             StepsCommitted();
+            FlowStepsChanged();
         }
 
         void ClearSteps()
@@ -2945,13 +3098,36 @@ namespace AC
             Flash(msg + (from.Count > 0 ? "" : ". Nothing more to " + (msg == "Undone" ? "undo" : "redo")));
         }
 
+        /// <summary>Tab and Shift+Tab: after the focus moves, scroll the page so the focused control is in view.</summary>
+        protected override bool ProcessDialogKey(Keys keyData)
+        {
+            bool r = base.ProcessDialogKey(keyData);
+            if ((keyData & Keys.KeyCode) == Keys.Tab) RevealFocus();
+            return r;
+        }
+
+        void RevealFocus()
+        {
+            Control c = ActiveControl;
+            while (c is ContainerControl && ((ContainerControl)c).ActiveControl != null) c = ((ContainerControl)c).ActiveControl;
+            if (c == null) return;
+            for (var p = c.Parent; p != null; p = p.Parent)
+            {
+                var sp = p as ScrollPanel;
+                if (sp == null) continue;
+                sp.ScrollIntoView(c);
+                break;
+            }
+        }
+
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            // Ctrl+1..7 switch tabs, Ctrl+S saves the session, F1 opens the tutorial
+            // Ctrl+1..8 switch tabs, Ctrl+S saves the session, F1 opens the tutorial
             if ((keyData & Keys.Modifiers) == Keys.Control)
             {
                 Keys k = keyData & Keys.KeyCode;
-                int t = k >= Keys.D1 && k <= Keys.D7 ? k - Keys.D1 : k >= Keys.NumPad1 && k <= Keys.NumPad7 ? k - Keys.NumPad1 : -1;
+                if (k == Keys.K && capturing == null && stepCap == null && !recording) { ShowQuickSearch(); return true; }
+                int t = k >= Keys.D1 && k <= Keys.D8 ? k - Keys.D1 : k >= Keys.NumPad1 && k <= Keys.NumPad8 ? k - Keys.NumPad1 : -1;
                 if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); FollowTab(t); return true; }
                 if (capturing == null && stepCap == null)
                 {
@@ -2993,6 +3169,11 @@ namespace AC
                     StepUpDown(from, up);
                     return true;
                 }
+            }
+            if (pages[TabFlow].Visible && !TypingInTextBox() && !ClickEngine.IsRunning && !recording)
+            {
+                if (keyData == (Keys.Control | Keys.Z)) { UndoSteps(); return true; }
+                if (keyData == (Keys.Control | Keys.Y) || keyData == (Keys.Control | Keys.Shift | Keys.Z)) { RedoSteps(); return true; }
             }
             if (pages[TabKeys].Visible && !TypingInTextBox() && !ClickEngine.IsRunning && !recording)
             {
@@ -3505,6 +3686,7 @@ namespace AC
         /// </summary>
         bool RebaseSpots(bool starting)
         {
+            RescaleForScreens();
             if (!cfg.FollowWin || string.IsNullOrEmpty(cfg.WinApp) || cfg.WinRect.Width <= 0) return true;
             var now = ClientArea(FindGameWindow());
             if (now.Width <= 0)
@@ -3515,19 +3697,7 @@ namespace AC
             var o = cfg.WinRect;
             if (now == o) return true;
             double sx = now.Width / (double)o.Width, sy = now.Height / (double)o.Height;
-            Func<int, int> MX = x => now.X + (int)Math.Round((x - o.X) * sx);
-            Func<int, int> MY = y => now.Y + (int)Math.Round((y - o.Y) * sy);
-            cfg.X = MX(cfg.X); cfg.Y = MY(cfg.Y);
-            foreach (var p in cfg.Points) { p.X = MX(p.X); p.Y = MY(p.Y); }
-            foreach (var slot in cfg.Slots)
-                foreach (var st in slot)
-                {
-                    if (!st.At) continue;
-                    st.X = MX(st.X); st.Y = MY(st.Y);
-                    if (st.Kind == StepKind.Drag) { st.X2 = MX(st.X2); st.Y2 = MY(st.Y2); }
-                }
-            if (!cfg.ImgArea.IsEmpty)
-                cfg.ImgArea = Rectangle.FromLTRB(MX(cfg.ImgArea.Left), MY(cfg.ImgArea.Top), MX(cfg.ImgArea.Right), MY(cfg.ImgArea.Bottom));
+            MapAllSpots(p => new Point(now.X + (int)Math.Round((p.X - o.X) * sx), now.Y + (int)Math.Round((p.Y - o.Y) * sy)));
             cfg.WinRect = now;
             cfg.Save();
             Log.Info("Spots moved with " + cfg.WinApp + ": " + o + " -> " + now);
@@ -3535,6 +3705,90 @@ namespace AC
             UpdatePositionUi();
             UpdateWinInfo();
             return true;
+        }
+
+        /// <summary>
+        /// Moves every saved spot through <paramref name="f"/>: fixed spot, sequence points, every macro's spots and
+        /// areas, the Find image box and each picture's own box. Gives how many spots it moved.
+        /// </summary>
+        int MapAllSpots(Func<Point, Point> f)
+        {
+            int moved = 0;
+            Func<int, int, Point> m = (x, y) => { var q = f(new Point(x, y)); if (q.X != x || q.Y != y) moved++; return q; };
+            Func<Rectangle, Rectangle> mr = r =>
+            {
+                if (r.IsEmpty) return r;
+                var a = f(new Point(r.Left, r.Top)); var b = f(new Point(r.Right, r.Bottom));
+                return Rectangle.FromLTRB(a.X, a.Y, Math.Max(a.X + 1, b.X), Math.Max(a.Y + 1, b.Y));
+            };
+            if (cfg.X != -1 || cfg.Y != -1) { var q = m(cfg.X, cfg.Y); cfg.X = q.X; cfg.Y = q.Y; }   // -1, -1 = no fixed spot yet
+            foreach (var p in cfg.Points) { var q = m(p.X, p.Y); p.X = q.X; p.Y = q.Y; }
+            foreach (var slot in cfg.Slots)
+                foreach (var st in slot)
+                {
+                    if (!st.At) continue;
+                    var q = m(st.X, st.Y); st.X = q.X; st.Y = q.Y;
+                    if (st.Kind == StepKind.Drag || st.Kind == StepKind.ReadNumber) { q = m(st.X2, st.Y2); st.X2 = q.X; st.Y2 = q.Y; }
+                }
+            cfg.ImgArea = mr(cfg.ImgArea);
+            foreach (var o in cfg.ImgOpts.Values) o.Area = mr(o.Area);
+            return moved;
+        }
+
+        /// <summary>The screens as text, main screen first then left to right: "0,0,1920,1080|1920,0,2560,1440".</summary>
+        static string ScreenLayout()
+        {
+            return string.Join("|", Screen.AllScreens.OrderBy(sc => sc.Primary ? 0 : 1).ThenBy(sc => sc.Bounds.X).ThenBy(sc => sc.Bounds.Y)
+                .Select(sc => sc.Bounds.X + "," + sc.Bounds.Y + "," + sc.Bounds.Width + "," + sc.Bounds.Height));
+        }
+
+        static List<Rectangle> ParseLayout(string v)
+        {
+            var list = new List<Rectangle>();
+            foreach (var part in (v ?? "").Split('|'))
+            {
+                var f = part.Split(',');
+                int x, y, w, h;
+                if (f.Length == 4 && int.TryParse(f[0], out x) && int.TryParse(f[1], out y) && int.TryParse(f[2], out w) && int.TryParse(f[3], out h) && w > 0 && h > 0)
+                    list.Add(new Rectangle(x, y, w, h));
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// Your screens changed size (a new resolution, a different monitor, or moved to another PC): every spot keeps
+        /// its place on its screen, scaled to the new size. Spots on a screen that's gone move to the main screen.
+        /// Not needed when the spots follow a game window (that already moves them).
+        /// </summary>
+        void RescaleForScreens()
+        {
+            string now = ScreenLayout();
+            if (cfg.ScrLayout == now) return;
+            var old = ParseLayout(cfg.ScrLayout);
+            var cur = ParseLayout(now);
+            cfg.ScrLayout = now;
+            bool follows = cfg.FollowWin && !string.IsNullOrEmpty(cfg.WinApp) && cfg.WinRect.Width > 0;
+            if (old.Count == 0 || cur.Count == 0 || follows) { cfg.Save(); return; }   // first time here: just remember them
+            int moved = MapAllSpots(p =>
+            {
+                int i = old.FindIndex(r => r.Contains(p));
+                if (i < 0) i = Enumerable.Range(0, old.Count).OrderBy(k => Dist(old[k], p)).First();   // just off a screen's edge
+                var o = old[i];
+                var n = cur[i < cur.Count ? i : 0];
+                if (o == n) return p;
+                return new Point(n.X + (int)Math.Round((p.X - o.X) * (double)n.Width / o.Width), n.Y + (int)Math.Round((p.Y - o.Y) * (double)n.Height / o.Height));
+            });
+            cfg.Save();
+            if (moved == 0) return;
+            Log.Info("Screens changed: " + string.Join(" | ", old) + " -> " + now + ", moved " + moved + " spots");
+            if (!ClickEngine.IsRunning) { RebuildPoints(); RebuildSteps(); UpdatePositionUi(); }
+            Flash("Your screen size changed, so " + moved + (moved == 1 ? " spot was" : " spots were") + " moved to fit it");
+        }
+
+        static double Dist(Rectangle r, Point p)
+        {
+            double dx = Math.Max(0, Math.Max(r.Left - p.X, p.X - r.Right)), dy = Math.Max(0, Math.Max(r.Top - p.Y, p.Y - r.Bottom));
+            return dx * dx + dy * dy;
         }
 
         // ----- show my spots, dry run
@@ -3652,7 +3906,12 @@ namespace AC
             int cur = cfg.CurSlot;
             slotPicker.Set(cur + 1, cfg.SlotNames[cur], SlotSummary(cur));
             if (clickSlotPicker != null) clickSlotPicker.Set(cur + 1, cfg.SlotNames[cur], SlotSummary(cur));
+            string note = cfg.SlotNotes[cur];
+            tips.SetToolTip(slotPicker, note.Length > 0 ? note : "Pick which macro to edit and play. You have " + Settings.SlotCount + ".");
+            if (clickSlotPicker != null) tips.SetToolTip(clickSlotPicker, note.Length > 0 ? note : "Which macro Start plays");
+            foreach (var fv in FlowViews()) fv.Picker.Set(cur + 1, cfg.SlotNames[cur], SlotSummary(cur));
             RefreshClickSummary();
+            ShowOwnLimits();
             if (stepList != null) foreach (Control r in stepList.Rows) r.Invalidate();   // "Run macro" steps show macro names
         }
 
@@ -3661,6 +3920,7 @@ namespace AC
         {
             int n = cfg.Slots[k].Count;
             string s = n == 0 ? "Empty. Record or add steps" : n + (n == 1 ? " step" : " steps");
+            if (cfg.SlotTags[k].Length > 0) s = "#" + cfg.SlotTags[k] + "  ·  " + s;
             if (cfg.SlotKeys[k] != 0) s += "  ·  " + Settings.KeyName(cfg.SlotKeys[k]) + " plays it";
             return s;
         }
@@ -3672,10 +3932,15 @@ namespace AC
             if (recording || DropGuard.JustClosed(anchor)) return;
             var items = new SlotList.Item[Settings.SlotCount];
             for (int k = 0; k < items.Length; k++)
-                items[k] = new SlotList.Item { Name = cfg.SlotNames[k], Steps = cfg.Slots[k].Count, Key = cfg.SlotKeys[k] != 0 ? Settings.KeyName(cfg.SlotKeys[k]) : null };
-            var list = new SlotList(items, cfg.CurSlot, Math.Max(anchor.Width, Theme.S(298)));
+                items[k] = new SlotList.Item
+                {
+                    Name = cfg.SlotNames[k], Steps = cfg.Slots[k].Count, Key = cfg.SlotKeys[k] != 0 ? Settings.KeyName(cfg.SlotKeys[k]) : null,
+                    Note = cfg.SlotNotes[k], Tag = cfg.SlotTags[k], Fav = cfg.SlotFavs[k]
+                };
+            var list = new SlotList(items, cfg.CurSlot, Math.Max(anchor.Width, Theme.S(340)));
             list.Picked += k => BeginInvoke(new Action(() => SelectSlot(k)));
             list.Rename += k => BeginInvoke(new Action(() => RenameSlot(k)));
+            list.Star += k => { cfg.SlotFavs[k] = !cfg.SlotFavs[k]; cfg.Save(); Flash(cfg.SlotFavs[k] ? "Starred \"" + cfg.SlotNames[k] + "\": it's at the top of your macros" : "Unstarred \"" + cfg.SlotNames[k] + "\""); };
             anchor.Open = true;
             var dd = SlotList.ShowUnder(anchor, list);
             dd.Closed += (s, e) => anchor.Open = false;
@@ -3737,6 +4002,8 @@ namespace AC
             };
             add(m.Items, "Edit as text...   (Ctrl+T)", ShowTextView, true);
             add(m.Items, "Rename \"" + cfg.SlotNames[k] + "\"...", () => RenameSlot(k), true);
+            add(m.Items, cfg.SlotNotes[k].Length > 0 || cfg.SlotTags[k].Length > 0 ? "Edit note and tag..." : "Add a note and tag...", () => EditSlotNote(k), true);
+            add(m.Items, cfg.SlotFavs[k] ? "Unstar" : "Star (pin to the top of the list)", () => { cfg.SlotFavs[k] = !cfg.SlotFavs[k]; cfg.Save(); UpdateSlotBar(); }, true);
             add(m.Items, cfg.SlotKeys[k] != 0 ? "Hotkey: " + Settings.KeyName(cfg.SlotKeys[k]) + " (change)" : "Give it a hotkey...", () => CaptureSlotKey(k), true);
             var copy = new ToolStripMenuItem("Copy steps to") { Enabled = cfg.Steps.Count > 0, Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
             ((ToolStripDropDownMenu)copy.DropDown).ShowImageMargin = false;
@@ -3772,11 +4039,29 @@ namespace AC
             Flash("Renamed to \"" + name + "\"");
         }
 
+        /// <summary>A macro's note (what it does, shown on hover and under its name) and tag (a word to find it by).</summary>
+        void EditSlotNote(int k)
+        {
+            var r = PromptForm.Ask2(this, "Note and tag for \"" + cfg.SlotNames[k] + "\"", "What it does, like: Farms coins at the lake until full",
+                                    cfg.SlotNotes[k], "A tag to find it by, like Farming (optional)", cfg.SlotTags[k]);
+            if (r == null) return;
+            string note = r[0].Replace("\r", " ").Replace("\n", " ").Trim(), tag = r[1].Trim().TrimStart('#').Trim();
+            if (note.Length > Settings.SlotNoteMax) note = note.Substring(0, Settings.SlotNoteMax);
+            if (tag.Length > Settings.SlotTagMax) tag = tag.Substring(0, Settings.SlotTagMax);
+            cfg.SlotNotes[k] = note;
+            cfg.SlotTags[k] = tag;
+            cfg.Save();
+            UpdateSlotBar();
+            Flash(note.Length == 0 && tag.Length == 0 ? "Note and tag removed" : "Saved. Hover the macro to see its note.");
+        }
+
         void CaptureSlotKey(int k)
         {
             SelectTab(TabSettings);
             var kc = kcSlot[k];
             if (kc == null) return;
+            forceSlotRow = k;
+            LayoutSlotKeyRows();
             if (capturing != null && capturing != kc) capturing.Capturing = false;
             capturing = kc;
             kc.Capturing = true;
@@ -4361,10 +4646,10 @@ namespace AC
             catch (Exception ex) { Log.Error(ex, "backup"); Flash("Couldn't save the backup: " + ex.Message); }
         }
 
-        void RestoreAll()
+        void RestoreAll(string path = null)
         {
             if (ClickEngine.IsRunning || recording) { Flash("Stop the run first, then restore"); return; }
-            string path;
+            if (path == null)
             using (var d = new OpenFileDialog
             {
                 Title = "Restore a backup",
@@ -5015,6 +5300,10 @@ namespace AC
             }
             cfg.Save();
             long limit = cfg.LimitOn ? (long)cfg.Limit : 0;
+            // the macro's own limits (Macro tab > Playback) count too: whichever comes first ends the run
+            var own = macro && slot >= 0 && testStep == null ? cfg.SlotLimits[slot] : new SlotLimit();
+            Func<long, long, long> first = (a, b) => a <= 0 ? b : b <= 0 ? a : Math.Min(a, b);
+            IntPtr followHwnd = cfg.FollowWin && !string.IsNullOrEmpty(cfg.WinApp) && cfg.WinRect.Width > 0 ? FindGameWindow() : IntPtr.Zero;
             var stepImages = new Dictionary<string, Template>();
             foreach (var t in targets) if (!stepImages.ContainsKey(t.Name)) stepImages[t.Name] = t;
             var job = new ClickJob
@@ -5030,7 +5319,12 @@ namespace AC
                 IntervalMs = IntervalMs(),
                 IntervalMaxMs = cfg.Mode == 4 ? 0 : IntervalMaxMs(),
                 MaxClicks = cfg.Mode == 2 || macro || testStep != null ? 0 : limit,
-                MaxRounds = testStep != null ? 1 : cfg.Mode == 2 || macro ? limit : 0,
+                MaxRounds = testStep != null ? 1 : cfg.Mode == 2 || macro ? first(limit, macro ? own.Rounds : 0) : 0,
+                MaxFinds = own.Finds,
+                Glide = cfg.Glide,
+                KeepAwake = cfg.KeepAwake,
+                FollowHwnd = followHwnd,
+                FollowRect = cfg.WinRect,
                 Steps = ResolvedCopy(macroSteps),
                 SlotSteps = cfg.Slots.Select(ResolvedCopy).ToArray(),
                 MacroGapMs = (int)cfg.MacroGapMs,
@@ -5054,13 +5348,14 @@ namespace AC
                 ReturnMouse = cfg.ImgReturn,
                 Area = SearchArea(),
                 AreaWindow = LookKey() == "window",
+                ClickAll = cfg.ImgAll,
                 ScanMs = Settings.ImgScanMs[Math.Max(0, Math.Min(2, cfg.ImgScan))],
                 AfterClickMs = cfg.ImgAfterMs,
                 Opts = (active ?? new List<Template>()).Distinct().ToDictionary(t => t, t => cfg.Opt(t.Name).Clone()),
                 HoldClickMs = cfg.HoldOn ? (int)Math.Round(cfg.HoldSec * 1000) : 0,
                 JitterPct = cfg.HumanOn ? (int)cfg.HumanPct : 0,
                 JitterPx = cfg.HumanOn ? (int)cfg.HumanPx : 0,
-                RunForMs = cfg.RunForOn ? (long)(cfg.RunForMin * 60000) : 0,
+                RunForMs = first(cfg.RunForOn ? (long)(cfg.RunForMin * 60000) : 0, (long)(own.Minutes * 60000)),
                 HasStopAt = hasStopAt,
                 StopAtTick = stopAtTick,
                 StopImage = stopImg,
@@ -5151,6 +5446,7 @@ namespace AC
             {
                 btnRecPts.Locked = run || (recording && !recPoints);
                 tglRounds.Locked = run;
+                for (int i = 0; i < 3; i++) if (tglOwn[i] != null) { tglOwn[i].Locked = run; stepOwn[i].Locked = run || !tglOwn[i].Checked; }
                 stepRounds.Locked = run || !tglRounds.Checked;
                 stepSeqGap.Locked = run;
                 segOrder.Locked = run;
@@ -5163,6 +5459,7 @@ namespace AC
             btnArea.Locked = run;
             segLevel.Locked = run;
             segOnce.Locked = run;
+            tglImgAll.Locked = run;
             segLook.Locked = run;
             screenMap.Locked = run;
             folderBar.Locked = run;
@@ -5181,6 +5478,7 @@ namespace AC
             stopAtBox.Box.ReadOnly = run || !tglStopAt.Checked;
             stopAtBox.Box.ForeColor = run || !tglStopAt.Checked ? Theme.Faint : Theme.Text;
             tglHuman.Locked = run;
+            segGlide.Locked = run;
             stepHumanPct.Locked = run || !tglHuman.Checked;
             stepHumanPx.Locked = run || !tglHuman.Checked;
             tglBreak.Locked = run;
@@ -5488,6 +5786,7 @@ namespace AC
                 if (activeStep >= 0 && pages[TabKeys].Visible) stepList.ScrollTo(activeStep);
                 lastActiveStep = activeStep;
             }
+            UpdateFlowLive(activeStep, running);
             UpdateMacroLive(running, wait);
             UpdateImageLive(running);
             UpdateSessionLive(running);
