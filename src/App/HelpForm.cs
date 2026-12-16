@@ -28,7 +28,7 @@ namespace AC
             new Sec { Glyph = "keyboard", Title = "Hotkeys (left side)", Lines = new[] {
                 "F6 start / stop, F9 pause / resume, F7 set the fixed spot, F8 add a point. Change them in Settings.",
                 "They work even while your game is the active window.",
-                "In the app: Ctrl+1 to Ctrl+7 switch tabs, Ctrl+S saves the session, F1 opens this." } },
+                "In the app: Ctrl+1 to Ctrl+8 switch tabs, Ctrl+S saves the session, F1 opens this." } },
             new Sec { Glyph = "crosshair", Title = "Click tab", Lines = new[] {
                 "What to click: Follow mouse clicks wherever your cursor is, Fixed spot clicks one spot you pick.",
                 "For a sequence, pictures or a macro, open that tab and Start uses it. The line under Start shows which.",

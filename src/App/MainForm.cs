@@ -177,8 +177,8 @@ namespace AC
 
         // tabs
         Segmented tabs;
-        readonly Page[] pages = new Page[7];
-        const int TabClick = 0, TabSequence = 1, TabImage = 2, TabKeys = 3, TabSessions = 4, TabSettings = 5, TabStats = 6;
+        readonly Page[] pages = new Page[8];
+        const int TabClick = 0, TabSequence = 1, TabImage = 2, TabKeys = 3, TabSessions = 4, TabSettings = 5, TabStats = 6, TabFlow = 7;
 
         // Macro tab (keyboard macro)
         TextLabel keysInfo;
@@ -720,11 +720,11 @@ namespace AC
             hotkeys = Put(new HotkeyHint { RowH = 26 }, 40, 404, 222, 106);
 
             // ----- tabs
-            tabs = Put(new Segmented("Click", "Sequence", "Image", "Macro", "Sessions", "", "")
+            tabs = Put(new Segmented("Click", "Sequence", "Image", "Macro", "Sessions", "", "", "Beta")
             {
-                Icons = new[] { "target", "list", "image", "keyboard", "bookmark", "gear", "chart" },
-                Weights = new[] { 1f, 1.3f, 1.05f, 1f, 1.25f, 0.62f, 0.62f },
-                Tooltips = new[] { null, null, null, "Keyboard macro", null, "Settings", "Stats" },
+                Icons = new[] { "target", "list", "image", "keyboard", "bookmark", "gear", "chart", "route" },
+                Weights = new[] { 1f, 1.3f, 1.05f, 1f, 1.25f, 0.62f, 0.62f, 0.95f },
+                Tooltips = new[] { null, null, null, "Keyboard macro", null, "Settings", "Stats", "Beta: your macro as blocks joined by wires" },
                 TrackColor = Theme.Card,
                 Border = true,
                 FontPx = 11.5f
@@ -751,6 +751,7 @@ namespace AC
             BuildSettingsPage(setScroll.Content);
             statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             BuildStatsPage(statScroll.Content);
+            BuildFlowPage(pages[TabFlow]);
             LayoutHistory();
             UpdateHotkeyLabels();
             tabs.AccessibleName = "Tabs";
@@ -1935,6 +1936,7 @@ namespace AC
             if (i == TabSessions) RefreshSessions();
             if (i == TabImage) RefreshTargets();
             if (i == TabStats) { UpdateStats(ClickEngine.IsRunning); RefreshHistory(); }
+            if (i == TabFlow) RefreshFlow();
             if (Tour.Current == null) MaybeInvite(i);
         }
 
@@ -1945,7 +1947,7 @@ namespace AC
         /// </summary>
         void FollowTab(int tab)
         {
-            int m = tab == TabSequence ? 2 : tab == TabImage ? 3 : tab == TabKeys ? 4 : -1;
+            int m = tab == TabSequence ? 2 : tab == TabImage ? 3 : tab == TabKeys || tab == TabFlow ? 4 : -1;
             if (m < 0 || segMode == null || segMode.SelectedIndex == m || ClickEngine.IsRunning || recording) return;
             segMode.SelectedIndex = m;
             Flash(m == 2 ? "Start now clicks your sequence" : m == 3 ? "Start now looks for your pictures" : "Start now plays this macro");
@@ -2806,6 +2808,7 @@ namespace AC
             UpdatePositionUi();
             UpdateLocks();
             RefreshVarsWindow();
+            FlowStepsChanged();
         }
 
         static bool IsKeyStep(StepKind k) { return k == StepKind.Press || k == StepKind.Hold || k == StepKind.Down || k == StepKind.Up; }
@@ -3009,6 +3012,7 @@ namespace AC
             cfg.Save();
             Flash("Step " + (row.Index + 1) + ": " + MacroStep.KeyText(vk, mods));
             StepsCommitted();
+            FlowStepsChanged();
         }
 
         void ClearSteps()
@@ -3118,12 +3122,12 @@ namespace AC
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            // Ctrl+1..7 switch tabs, Ctrl+S saves the session, F1 opens the tutorial
+            // Ctrl+1..8 switch tabs, Ctrl+S saves the session, F1 opens the tutorial
             if ((keyData & Keys.Modifiers) == Keys.Control)
             {
                 Keys k = keyData & Keys.KeyCode;
                 if (k == Keys.K && capturing == null && stepCap == null && !recording) { ShowQuickSearch(); return true; }
-                int t = k >= Keys.D1 && k <= Keys.D7 ? k - Keys.D1 : k >= Keys.NumPad1 && k <= Keys.NumPad7 ? k - Keys.NumPad1 : -1;
+                int t = k >= Keys.D1 && k <= Keys.D8 ? k - Keys.D1 : k >= Keys.NumPad1 && k <= Keys.NumPad8 ? k - Keys.NumPad1 : -1;
                 if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); FollowTab(t); return true; }
                 if (capturing == null && stepCap == null)
                 {
@@ -3165,6 +3169,11 @@ namespace AC
                     StepUpDown(from, up);
                     return true;
                 }
+            }
+            if (pages[TabFlow].Visible && !TypingInTextBox() && !ClickEngine.IsRunning && !recording)
+            {
+                if (keyData == (Keys.Control | Keys.Z)) { UndoSteps(); return true; }
+                if (keyData == (Keys.Control | Keys.Y) || keyData == (Keys.Control | Keys.Shift | Keys.Z)) { RedoSteps(); return true; }
             }
             if (pages[TabKeys].Visible && !TypingInTextBox() && !ClickEngine.IsRunning && !recording)
             {
@@ -3900,6 +3909,7 @@ namespace AC
             string note = cfg.SlotNotes[cur];
             tips.SetToolTip(slotPicker, note.Length > 0 ? note : "Pick which macro to edit and play. You have " + Settings.SlotCount + ".");
             if (clickSlotPicker != null) tips.SetToolTip(clickSlotPicker, note.Length > 0 ? note : "Which macro Start plays");
+            foreach (var fv in FlowViews()) fv.Picker.Set(cur + 1, cfg.SlotNames[cur], SlotSummary(cur));
             RefreshClickSummary();
             ShowOwnLimits();
             if (stepList != null) foreach (Control r in stepList.Rows) r.Invalidate();   // "Run macro" steps show macro names
@@ -5776,6 +5786,7 @@ namespace AC
                 if (activeStep >= 0 && pages[TabKeys].Visible) stepList.ScrollTo(activeStep);
                 lastActiveStep = activeStep;
             }
+            UpdateFlowLive(activeStep, running);
             UpdateMacroLive(running, wait);
             UpdateImageLive(running);
             UpdateSessionLive(running);

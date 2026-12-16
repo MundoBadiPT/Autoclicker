@@ -70,8 +70,8 @@ namespace AC
             add("Action", "Report a bug", "bug issue problem crash log", "share", ReportBug);
 
             // Tabs
-            string[] tabNames = { "Click", "Sequence", "Image", "Macro", "Sessions", "Settings", "Stats" };
-            string[] tabWords = { "auto click speed cps", "points spots order", "find picture image color", "keys steps logic record", "save load profiles", "options hotkeys theme", "history numbers clicks" };
+            string[] tabNames = { "Click", "Sequence", "Image", "Macro", "Sessions", "Settings", "Stats", "Beta graph" };
+            string[] tabWords = { "auto click speed cps", "points spots order", "find picture image color", "keys steps logic record", "save load profiles", "options hotkeys theme", "history numbers clicks", "beta flow graph nodes blocks map" };
             for (int i = 0; i < tabNames.Length; i++)
             {
                 int t = i;
