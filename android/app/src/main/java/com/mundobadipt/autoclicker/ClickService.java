@@ -1,0 +1,555 @@
+package com.mundobadipt.autoclicker;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Point;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The accessibility service. Android only lets an accessibility service tap on other apps, so this is where
+ * runs happen. It also shows the floating panel, the spot picker and the tap recorder over other apps
+ * (accessibility overlays need no extra "draw over other apps" permission).
+ */
+public final class ClickService extends AccessibilityService implements Engine.Listener {
+    static ClickService instance;
+    /** The app screen, told when a run starts, stops or ticks. */
+    static Engine.Listener ui;
+
+    Engine engine;
+    private WindowManager wm;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private Store store;
+
+    // floating panel
+    private LinearLayout panel;
+    private WindowManager.LayoutParams panelLp;
+    private TextView playBtn, statusText, modeBtn;
+    private TextView bubble;
+    private WindowManager.LayoutParams bubbleLp;
+    // spots shown while running
+    private SpotsView spotsView;
+    // picker and recorder
+    private PickerView picker;
+    private RecorderView recorder;
+
+    private int countdown = -1;
+    private long lastUiTick;
+
+    @Override protected void onServiceConnected() {
+        super.onServiceConnected();
+        instance = this;
+        store = Store.get(this);
+        Ui.init(this);
+        wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        engine = new Engine(this);
+        engine.listener = this;
+        tellUi();
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
+
+    @Override public void onInterrupt() { if (engine != null) engine.stop("Stopped by Android"); }
+
+    @Override public boolean onUnbind(Intent intent) {
+        if (engine != null) engine.stop(null);
+        removeAll();
+        instance = null;
+        tellUi();
+        return super.onUnbind(intent);
+    }
+
+    @Override public void onDestroy() {
+        removeAll();
+        instance = null;
+        super.onDestroy();
+    }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (panel != null && panelLp != null) keepOnScreen(panel, panelLp);
+    }
+
+    /** Volume Down stops a run (or a countdown, or a recording). */
+    @Override protected boolean onKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() != KeyEvent.KEYCODE_VOLUME_DOWN || !store.volumeStop) return false;
+        boolean busy = engine.running || countdown >= 0 || recorder != null;
+        if (!busy) return false;
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (recorder != null) recorder.finish();
+            else stopRun();
+        }
+        return true;
+    }
+
+    // ---------- screen ----------
+
+    @SuppressWarnings("deprecation")
+    Point screen() {
+        Point p = new Point();
+        if (Build.VERSION.SDK_INT >= 30) {
+            Rect b = wm.getMaximumWindowMetrics().getBounds();
+            p.set(b.width(), b.height());
+        } else {
+            wm.getDefaultDisplay().getRealSize(p);
+        }
+        return p;
+    }
+
+    int screenW() { return screen().x; }
+    int screenH() { return screen().y; }
+
+    int[] clickSpot(Store s) {
+        if (s.clickX >= 0 && s.clickY >= 0) return new int[] { s.clickX, s.clickY };
+        Point p = screen();
+        return new int[] { p.x / 2, p.y / 2 };
+    }
+
+    private WindowManager.LayoutParams overlayParams(int w, int h, boolean touchable) {
+        int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+        if (!touchable) flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(w, h,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        if (Build.VERSION.SDK_INT >= 28)
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        return lp;
+    }
+
+    private void add(View v, WindowManager.LayoutParams lp) {
+        try { wm.addView(v, lp); } catch (RuntimeException ignored) { }
+    }
+
+    private void remove(View v) {
+        if (v == null) return;
+        try { wm.removeViewImmediate(v); } catch (RuntimeException ignored) { }
+    }
+
+    private void removeAll() {
+        remove(panel); panel = null;
+        remove(bubble); bubble = null;
+        remove(spotsView); spotsView = null;
+        remove(picker); picker = null;
+        remove(recorder); recorder = null;
+    }
+
+    // ---------- runs ----------
+
+    /** Starts a run after a countdown, so you have time to get to your game. */
+    void startRun(int mode, int delaySecs) {
+        store.mode = mode;
+        showPanel();
+        if (engine.running) engine.stop(null);
+        countdown = Math.max(0, delaySecs);
+        tickCountdown();
+    }
+
+    private void tickCountdown() {
+        if (countdown < 0) return;
+        if (countdown == 0) {
+            countdown = -1;
+            // A short pause so the app has slid away before the first tap.
+            h.postDelayed(this::beginNow, 450);
+            updatePanel();
+            return;
+        }
+        if (statusText != null) statusText.setText("Starting in " + countdown);
+        updatePanel();
+        countdown--;
+        h.postDelayed(this::tickCountdown, 1000);
+    }
+
+    private void beginNow() {
+        if (countdown >= 0) return;
+        if (panel == null && bubble == null) return;
+        String err = engine.start(store, store.mode);
+        if (err != null) {
+            Toast.makeText(this, err, Toast.LENGTH_LONG).show();
+            if (statusText != null) statusText.setText("Not started");
+            return;
+        }
+        moveClearOfSpots();
+        showSpots(true);
+        buzz();
+    }
+
+    void stopRun() {
+        boolean was = engine.running || countdown >= 0;
+        countdown = -1;
+        h.removeCallbacksAndMessages(null);
+        engine.stop(null);
+        showSpots(false);
+        if (was) { buzz(); store.save(this); }
+        updatePanel();
+    }
+
+    @Override public void onEngine() {
+        if (!engine.running) { showSpots(false); store.save(this); }
+        long now = SystemClock.uptimeMillis();
+        if (!engine.running || now - lastUiTick > 60) {
+            lastUiTick = now;
+            updatePanel();
+            tellUi();
+        }
+    }
+
+    private void tellUi() { if (ui != null) ui.onEngine(); }
+
+    private void buzz() {
+        if (!store.vibrate) return;
+        try {
+            Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (v == null) return;
+            if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(30, VibrationEffect.DEFAULT_AMPLITUDE));
+            else v.vibrate(30);
+        } catch (RuntimeException ignored) { }
+    }
+
+    // ---------- floating panel ----------
+
+    private float panelScale() { return store.panelSize == 0 ? 0.82f : store.panelSize == 2 ? 1.25f : 1f; }
+
+    void showPanel() {
+        Ui.init(this);
+        if (bubble != null) { remove(bubble); bubble = null; }
+        if (panel != null) { updatePanel(); return; }
+        float f = panelScale();
+        int bw = Ui.dp(64 * f), bh = Ui.dp(52 * f);
+        panel = Ui.column(this);
+        panel.setPadding(Ui.dp(6), Ui.dp(4), Ui.dp(6), Ui.dp(6));
+        panel.setBackground(Ui.shape(Ui.alpha(Ui.solidCard(), 0.94f), Ui.pal.line, 18));
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        TextView grip = Ui.text(this, "⠿", 18 * f, Ui.pal.muted, true);
+        grip.setGravity(Gravity.CENTER);
+        panel.addView(grip, new LinearLayout.LayoutParams(bw, Ui.dp(28 * f)));
+
+        playBtn = Ui.text(this, "▶", 24 * f, Color.WHITE, true);
+        playBtn.setGravity(Gravity.CENTER);
+        playBtn.setOnClickListener(Ui.haptic(v -> {
+            if (engine.running || countdown >= 0) stopRun();
+            else startRun(store.mode, 0);
+        }));
+        panel.addView(playBtn, new LinearLayout.LayoutParams(bw, Ui.dp(64 * f)));
+
+        statusText = Ui.text(this, "", 11 * f, Ui.pal.muted, true);
+        statusText.setGravity(Gravity.CENTER);
+        statusText.setMaxLines(3);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(bw, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sp.topMargin = Ui.dp(4); sp.bottomMargin = Ui.dp(4);
+        panel.addView(statusText, sp);
+
+        modeBtn = panelButton("", v -> {
+            if (engine.running || countdown >= 0) return;
+            store.mode = (store.mode + 1) % 3;
+            store.save(this);
+            updatePanel();
+            tellUi();
+        }, bw, bh);
+        panelButton("◎\nSpots", v -> editSpotsFromPanel(), bw, bh);
+        panelButton("⌂\nApp", v -> openApp(-1), bw, bh);
+        panelButton("–\nHide", v -> collapse(), bw, bh);
+        panelButton("✕\nClose", v -> { stopRun(); remove(panel); panel = null; }, bw, bh);
+
+        panelLp = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, true);
+        Point s = screen();
+        panelLp.x = store.panelX >= 0 ? store.panelX : s.x - Ui.dp(96 * f);
+        panelLp.y = store.panelY >= 0 ? store.panelY : s.y / 4;
+        new Drag(panel, panelLp, null).attach(grip);
+        new Drag(panel, panelLp, null).attach(statusText);
+        add(panel, panelLp);
+        panel.post(() -> keepOnScreen(panel, panelLp));
+        updatePanel();
+    }
+
+    /** Rebuilds the floating windows in the new theme. */
+    void refreshLook() {
+        Ui.init(this);
+        if (panel != null) { remove(panel); panel = null; showPanel(); }
+        else if (bubble != null) { remove(bubble); bubble = null; showPanel(); collapse(); }
+    }
+
+    private TextView panelButton(String label, View.OnClickListener l, int w, int h) {
+        TextView b = Ui.button(this, label, l);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11 * panelScale());
+        b.setPadding(0, 0, 0, 0);
+        b.setMinHeight(0);
+        b.setLineSpacing(0, 0.95f);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
+        p.topMargin = Ui.dp(4);
+        panel.addView(b, p);
+        return b;
+    }
+
+    private void updatePanel() {
+        boolean busy = engine.running || countdown >= 0;
+        if (playBtn != null) {
+            playBtn.setText(busy ? "■" : "▶");
+            Ui.styleStart(playBtn, busy);
+        }
+        if (modeBtn != null) {
+            modeBtn.setText(new String[] { "●\nClick", "⋯\nSequence", "≡\nMacro" }[store.mode] );
+            modeBtn.setAlpha(busy ? 0.5f : 1f);
+        }
+        if (statusText != null && countdown < 0) {
+            if (engine.running) statusText.setText(engine.status);
+            else statusText.setText(engine.lastResult.isEmpty() ? "Ready" : engine.lastResult);
+        }
+        if (bubble != null) {
+            bubble.setText(busy ? "■" : "▶");
+            bubble.setBackground(Ui.gradient(busy ? Pal.DANGER : Ui.pal.accent(), busy ? Pal.DANGER2 : Ui.pal.accent2(), 999));
+        }
+    }
+
+    private void collapse() {
+        if (panel == null) return;
+        remove(panel);
+        int x = panelLp.x, y = panelLp.y;
+        panel = null;
+        bubble = Ui.text(this, "▶", 20, Color.WHITE, true);
+        bubble.setGravity(Gravity.CENTER);
+        int size = Ui.dp(52 * panelScale());
+        bubbleLp = overlayParams(size, size, true);
+        bubbleLp.x = x; bubbleLp.y = y;
+        new Drag(bubble, bubbleLp, v -> showPanel()).attach(bubble);
+        add(bubble, bubbleLp);
+        updatePanel();
+    }
+
+    private void keepOnScreen(View v, WindowManager.LayoutParams lp) {
+        Point s = screen();
+        int w = Math.max(v.getWidth(), Ui.dp(60)), hh = Math.max(v.getHeight(), Ui.dp(60));
+        lp.x = Math.max(0, Math.min(s.x - w, lp.x));
+        lp.y = Math.max(0, Math.min(s.y - hh, lp.y));
+        try { wm.updateViewLayout(v, lp); } catch (RuntimeException ignored) { }
+    }
+
+    /** If a spot of this run is under the panel, the panel would catch the tap: move it to a free side. */
+    private void moveClearOfSpots() {
+        View v = panel != null ? panel : bubble;
+        WindowManager.LayoutParams lp = panel != null ? panelLp : bubbleLp;
+        if (v == null || lp == null) return;
+        List<int[]> pts = runSpots();
+        int w = v.getWidth(), hh = v.getHeight();
+        Point s = screen();
+        int m = Ui.dp(8);
+        int[][] tries = { { lp.x, lp.y }, { s.x - w - m, lp.y }, { m, lp.y }, { s.x - w - m, m * 6 }, { m, m * 6 },
+                { s.x - w - m, s.y - hh - m * 6 }, { m, s.y - hh - m * 6 }, { s.x - w - m, (s.y - hh) / 2 }, { m, (s.y - hh) / 2 } };
+        for (int[] t : tries) {
+            Rect r = new Rect(t[0] - Ui.dp(20), t[1] - Ui.dp(20), t[0] + w + Ui.dp(20), t[1] + hh + Ui.dp(20));
+            boolean hit = false;
+            for (int[] p : pts) if (r.contains(p[0], p[1])) { hit = true; break; }
+            if (!hit) {
+                if (t[0] != lp.x || t[1] != lp.y) {
+                    lp.x = t[0]; lp.y = t[1];
+                    try { wm.updateViewLayout(v, lp); } catch (RuntimeException ignored) { }
+                }
+                return;
+            }
+        }
+    }
+
+    /** The screen points this run taps (for drawing them and keeping the panel away). */
+    private List<int[]> runSpots() {
+        List<int[]> pts = new ArrayList<>();
+        if (store.mode == Store.MODE_CLICK) pts.add(clickSpot(store));
+        else if (store.mode == Store.MODE_SEQUENCE) { for (Store.Spot p : store.spots) if (!p.off) pts.add(new int[] { p.x, p.y }); }
+        else for (Store.Step st : store.macro().steps) {
+            if (st.off || !st.hasSpot()) continue;
+            pts.add(new int[] { st.x, st.y });
+            if (st.kind == Store.SWIPE) pts.add(new int[] { st.x2, st.y2 });
+        }
+        return pts;
+    }
+
+    private void showSpots(boolean on) {
+        remove(spotsView);
+        spotsView = null;
+        if (!on || !store.showSpots) return;
+        spotsView = new SpotsView(this);
+        List<int[]> pts = runSpots();
+        for (int i = 0; i < pts.size(); i++) spotsView.points.add(pts.get(i));
+        spotsView.numbered = store.mode != Store.MODE_CLICK;
+        add(spotsView, overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, false));
+    }
+
+    private void editSpotsFromPanel() {
+        if (engine.running || countdown >= 0) stopRun();
+        if (store.mode == Store.MODE_MACRO) { openApp(Store.MODE_MACRO); return; }
+        pickClickOrSequence(store.mode, false);
+    }
+
+    /** Opens the picker for the Click spot or the Sequence spots and saves the result. */
+    void pickClickOrSequence(int mode, boolean returnToApp) {
+        if (mode == Store.MODE_CLICK) {
+            List<int[]> start = new ArrayList<>();
+            if (store.clickX >= 0) start.add(new int[] { store.clickX, store.clickY });
+            pick(PickerView.ONE, start, "Tap where Autoclicker should tap. Drag to fine-tune.", pts -> {
+                if (!pts.isEmpty()) { store.clickX = pts.get(0)[0]; store.clickY = pts.get(0)[1]; store.save(this); }
+                if (returnToApp) openApp(Store.MODE_CLICK);
+            });
+        } else {
+            List<int[]> start = new ArrayList<>();
+            for (Store.Spot p : store.spots) start.add(new int[] { p.x, p.y });
+            pick(PickerView.MANY, start, "Tap to add spots in order. Drag a spot to move it.", pts -> {
+                List<Store.Spot> old = new ArrayList<>(store.spots);
+                store.spots.clear();
+                for (int i = 0; i < pts.size(); i++) {
+                    Store.Spot sp = i < old.size() ? old.get(i) : new Store.Spot();
+                    sp.x = pts.get(i)[0]; sp.y = pts.get(i)[1];
+                    store.spots.add(sp);
+                }
+                store.save(this);
+                if (returnToApp) openApp(Store.MODE_SEQUENCE);
+            });
+        }
+    }
+
+    void openApp(int tab) {
+        Intent i = new Intent(this, MainActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (tab >= 0) i.putExtra("tab", tab);
+        try { startActivity(i); } catch (RuntimeException ignored) { }
+    }
+
+    // ---------- picker ----------
+
+    interface PickDone { void done(List<int[]> points); }
+
+    void pick(int pickMode, List<int[]> start, String hint, PickDone done) {
+        Ui.init(this);
+        remove(picker);
+        if (panel != null) panel.setVisibility(View.GONE);
+        if (bubble != null) bubble.setVisibility(View.GONE);
+        picker = new PickerView(this, pickMode, start, hint, (pts, ok) -> {
+            remove(picker);
+            picker = null;
+            if (panel != null) panel.setVisibility(View.VISIBLE);
+            if (bubble != null) bubble.setVisibility(View.VISIBLE);
+            if (ok) done.done(pts);
+            else if (store.backToApp) openApp(-1);
+        });
+        add(picker, overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, true));
+    }
+
+    // ---------- recorder ----------
+
+    interface RecordDone { void done(List<Store.Step> steps); }
+
+    void record(RecordDone done) {
+        Ui.init(this);
+        stopRun();
+        remove(recorder);
+        if (panel != null) panel.setVisibility(View.GONE);
+        if (bubble != null) bubble.setVisibility(View.GONE);
+        recorder = new RecorderView(this, steps -> {
+            remove(recorder);
+            recorder = null;
+            if (panel != null) panel.setVisibility(View.VISIBLE);
+            if (bubble != null) bubble.setVisibility(View.VISIBLE);
+            done.done(steps);
+        });
+        recorderLp = overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, true);
+        add(recorder, recorderLp);
+    }
+
+    private WindowManager.LayoutParams recorderLp;
+
+    /** Lets a recorded touch through to the app below: the recorder stops catching touches, the gesture is replayed, then it catches again. */
+    void replayThrough(GestureDescription g, long durMs) {
+        if (recorder == null) return;
+        setRecorderTouchable(false);
+        final RecorderView r = recorder;
+        h.postDelayed(() -> {
+            if (recorder != r) return;
+            boolean ok;
+            try {
+                ok = dispatchGesture(g, new GestureResultCallback() {
+                    @Override public void onCompleted(GestureDescription d) { h.postDelayed(() -> setRecorderTouchable(true), 40); }
+                    @Override public void onCancelled(GestureDescription d) { h.postDelayed(() -> setRecorderTouchable(true), 40); }
+                }, h);
+            } catch (RuntimeException e) { ok = false; }
+            if (!ok) setRecorderTouchable(true);
+            else h.postDelayed(() -> setRecorderTouchable(true), durMs + 1500);
+        }, 60);
+    }
+
+    private void setRecorderTouchable(boolean on) {
+        if (recorder == null || recorderLp == null) return;
+        int f = recorderLp.flags;
+        if (on) f &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        else f |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        if (f == recorderLp.flags) return;
+        recorderLp.flags = f;
+        try { wm.updateViewLayout(recorder, recorderLp); } catch (RuntimeException ignored) { }
+        recorder.setPassing(!on);
+    }
+
+    // ---------- dragging a floating window ----------
+
+    /** Moves a floating window with a finger; a tap without moving clicks. */
+    private final class Drag implements View.OnTouchListener {
+        private final View win;
+        private final WindowManager.LayoutParams lp;
+        private final View.OnClickListener tap;
+        private float sx, sy;
+        private int ox, oy;
+        private boolean moved;
+        private final int slop = ViewConfiguration.get(ClickService.this).getScaledTouchSlop();
+
+        Drag(View win, WindowManager.LayoutParams lp, View.OnClickListener tap) { this.win = win; this.lp = lp; this.tap = tap; }
+
+        void attach(View v) { v.setOnTouchListener(this); }
+
+        @Override public boolean onTouch(View v, MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    sx = e.getRawX(); sy = e.getRawY(); ox = lp.x; oy = lp.y; moved = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
+                    if (!moved && Math.hypot(dx, dy) < slop) return true;
+                    moved = true;
+                    lp.x = ox + (int) dx; lp.y = oy + (int) dy;
+                    try { wm.updateViewLayout(win, lp); } catch (RuntimeException ignored) { }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (moved) {
+                        keepOnScreen(win, lp);
+                        store.panelX = lp.x; store.panelY = lp.y;
+                        store.save(ClickService.this);
+                    } else if (tap != null) {
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                        tap.onClick(v);
+                    }
+                    return true;
+                default:
+                    return true;
+            }
+        }
+    }
+}

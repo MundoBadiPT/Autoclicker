@@ -1,0 +1,247 @@
+package com.mundobadipt.autoclicker;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Everything the app remembers: settings, the Sequence spots and the macros. Saved as JSON in SharedPreferences. */
+final class Store {
+    // Start modes, like the Windows app's tabs.
+    static final int MODE_CLICK = 0, MODE_SEQUENCE = 1, MODE_MACRO = 2;
+
+    // Click tab
+    int mode = MODE_CLICK;
+    int interval = 100;          // in the unit below
+    int unit = 0;                // 0 ms, 1 s, 2 min
+    int randomMs = 0;            // extra random wait, 0..randomMs
+    int tapType = 0;             // 0 tap, 1 double tap, 2 hold
+    int pressMs = 20;            // how long one tap presses
+    int holdMs = 500;            // hold length for tapType 2
+    int spread = 0;              // random offset in px around the spot
+    int clickX = -1, clickY = -1;
+    int stopMode = 0;            // 0 never, 1 after N taps, 2 after N seconds
+    int stopCount = 100, stopSecs = 60;
+
+    // Sequence tab
+    final List<Spot> spots = new ArrayList<>();
+    int seqRounds = 0;           // 0 forever
+    int seqGap = 0;              // ms between rounds
+
+    // Macro tab
+    final List<Macro> macros = new ArrayList<>();
+    int macroIndex = 0;
+
+    // Settings
+    int theme = 0;
+    int startDelay = 3;          // seconds before a run starts from the app
+    boolean volumeStop = true;
+    boolean showSpots = true;
+    boolean vibrate = true;
+    boolean backToApp = true;    // come back to the app after picking spots
+    int panelSize = 1;           // 0 small, 1 normal, 2 big
+    int panelX = -1, panelY = -1;
+    long totalTaps = 0;
+    boolean seenIntro = false;
+
+    static final class Spot {
+        int x, y, wait = 100, times = 1;
+        boolean off;
+        Spot() {}
+        Spot(int x, int y) { this.x = x; this.y = y; }
+    }
+
+    // Step kinds. New kinds go at the end (saved by number).
+    static final int TAP = 0, DOUBLE = 1, HOLD = 2, SWIPE = 3, WAIT = 4, BACK = 5, HOME = 6, RECENTS = 7, NOTIFS = 8;
+    static final String[] KIND_NAMES = { "Tap", "Double tap", "Hold", "Swipe", "Wait", "Back", "Home", "Recent apps", "Notifications" };
+
+    static final class Step {
+        int kind, x, y, x2, y2, ms, times = 1;
+        boolean off;
+        Step() {}
+        Step(int kind) { this.kind = kind; ms = defaultMs(kind); }
+
+        static int defaultMs(int kind) {
+            switch (kind) {
+                case HOLD: return 600;
+                case SWIPE: return 300;
+                case WAIT: return 500;
+                case BACK: case HOME: case RECENTS: case NOTIFS: return 0;
+                default: return 30;
+            }
+        }
+        boolean hasSpot() { return kind == TAP || kind == DOUBLE || kind == HOLD || kind == SWIPE; }
+        Step copy() {
+            Step s = new Step(); s.kind = kind; s.x = x; s.y = y; s.x2 = x2; s.y2 = y2; s.ms = ms; s.times = times; s.off = off; return s;
+        }
+    }
+
+    static final class Macro {
+        String name = "Macro";
+        final List<Step> steps = new ArrayList<>();
+        int repeat = 1;          // 0 forever
+        int gap = 0;             // ms between repeats
+        Macro copy() {
+            Macro m = new Macro(); m.name = name; m.repeat = repeat; m.gap = gap;
+            for (Step s : steps) m.steps.add(s.copy());
+            return m;
+        }
+    }
+
+    int intervalMs() {
+        long ms = unit == 2 ? interval * 60000L : unit == 1 ? interval * 1000L : interval;
+        return (int) Math.max(Engine.MIN_GAP_MS, Math.min(ms, 24L * 3600 * 1000));
+    }
+
+    Macro macro() {
+        if (macros.isEmpty()) { Macro m = new Macro(); m.name = "Macro 1"; macros.add(m); }
+        if (macroIndex < 0 || macroIndex >= macros.size()) macroIndex = 0;
+        return macros.get(macroIndex);
+    }
+
+    // ---- saving ----
+
+    private static Store cached;
+
+    static synchronized Store get(Context c) {
+        if (cached == null) cached = load(c.getApplicationContext());
+        return cached;
+    }
+
+    private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("autoclicker", Context.MODE_PRIVATE); }
+
+    private static Store load(Context c) {
+        Store s = new Store();
+        String json = prefs(c).getString("data", null);
+        if (json != null) {
+            try { s.read(new JSONObject(json)); } catch (Exception e) { s = new Store(); }
+        }
+        s.macro();
+        return s;
+    }
+
+    synchronized void save(Context c) {
+        try { prefs(c).edit().putString("data", write().toString()).apply(); } catch (Exception ignored) { }
+    }
+
+    private void read(JSONObject o) throws Exception {
+        mode = o.optInt("mode", mode); interval = o.optInt("interval", interval); unit = o.optInt("unit", unit);
+        randomMs = o.optInt("randomMs", randomMs); tapType = o.optInt("tapType", tapType); pressMs = o.optInt("pressMs", pressMs);
+        holdMs = o.optInt("holdMs", holdMs); spread = o.optInt("spread", spread);
+        clickX = o.optInt("clickX", clickX); clickY = o.optInt("clickY", clickY);
+        stopMode = o.optInt("stopMode", stopMode); stopCount = o.optInt("stopCount", stopCount); stopSecs = o.optInt("stopSecs", stopSecs);
+        seqRounds = o.optInt("seqRounds", seqRounds); seqGap = o.optInt("seqGap", seqGap);
+        macroIndex = o.optInt("macroIndex", 0);
+        theme = o.optInt("theme", 0); startDelay = o.optInt("startDelay", startDelay);
+        volumeStop = o.optBoolean("volumeStop", volumeStop); showSpots = o.optBoolean("showSpots", showSpots);
+        vibrate = o.optBoolean("vibrate", vibrate); backToApp = o.optBoolean("backToApp", backToApp);
+        panelSize = o.optInt("panelSize", panelSize); panelX = o.optInt("panelX", -1); panelY = o.optInt("panelY", -1);
+        totalTaps = o.optLong("totalTaps", 0); seenIntro = o.optBoolean("seenIntro", false);
+        JSONArray a = o.optJSONArray("spots");
+        if (a != null) for (int i = 0; i < a.length(); i++) {
+            JSONObject p = a.getJSONObject(i);
+            Spot sp = new Spot(p.optInt("x"), p.optInt("y"));
+            sp.wait = p.optInt("wait", 100); sp.times = p.optInt("times", 1); sp.off = p.optBoolean("off");
+            spots.add(sp);
+        }
+        JSONArray m = o.optJSONArray("macros");
+        if (m != null) for (int i = 0; i < m.length(); i++) {
+            JSONObject mo = m.getJSONObject(i);
+            Macro mac = new Macro();
+            mac.name = mo.optString("name", "Macro " + (i + 1)); mac.repeat = mo.optInt("repeat", 1); mac.gap = mo.optInt("gap", 0);
+            JSONArray st = mo.optJSONArray("steps");
+            if (st != null) for (int j = 0; j < st.length(); j++) {
+                JSONObject so = st.getJSONObject(j);
+                int kind = so.optInt("k");
+                if (kind < 0 || kind >= KIND_NAMES.length) continue;   // a step kind from a newer version
+                Step s = new Step(); s.kind = kind;
+                s.x = so.optInt("x"); s.y = so.optInt("y"); s.x2 = so.optInt("x2"); s.y2 = so.optInt("y2");
+                s.ms = so.optInt("ms"); s.times = so.optInt("t", 1); s.off = so.optBoolean("off");
+                mac.steps.add(s);
+            }
+            macros.add(mac);
+        }
+    }
+
+    private JSONObject write() throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("mode", mode).put("interval", interval).put("unit", unit).put("randomMs", randomMs).put("tapType", tapType)
+         .put("pressMs", pressMs).put("holdMs", holdMs).put("spread", spread).put("clickX", clickX).put("clickY", clickY)
+         .put("stopMode", stopMode).put("stopCount", stopCount).put("stopSecs", stopSecs)
+         .put("seqRounds", seqRounds).put("seqGap", seqGap).put("macroIndex", macroIndex)
+         .put("theme", theme).put("startDelay", startDelay).put("volumeStop", volumeStop).put("showSpots", showSpots)
+         .put("vibrate", vibrate).put("backToApp", backToApp).put("panelSize", panelSize).put("panelX", panelX).put("panelY", panelY)
+         .put("totalTaps", totalTaps).put("seenIntro", seenIntro);
+        JSONArray a = new JSONArray();
+        for (Spot sp : spots) a.put(new JSONObject().put("x", sp.x).put("y", sp.y).put("wait", sp.wait).put("times", sp.times).put("off", sp.off));
+        o.put("spots", a);
+        JSONArray m = new JSONArray();
+        for (Macro mac : macros) {
+            JSONArray st = new JSONArray();
+            for (Step s : mac.steps)
+                st.put(new JSONObject().put("k", s.kind).put("x", s.x).put("y", s.y).put("x2", s.x2).put("y2", s.y2)
+                        .put("ms", s.ms).put("t", s.times).put("off", s.off));
+            m.put(new JSONObject().put("name", mac.name).put("repeat", mac.repeat).put("gap", mac.gap).put("steps", st));
+        }
+        o.put("macros", m);
+        return o;
+    }
+
+    // ---- macro text (copy / paste a macro as plain text) ----
+
+    static final String[] KIND_WORDS = { "tap", "double", "hold", "swipe", "wait", "back", "home", "recents", "notifications" };
+
+    static String toText(Macro m) {
+        StringBuilder b = new StringBuilder();
+        b.append("# Autoclicker macro: ").append(m.name).append('\n');
+        b.append("repeat ").append(m.repeat).append(' ').append(m.gap).append('\n');
+        for (Step s : m.steps) {
+            b.append(s.off ? "-" : "").append(KIND_WORDS[s.kind]);
+            switch (s.kind) {
+                case TAP: case DOUBLE: case HOLD: b.append(' ').append(s.x).append(' ').append(s.y).append(' ').append(s.ms); break;
+                case SWIPE: b.append(' ').append(s.x).append(' ').append(s.y).append(' ').append(s.x2).append(' ').append(s.y2).append(' ').append(s.ms); break;
+                case WAIT: b.append(' ').append(s.ms); break;
+                default: break;
+            }
+            if (s.times > 1) b.append(" x").append(s.times);
+            b.append('\n');
+        }
+        return b.toString();
+    }
+
+    /** Reads macro text. Returns null if no step could be read. */
+    static Macro fromText(String text) {
+        if (text == null) return null;
+        Macro m = new Macro();
+        for (String raw : text.split("\\r?\\n")) {
+            String line = raw.trim();
+            if (line.startsWith("# Autoclicker macro:")) { m.name = line.substring(20).trim(); continue; }
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            String[] w = line.split("\\s+");
+            try {
+                if (w[0].equals("repeat")) { m.repeat = Integer.parseInt(w[1]); if (w.length > 2) m.gap = Integer.parseInt(w[2]); continue; }
+                boolean off = w[0].startsWith("-");
+                String word = off ? w[0].substring(1) : w[0];
+                int kind = -1;
+                for (int i = 0; i < KIND_WORDS.length; i++) if (KIND_WORDS[i].equalsIgnoreCase(word)) kind = i;
+                if (kind < 0) continue;
+                Step s = new Step(kind); s.off = off;
+                List<Integer> n = new ArrayList<>();
+                for (int i = 1; i < w.length; i++) {
+                    if (w[i].startsWith("x")) s.times = Math.max(1, Integer.parseInt(w[i].substring(1)));
+                    else n.add(Integer.parseInt(w[i]));
+                }
+                if (kind == SWIPE && n.size() >= 4) { s.x = n.get(0); s.y = n.get(1); s.x2 = n.get(2); s.y2 = n.get(3); if (n.size() > 4) s.ms = n.get(4); }
+                else if (s.hasSpot() && n.size() >= 2) { s.x = n.get(0); s.y = n.get(1); if (n.size() > 2) s.ms = n.get(2); }
+                else if (kind == WAIT && n.size() >= 1) s.ms = n.get(0);
+                else if (s.hasSpot() || kind == WAIT) continue;
+                m.steps.add(s);
+            } catch (Exception ignored) { }
+        }
+        return m.steps.isEmpty() ? null : m;
+    }
+}

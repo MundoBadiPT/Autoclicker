@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Autoclicker</string>
+    <string name="service_summary">Taps, swipes and macros for you</string>
+    <string name="service_description">Autoclicker uses this to tap and swipe on the screen for you, and to show its floating panel over other apps. It does not read what is on your screen or what you type. While a run is going, pressing Volume Down stops it (you can turn this off in the app).</string>
+</resources>
