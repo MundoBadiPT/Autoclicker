@@ -210,6 +210,58 @@ namespace AC
                     case "check":
                         g.DrawLines(pen, new[] { new PointF(cx - h * 0.7f, cy), new PointF(cx - h * 0.2f, cy + h * 0.5f), new PointF(cx + h * 0.75f, cy - h * 0.5f) });
                         break;
+                    case "clock":
+                        g.DrawEllipse(pen, cx - h * 0.85f, cy - h * 0.85f, h * 1.7f, h * 1.7f);
+                        g.DrawLines(pen, new[] { new PointF(cx, cy - h * 0.5f), new PointF(cx, cy), new PointF(cx + h * 0.38f, cy + h * 0.22f) });
+                        break;
+                    case "play":
+                        g.FillPolygon(br, new[] { new PointF(cx - h * 0.5f, cy - h * 0.75f), new PointF(cx + h * 0.75f, cy), new PointF(cx - h * 0.5f, cy + h * 0.75f) });
+                        break;
+                    case "window":
+                        g.DrawRectangle(pen, cx - h * 0.85f, cy - h * 0.7f, h * 1.7f, h * 1.4f);
+                        g.DrawLine(pen, cx - h * 0.85f, cy - h * 0.3f, cx + h * 0.85f, cy - h * 0.3f);
+                        break;
+                    case "dice":
+                    {
+                        g.DrawRectangle(pen, cx - h * 0.78f, cy - h * 0.78f, h * 1.56f, h * 1.56f);
+                        float d = Math.Max(2f, h * 0.28f);
+                        foreach (var q in new[] { new PointF(cx - h * 0.38f, cy - h * 0.38f), new PointF(cx, cy), new PointF(cx + h * 0.38f, cy + h * 0.38f) })
+                            g.FillEllipse(br, q.X - d / 2f, q.Y - d / 2f, d, d);
+                        break;
+                    }
+                    case "hash":
+                        g.DrawLine(pen, cx - h * 0.25f, cy - h * 0.8f, cx - h * 0.4f, cy + h * 0.8f);
+                        g.DrawLine(pen, cx + h * 0.4f, cy - h * 0.8f, cx + h * 0.25f, cy + h * 0.8f);
+                        g.DrawLine(pen, cx - h * 0.75f, cy - h * 0.3f, cx + h * 0.8f, cy - h * 0.3f);
+                        g.DrawLine(pen, cx - h * 0.8f, cy + h * 0.3f, cx + h * 0.75f, cy + h * 0.3f);
+                        break;
+                    case "loop":
+                    {
+                        var rr = new RectangleF(cx - h * 0.75f, cy - h * 0.6f, h * 1.5f, h * 1.2f);
+                        g.DrawArc(pen, rr, 20, 300);
+                        float ax = cx + h * 0.72f, ay = cy - h * 0.2f;
+                        g.DrawLine(pen, ax, ay, ax + h * 0.12f, ay - h * 0.42f);
+                        g.DrawLine(pen, ax, ay, ax - h * 0.36f, ay - h * 0.16f);
+                        break;
+                    }
+                    case "branch":
+                        g.DrawLine(pen, cx - h * 0.8f, cy, cx - h * 0.1f, cy);
+                        g.DrawLines(pen, new[] { new PointF(cx + h * 0.8f, cy - h * 0.65f), new PointF(cx + h * 0.15f, cy - h * 0.65f), new PointF(cx - h * 0.1f, cy), new PointF(cx + h * 0.15f, cy + h * 0.65f), new PointF(cx + h * 0.8f, cy + h * 0.65f) });
+                        break;
+                    case "map":
+                        g.DrawPolygon(pen, new[] { new PointF(cx - h * 0.85f, cy - h * 0.6f), new PointF(cx - h * 0.3f, cy - h * 0.8f), new PointF(cx + h * 0.3f, cy - h * 0.6f), new PointF(cx + h * 0.85f, cy - h * 0.8f),
+                            new PointF(cx + h * 0.85f, cy + h * 0.6f), new PointF(cx + h * 0.3f, cy + h * 0.8f), new PointF(cx - h * 0.3f, cy + h * 0.6f), new PointF(cx - h * 0.85f, cy + h * 0.8f) });
+                        g.DrawLine(pen, cx - h * 0.3f, cy - h * 0.8f, cx - h * 0.3f, cy + h * 0.6f);
+                        g.DrawLine(pen, cx + h * 0.3f, cy - h * 0.6f, cx + h * 0.3f, cy + h * 0.8f);
+                        break;
+                    case "chevdown":
+                        g.DrawLines(pen, new[] { new PointF(cx - h * 0.55f, cy - h * 0.28f), new PointF(cx, cy + h * 0.28f), new PointF(cx + h * 0.55f, cy - h * 0.28f) });
+                        break;
+                    case "warn":
+                        g.DrawPolygon(pen, new[] { new PointF(cx, cy - h * 0.85f), new PointF(cx + h * 0.9f, cy + h * 0.7f), new PointF(cx - h * 0.9f, cy + h * 0.7f) });
+                        g.DrawLine(pen, cx, cy - h * 0.3f, cx, cy + h * 0.15f);
+                        g.FillEllipse(br, cx - w * 0.7f, cy + h * 0.38f, w * 1.4f, w * 1.4f);
+                        break;
                     case "pencil":
                         g.DrawPolygon(pen, new[] { new PointF(cx - h * 0.75f, cy + h * 0.75f), new PointF(cx - h * 0.7f, cy + h * 0.3f),
                             new PointF(cx + h * 0.4f, cy - h * 0.8f), new PointF(cx + h * 0.8f, cy - h * 0.4f), new PointF(cx - h * 0.3f, cy + h * 0.7f) });

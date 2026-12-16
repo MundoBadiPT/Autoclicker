@@ -42,23 +42,60 @@ namespace AC
         public bool Placed;
         /// <summary>Where the automatic layout put it (hand moves are kept as a nudge from here).</summary>
         public PointF Auto;
+        /// <summary>The small picture in its header (a Glyphs name).</summary>
+        public string Icon = "";
+        /// <summary>What's wrong with it (the same words as in the Macro tab), or empty.</summary>
+        public string Problem = "";
+        /// <summary>A block with steps inside: it can fold into one block (Folded: it is now).</summary>
+        public bool CanFold, Folded;
+        /// <summary>How many steps are inside a block.</summary>
+        public int Inside;
+        /// <summary>It has an on / off switch (Else and End rows go with their block).</summary>
+        public bool HasSwitch;
+        public FlowGraph Graph;
         public bool IsStep { get { return Step >= 0; } }
 
-        public PointF In { get { return new PointF(Box.Left, Box.Top + FlowGraph.HeadH + (Box.Height - FlowGraph.HeadH) / 2f); } }
+        /// <summary>Where wires come in: the left side (top when the graph goes down).</summary>
+        public PointF In
+        {
+            get
+            {
+                if (Graph != null && Graph.Vertical) return new PointF(Box.Left + Box.Width / 2f, Box.Top);
+                float hh = Graph == null ? 22 : Graph.HeadH;
+                return new PointF(Box.Left, Box.Top + hh + (Box.Height - hh) / 2f);
+            }
+        }
+
+        /// <summary>Where wire k leaves: down the right side (along the bottom when the graph goes down).</summary>
         public PointF Out(int k)
         {
             int n = Math.Max(1, Ports.Count);
-            float body = Box.Height - FlowGraph.HeadH;
-            return new PointF(Box.Right, Box.Top + FlowGraph.HeadH + body * (k + 0.5f) / n);
+            if (Graph != null && Graph.Vertical) return new PointF(Box.Left + Box.Width * (k + 0.5f) / n, Box.Bottom);
+            float hh = Graph == null ? 22 : Graph.HeadH;
+            float body = Box.Height - hh;
+            return new PointF(Box.Right, Box.Top + hh + body * (k + 0.5f) / n);
         }
+    }
+
+    /// <summary>How the graph is drawn: small blocks, top to bottom, and which blocks are folded (by step).</summary>
+    class FlowOptions
+    {
+        public bool Compact, Vertical;
+        public HashSet<int> Folded = new HashSet<int>();
     }
 
     class FlowGraph
     {
         public const int Start = -1, End = -2, Return = -3, Stop = -4, None = int.MinValue;
-        public const float NodeW = 176, NodeH = 58, HeadH = 22, PortH = 20, GapX = 70, GapY = 30;
-        /// <summary>The main line wraps when it gets wider than this (graph units).</summary>
+        /// <summary>Block sizes and the gaps between them (graph units). Compact blocks are smaller.</summary>
+        public float NodeW = 176, NodeH = 58, HeadH = 22, PortH = 20, GapX = 70, GapY = 30, PortW = 76;
+        /// <summary>Top to bottom (wires leave from the bottom) instead of left to right.</summary>
+        public bool Vertical;
+        public bool Compact;
+        /// <summary>The main line wraps when it gets longer than this (graph units).</summary>
         float wrapW = 1240;
+        HashSet<int> folded = new HashSet<int>();
+        int[] foldTop;
 
         public readonly List<FlowNode> Nodes = new List<FlowNode>();
         readonly Dictionary<int, FlowNode> byKey = new Dictionary<int, FlowNode>();
@@ -72,9 +109,13 @@ namespace AC
 
         // ---------------- building ----------------
 
-        public static FlowGraph Build(IList<MacroStep> steps, Func<int, string> slotName, float wrap = 1240)
+        public static FlowGraph Build(IList<MacroStep> steps, Func<int, string> slotName, float wrap = 1240, FlowOptions opt = null)
         {
-            var g = new FlowGraph { wrapW = Math.Max(NodeW * 2 + GapX, wrap) };
+            opt = opt ?? new FlowOptions();
+            var g = new FlowGraph { Vertical = opt.Vertical, Compact = opt.Compact, folded = opt.Folded ?? new HashSet<int>() };
+            if (opt.Compact) { g.NodeW = 142; g.NodeH = 42; g.HeadH = 19; g.PortH = 16; g.GapX = 54; g.GapY = 22; g.PortW = 62; }
+            if (opt.Vertical) { g.GapX = opt.Compact ? 28 : 38; g.GapY = opt.Compact ? 46 : 58; }
+            g.wrapW = Math.Max(g.LA * 2 + g.GA, wrap);
             g.Make(steps ?? new List<MacroStep>(), slotName);
             return g;
         }
@@ -84,29 +125,127 @@ namespace AC
             st = steps;
             n = steps.Count;
             sh = Logic.Build(steps);
+            FindFolds();
 
-            var start = Add(Start, "START", "Press Start to play", Theme.Accent2);
+            var start = Add(Start, "START", "Press Start to play", Theme.Accent2, "play");
             start.Ports.Add(new FlowPort { Label = "", Target = FallTo(0), InsertAt = 0 });
             for (int i = 0; i < n; i++)
             {
                 var s = st[i];
                 if (s.Kind == StepKind.End) continue;
                 if (s.Kind == StepKind.Branch && !(Logic.RT(s) == BranchType.ElseIf && sh.Open[i] >= 0)) continue;
-                var node = Add(i, Tag(s), Text(s, slotName), NodeColor(i));
+                if (foldTop[i] >= 0) continue;   // inside a folded block
+                var node = Add(i, Tag(s), Text(s, slotName), NodeColor(i), IconOf(s));
                 node.Off = s.Off;
                 node.Note = s.Note ?? "";
-                AddPorts(node, i);
+                node.HasSwitch = s.HasSwitch;
+                if (sh.IsOpener(i))
+                {
+                    node.Inside = Logic.Inside(st, sh, i);
+                    node.CanFold = node.Inside > 0;
+                    node.Folded = node.CanFold && folded.Contains(i);
+                }
+                if (node.Folded) FoldedPorts(node, i); else AddPorts(node, i);
             }
-            Add(End, "END", "Round done, starts again", Theme.Accent1);
+            Add(End, "END", "Round done, starts again", Theme.Accent1, "check");
+            // a wire into a folded block's inside goes to the folded block
+            foreach (var node in Nodes)
+                foreach (var p in node.Ports)
+                    if (p.Target >= 0 && p.Target < n && foldTop[p.Target] >= 0) p.Target = foldTop[p.Target];
             Layout();
         }
 
-        FlowNode Add(int key, string tag, string text, Color c)
+        FlowNode Add(int key, string tag, string text, Color c, string icon)
         {
-            var node = new FlowNode { Step = key, Tag = tag, Text = text, Color = c };
+            var node = new FlowNode { Step = key, Tag = tag, Text = text, Color = c, Icon = icon, Graph = this };
             Nodes.Add(node);
             byKey[key] = node;
             return node;
+        }
+
+        /// <summary>For each row: the outermost folded block it's hidden in (-1: it shows).</summary>
+        void FindFolds()
+        {
+            foldTop = new int[n];
+            for (int i = 0; i < n; i++)
+            {
+                int o = sh.Open[i];
+                int p = o >= 0 && o != i ? o : sh.Parent[i];   // Else / End rows: their block
+                int top = -1;
+                for (int guard = 0; p >= 0 && guard < n; guard++, p = sh.Parent[p])
+                    if (folded.Contains(p) && sh.IsOpener(p) && Logic.Inside(st, sh, p) > 0) top = p;
+                foldTop[i] = top;
+            }
+        }
+
+        /// <summary>The block a row shows in: itself, the folded block it's inside, or null when it isn't a block.</summary>
+        public FlowNode Shown(int key)
+        {
+            if (key >= 0 && key < n && foldTop != null && foldTop[key] >= 0) key = foldTop[key];
+            return Find(key);
+        }
+
+        /// <summary>A folded block: one wire out, past its End (Actions and Whenever go back where they were called).</summary>
+        void FoldedPorts(FlowNode node, int o)
+        {
+            if (IsSide(o)) { node.Ports.Add(P("back", Return, -1)); return; }
+            node.Ports.Add(P(Logic.IsLoop(Logic.BT(st[o])) ? "done" : "then", After(o), AfterAt(o)));
+        }
+
+        static string IconOf(MacroStep s)
+        {
+            switch (s.Kind)
+            {
+                case StepKind.Click: case StepKind.Move: case StepKind.Scroll: case StepKind.Drag: return "cursor";
+                case StepKind.Press: case StepKind.Hold: case StepKind.Down: case StepKind.Up: case StepKind.Type: return "keyboard";
+                case StepKind.Wait: return "clock";
+                case StepKind.WaitColor: return "eye";
+                case StepKind.WaitImage: return "image";
+                case StepKind.WaitWindow: return "window";
+                case StepKind.Repeat: return "loop";
+                case StepKind.If: return "branch";
+                case StepKind.Counter: return "hash";
+                case StepKind.FindAny: return "search";
+                case StepKind.RunMacro: return "play";
+                case StepKind.SetVar: return "pencil";
+                case StepKind.ReadNumber: return "hash";
+                case StepKind.Screenshot: return "image";
+                case StepKind.Jump: return "right";
+                case StepKind.Call: return "play";
+                case StepKind.Branch: return "branch";
+                case StepKind.Block:
+                    switch (Logic.BT(s))
+                    {
+                        case BlockType.If: return "branch";
+                        case BlockType.Loop: case BlockType.While: case BlockType.Until: return "loop";
+                        case BlockType.WaitUntil: return "clock";
+                        case BlockType.Random: return "dice";
+                        case BlockType.Choose: return "list";
+                        case BlockType.Try: return "check";
+                        case BlockType.Action: return "bookmark";
+                        case BlockType.Whenever: return "eye";
+                        case BlockType.Idle: return "clock";
+                    }
+                    break;
+            }
+            return "more";
+        }
+
+        /// <summary>Which of a block's wires a move of the run from it to step <paramref name="to"/> went along (-1: none).</summary>
+        public int PortTo(FlowNode from, int to)
+        {
+            if (from == null) return -1;
+            var b = to == Start ? Find(Start) : Shown(to);
+            if (b == from && from.IsStep && b.Step != to) return -1;   // inside the same folded block
+            int bk = b == null ? None : b.Step;
+            for (int k = 0; k < from.Ports.Count; k++) if (from.Ports[k].Target == bk) return k;
+            // the round ended, or it went back to where an Action was called
+            for (int k = 0; k < from.Ports.Count; k++)
+            {
+                int t = from.Ports[k].Target;
+                if (t == End || t == Return || t == Stop || t == Start) return k;
+            }
+            return from.Ports.Count == 1 ? 0 : -1;
         }
 
         static string Tag(MacroStep s)
@@ -344,14 +483,23 @@ namespace AC
         // and the steps after the block carry on to the right of its widest path. The main line wraps into
         // new lines when it gets long. Actions and Whenever blocks get their own lines at the bottom.
 
-        abstract class Item { public float W, H; }
+        abstract class Item { public float W, H; }   // W: length along the line, H: room across it
         sealed class One : Item { public FlowNode Node; }
         sealed class Arm { public FlowNode Head; public List<Item> Seq; }
         sealed class Blk : Item { public FlowNode Node; public List<Arm> Arms = new List<Arm>(); }
 
-        static float Height(FlowNode node) { return Math.Max(NodeH, HeadH + 8 + node.Ports.Count * PortH); }
+        /// <summary>A block's real size.</summary>
+        float BoxW(FlowNode node) { return Vertical ? Math.Max(NodeW, node.Ports.Count * PortW) : NodeW; }
+        float BoxH(FlowNode node) { return Vertical ? NodeH : Math.Max(NodeH, HeadH + 8 + node.Ports.Count * PortH); }
+        /// <summary>Along the line (the same for every block), and across it.</summary>
+        float LA { get { return Vertical ? NodeH : NodeW; } }
+        float CA(FlowNode node) { return Vertical ? BoxW(node) : BoxH(node); }
+        float MinC { get { return Vertical ? NodeW : NodeH; } }
+        /// <summary>The gap between blocks along the line, and between lines / paths.</summary>
+        float GA { get { return Vertical ? GapY : GapX; } }
+        float GC { get { return Vertical ? GapX : GapY; } }
 
-        List<Item> Seq(int from, int to, List<Blk> side)
+        List<Item> Seq(int from, int to, List<Item> side)
         {
             var list = new List<Item>();
             int i = from;
@@ -360,7 +508,8 @@ namespace AC
                 var s = st[i];
                 if (sh.IsOpener(i))
                 {
-                    var b = MakeBlock(i, side);
+                    var node = Find(i);
+                    Item b = node != null && node.Folded ? (Item)new One { Node = node } : MakeBlock(i, side);
                     if (IsSide(i)) side.Add(b); else list.Add(b);
                     i = Math.Min(n, sh.End[i]) + 1;
                     continue;
@@ -375,7 +524,7 @@ namespace AC
             return list;
         }
 
-        Blk MakeBlock(int o, List<Blk> side)
+        Blk MakeBlock(int o, List<Item> side)
         {
             var b = new Blk { Node = Find(o) };
             int e = Math.Min(n, sh.End[o]);
@@ -396,7 +545,7 @@ namespace AC
 
         void Layout()
         {
-            var side = new List<Blk>();
+            var side = new List<Item>();
             var main = Seq(0, n, side);
             main.Insert(0, new One { Node = Find(Start) });
             main.Add(new One { Node = Find(End) });
@@ -406,62 +555,68 @@ namespace AC
             foreach (var it in main)
             {
                 Measure(it);
-                if (x > 0 && x + it.W > wrapW) { x = 0; y += lineH + GapY * 2; lineH = 0; }
+                if (x > 0 && x + it.W > wrapW) { x = 0; y += lineH + GC * 2; lineH = 0; }
                 Place(it, x, y);
-                x += it.W + GapX;
+                x += it.W + GA;
                 lineH = Math.Max(lineH, it.H);
             }
-            y += lineH + GapY * 2.5f;
+            y += lineH + GC * 2.5f;
             // Actions and Whenever blocks, each on its own line
             foreach (var b in side)
             {
                 Measure(b);
                 Place(b, 0, y);
-                y += b.H + GapY * 2;
+                y += b.H + GC * 2;
             }
             Bounds = RectangleF.Empty;
             foreach (var node in Nodes) { node.Auto = node.Box.Location; Bounds = Bounds.IsEmpty ? node.Box : RectangleF.Union(Bounds, node.Box); }
         }
 
-        /// <summary>Else if blocks sit in a column right of their If; then every path's steps start one column further.</summary>
-        static float ArmX(Blk b) { return NodeW + GapX + (b.Arms.Any(a => a.Head != null) ? NodeW + GapX : 0); }
+        /// <summary>Else if blocks sit in a column after their If; then every path's steps start one column further.</summary>
+        float ArmX(Blk b) { return LA + GA + (b.Arms.Any(a => a.Head != null) ? LA + GA : 0); }
 
-        static void Measure(Item it)
+        void Measure(Item it)
         {
             var one = it as One;
-            if (one != null) { it.W = NodeW; it.H = Height(one.Node); return; }
+            if (one != null) { it.W = LA; it.H = CA(one.Node); return; }
             var b = (Blk)it;
             float w = 0, h = 0;
             foreach (var a in b.Arms)
             {
                 float sw = 0, shh = 0;
-                foreach (var x in a.Seq) { Measure(x); sw += x.W + GapX; shh = Math.Max(shh, x.H); }
-                if (a.Seq.Count > 0) sw -= GapX;
-                float rowH = Math.Max(shh, a.Head != null ? Height(a.Head) : 0);
-                if (h == 0) rowH = Math.Max(rowH, b.Node != null ? Height(b.Node) : NodeH);
-                rowH = Math.Max(rowH, NodeH);
-                h += (h > 0 ? GapY : 0) + rowH;
+                foreach (var x in a.Seq) { Measure(x); sw += x.W + GA; shh = Math.Max(shh, x.H); }
+                if (a.Seq.Count > 0) sw -= GA;
+                float rowH = Math.Max(shh, a.Head != null ? CA(a.Head) : 0);
+                if (h == 0) rowH = Math.Max(rowH, b.Node != null ? CA(b.Node) : MinC);
+                rowH = Math.Max(rowH, MinC);
+                h += (h > 0 ? GC : 0) + rowH;
                 w = Math.Max(w, sw);
             }
-            b.W = ArmX(b) + Math.Max(w, NodeW * 0.4f);
-            b.H = Math.Max(h, b.Node != null ? Height(b.Node) : NodeH);
+            b.W = ArmX(b) + Math.Max(w, LA * 0.4f);
+            b.H = Math.Max(h, b.Node != null ? CA(b.Node) : MinC);
         }
 
-        static void Place(Item it, float x, float y)
+        /// <summary>Sets a block's box from its place along (a) and across (c) the line.</summary>
+        void Put(FlowNode node, float a, float c)
+        {
+            node.Box = Vertical ? new RectangleF(c, a, BoxW(node), BoxH(node)) : new RectangleF(a, c, BoxW(node), BoxH(node));
+        }
+
+        void Place(Item it, float x, float y)
         {
             var one = it as One;
-            if (one != null) { one.Node.Box = new RectangleF(x, y, NodeW, Height(one.Node)); return; }
+            if (one != null) { Put(one.Node, x, y); return; }
             var b = (Blk)it;
-            if (b.Node != null) b.Node.Box = new RectangleF(x, y, NodeW, Height(b.Node));
+            if (b.Node != null) Put(b.Node, x, y);
             float ry = y, ax = x + ArmX(b);
             foreach (var a in b.Arms)
             {
-                if (a.Head != null) a.Head.Box = new RectangleF(x + NodeW + GapX, ry, NodeW, Height(a.Head));
+                if (a.Head != null) Put(a.Head, x + LA + GA, ry);
                 float cx = ax, rowH = 0;
-                foreach (var s in a.Seq) { Place(s, cx, ry); cx += s.W + GapX; rowH = Math.Max(rowH, s.H); }
-                rowH = Math.Max(rowH, a.Head != null ? Height(a.Head) : 0);
-                if (ry == y) rowH = Math.Max(rowH, b.Node != null ? Height(b.Node) : NodeH);
-                ry += Math.Max(rowH, NodeH) + GapY;
+                foreach (var s in a.Seq) { Place(s, cx, ry); cx += s.W + GA; rowH = Math.Max(rowH, s.H); }
+                rowH = Math.Max(rowH, a.Head != null ? CA(a.Head) : 0);
+                if (ry == y) rowH = Math.Max(rowH, b.Node != null ? CA(b.Node) : MinC);
+                ry += Math.Max(rowH, MinC) + GC;
             }
         }
 

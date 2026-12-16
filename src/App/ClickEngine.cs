@@ -1117,6 +1117,7 @@ namespace AC
                     var st = steps[idx];
                     current = frames.Count == 0 ? idx : callAt;
                     liveTop = frames.Count == 0;
+                    if (frames.Count == 0) Hop(idx, st);
                     stepFailed = false;   // inside another macro: show the step that plays it
                     stepNote = null;
                     if (debugOn && Mine && !st.Off)   // turned-off steps are skipped without stopping

@@ -63,8 +63,53 @@ namespace AC
 
         static void ResetLive()
         {
-            lock (liveLock) { liveChips.Clear(); liveTaken.Clear(); decisions.Clear(); varsShared.Clear(); }
+            lock (liveLock) { liveChips.Clear(); liveTaken.Clear(); decisions.Clear(); varsShared.Clear(); hopCounts.Clear(); hopTrail.Clear(); hopPrev = -1; }
             Interlocked.Increment(ref liveVersion);
+            Interlocked.Increment(ref hopVersion);
+        }
+
+        // ---- Beta tab: which way the run went (graph wire counters and the glowing trail)
+
+        /// <summary>One move of the run from a step to the next one it played (From -1: the run started).</summary>
+        public struct FlowHop { public int From, To, At; }
+        static readonly Dictionary<long, int> hopCounts = new Dictionary<long, int>();   // (from << 32 | to) -> times
+        static readonly List<FlowHop> hopTrail = new List<FlowHop>();                     // the newest last
+        static int hopPrev = -1, hopVersion;
+
+        /// <summary>Changes every time the run moves on to another step.</summary>
+        public static int HopVersion { get { return Volatile.Read(ref hopVersion); } }
+
+        public static long HopKey(int from, int to) { return ((long)from << 32) | (uint)to; }
+
+        /// <summary>How often the run went from each step to each next one, and its last moves (oldest first).</summary>
+        public static void Hops(out Dictionary<long, int> counts, out FlowHop[] trail)
+        {
+            lock (liveLock) { counts = new Dictionary<long, int>(hopCounts); trail = hopTrail.ToArray(); }
+        }
+
+        /// <summary>Forgets the counts (the graph's "Clear counters").</summary>
+        public static void ClearHops()
+        {
+            lock (liveLock) { hopCounts.Clear(); hopTrail.Clear(); }
+            Interlocked.Increment(ref hopVersion);
+        }
+
+        /// <summary>The macro you started moved on to step i (its own steps only, not ones played by Run macro).</summary>
+        static void Hop(int i, MacroStep st)
+        {
+            if (!Mine) return;
+            if (st.Kind == StepKind.End || (st.Kind == StepKind.Branch && Logic.RT(st) != BranchType.ElseIf)) return;   // not blocks in the graph
+            lock (liveLock)
+            {
+                long k = HopKey(hopPrev, i);
+                int c;
+                hopCounts.TryGetValue(k, out c);
+                hopCounts[k] = c + 1;
+                hopTrail.Add(new FlowHop { From = hopPrev, To = i, At = Environment.TickCount });
+                if (hopTrail.Count > 32) hopTrail.RemoveAt(0);
+                hopPrev = i;
+            }
+            Interlocked.Increment(ref hopVersion);
         }
 
         [ThreadStatic] static bool liveTop;   // the step running belongs to the macro you started (not one played by Run macro)
