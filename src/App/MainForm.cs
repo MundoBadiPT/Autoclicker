@@ -108,7 +108,12 @@ namespace AC
             int y = 0;
             for (var x = c; x != null && x != Content; x = x.Parent) y += x.Top;
             if (y < scroll) scroll = Math.Max(0, y - Theme.S(40));
-            else if (y + c.Height > scroll + Height) scroll = y + c.Height - Height + Theme.S(40);
+            else
+            {
+                // (a card taller than the view: its title row is what matters)
+                int h = c is Card ? Theme.S(44) : c.Height;
+                if (y + h > scroll + Height) scroll = y + h - Height + Theme.S(40);
+            }
             PlaceContent();
         }
 
@@ -228,7 +233,9 @@ namespace AC
         Card cardHotkeys;
         TextLabel hkHint;
         int slotRowsShown = Settings.OldSlotCount;   // macro hotkey rows the Settings page has room for now
-        const int SettingsBaseHeight = 1812 - 34 + 36 * (Settings.OldSlotCount - 4) + 36 + 98 + 44;   // shorter theme row, + session hotkey row, + Portable card, + Keep awake row
+        const int SettingsBaseHeight = 1812 - 34 + 36 * (Settings.OldSlotCount - 4) + 36 + 98 + 44 + 44;   // shorter theme row, + session hotkey row, + Portable card, + Keep awake row, + daily backup row
+        InfoLabel autoBackupInfo;
+        ToggleSwitch tglAutoBackup;
         int forceSlotRow = -1;                       // a macro whose hotkey row shows even if it's unused (you're giving it a key)
 
         /// <summary>
@@ -279,7 +286,7 @@ namespace AC
         // Settings tab: sounds, hotkeys, auto-load
         ToggleSwitch tglSoundFound, tglSoundDone, tglAutoLoad, tglBgCheck;
         KeyCapture kcStart, kcFixed, kcAdd, kcPause, capturing;
-        IconButton btnMini, btnHelp;
+        IconButton btnMini, btnHelp, btnSearch;
         bool tutorialPending;
         PillButton btnPresets;
         ToggleSwitch tglFailsafe, tglRapidGuard;
@@ -378,6 +385,7 @@ namespace AC
             var bgSync = new System.Windows.Forms.Timer { Interval = 3 * 60 * 1000 };
             bgSync.Tick += (s, e) => { bgSync.Stop(); bgSync.Dispose(); SyncBgCheck(); };
             bgSync.Start();
+            StartAutoBackups();
             Theme.UseTheme(cfg.ThemeIdx);
             Theme.UseAccent(cfg.Accent);
             Theme.IconColors = cfg.IconColors();
@@ -398,11 +406,15 @@ namespace AC
             titleIcon = Theme.AppBitmap(Theme.S(20));
             shownIconKey = Theme.LogoKey;
 
+            Log.Mark("setup");
             BuildUi();
+            Log.Mark("ui");
             ApplyAll();
+            Log.Mark("apply");
             RestoreWindowSize();
             PlaceWindow();
             InitZoom();
+            Log.Mark("place");
 
             tray.IsRunning = () => ClickEngine.IsRunning;
             tray.StartKey = () => Settings.KeyName(cfg.HkStart);
@@ -496,6 +508,7 @@ namespace AC
             if (cfg.Mini) BeginInvoke(new Action(EnterMini));
             SyncShortcutIcons();   // an update puts the shortcuts back to the exe's icon: give them yours again
             if (!ClickEngine.IsRunning) RescaleForScreens();
+            BeginInvoke(new Action(() => Log.MarksDone()));   // after the first paint
         }
 
         void OnScreensChanged(object sender, EventArgs e)
@@ -681,12 +694,15 @@ namespace AC
             btnHelp = Put(new IconButton { Glyph = IconButton.Kind.Help }, W - 276, 0, 46, 40);
             btnHelp.Pressed += (s, e) => ShowTutorial();
             tips.SetToolTip(btnHelp, "Tutorial: what each part does");
-            themeChip = Put(new ThemeChip(), W - 390, 8, 108, 28);
+            btnSearch = Put(new IconButton { Glyph = IconButton.Kind.Search }, W - 322, 0, 46, 40);
+            btnSearch.Pressed += (s, e) => ShowQuickSearch();
+            tips.SetToolTip(btnSearch, "Quick search (Ctrl+K): find any setting, macro, session or action");
+            themeChip = Put(new ThemeChip(), W - 436, 8, 108, 28);
             themeChip.AccessibleName = "Theme";
             themeChip.Pressed += (s, e) => ShowThemeMenu();
             tips.SetToolTip(themeChip, "Theme: pick a look (more in Settings)");
-            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 488, 9, 94, 26);
-            titleRight.AddRange(new Control[] { btnClose, btnMax, btnMin, btnPin, btnMini, btnHelp, themeChip, btnUpdateBadge });
+            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 534, 9, 94, 26);
+            titleRight.AddRange(new Control[] { btnClose, btnMax, btnMin, btnPin, btnMini, btnHelp, btnSearch, themeChip, btnUpdateBadge });
             btnUpdateBadge.Visible = false;
             zoomBadge = Put(new ZoomBadge(), 262, 9, 120, 26);
             btnUpdateBadge.Pressed += (s, e) => ShowUpdate();
@@ -1278,18 +1294,23 @@ namespace AC
             auto.Add(new InfoLabel { Title = "Auto-load linked sessions", Sub = "Loads a session when its linked app comes to the front." }, 16, 34, 380, 40);
             tglAutoLoad = auto.Add(new ToggleSwitch(), 412, 42, 44, 24);
 
-            var data = At(pg, new Card { Title = "BACKUP" }, 0, 1602 + slotRows, 472, 86, Theme.Bg);
+            var data = At(pg, new Card { Title = "BACKUP" }, 0, 1602 + slotRows, 472, 130, Theme.Bg);
             data.Add(new InfoLabel { Title = "Back up everything", Sub = "Sessions, pictures and settings in one file." }, 16, 34, 240, 40);
+            autoBackupInfo = data.Add(new InfoLabel { Title = "Back up by itself every day", Sub = "" }, 16, 78, 380, 40);
+            tglAutoBackup = data.Add(new ToggleSwitch(), 412, 86, 44, 24);
+            tglAutoBackup.Changed += (s, e) => { if (applying) return; cfg.AutoBackup = tglAutoBackup.Checked; cfg.Save(); if (cfg.AutoBackup) AutoBackupIfDue(); };
+            tips.SetToolTip(tglAutoBackup, "Once a day it saves a backup in the Backups folder and keeps the last 7. Restore shows them first.");
+            UpdateBackupInfo();
             btnBackup = data.Add(new PillButton { Text = "Back up", Icon = "down" }, 258, 40, 96, 30);
             btnRestore = data.Add(new PillButton { Text = "Restore", Icon = "undo" }, 360, 40, 96, 30);
             btnBackup.FontPx = btnRestore.FontPx = 12f;
             btnBackup.Pressed += (s, e) => BackupAll();
-            btnRestore.Pressed += (s, e) => RestoreAll();
+            btnRestore.Pressed += (s, e) => ShowRestoreMenu();
             tips.SetToolTip(btnBackup, "Saves a .zip you can keep, or move to another PC");
-            tips.SetToolTip(btnRestore, "Loads a backup. Your current data is backed up first, just in case.");
+            tips.SetToolTip(btnRestore, "Loads a backup (your daily ones are listed first). Your current data is backed up first, just in case.");
 
-            BuildPortableCard(pg, 1700 + slotRows);
-            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1798 + slotRows, 472, 244, Theme.Bg);
+            BuildPortableCard(pg, 1744 + slotRows);
+            var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 1842 + slotRows, 472, 244, Theme.Bg);
             upd.Add(new InfoLabel { Title = "Check for updates", Sub = "Always asks first. Never stops a run." }, 16, 34, 200, 40);
             segUpdateEvery = upd.Add(new Segmented("30 min", "1 hour", "1 day", "Never") { FontPx = 11.5f }, 216, 38, 240, 32);
             segUpdateEvery.Changed += (s, e) =>
@@ -1359,7 +1380,7 @@ namespace AC
             { "HOTKEYS", "hotkey keys shortcut key f6 f7 f8 f9 record macro play slot session next cycle switch" },
             { "WHILE RUNNING", "pause away alt tab badge overlay status failsafe emergency stop corner crash game closes mouse touch sleep awake screen off power overnight" },
             { "SESSIONS", "auto load linked session" },
-            { "BACKUP", "backup restore export save zip copy move pc" },
+            { "BACKUP", "backup restore export save zip copy move pc daily automatic auto every day" },
             { "PORTABLE", "portable usb stick copy folder next to exe" },
             { "UPDATES", "update updates version logs log bug report changelog privacy github tutorial help closed background task notification skip" },
         };
@@ -1411,7 +1432,7 @@ namespace AC
                     else if (ib != null)
                         name = ib.Glyph == IconButton.Kind.Close ? "Close" : ib.Glyph == IconButton.Kind.Minimize ? "Minimize"
                              : ib.Glyph == IconButton.Kind.Pin ? "Always on top" : ib.Glyph == IconButton.Kind.Mini ? "Mini mode"
-                             : ib.Glyph == IconButton.Kind.Help ? "Tutorial" : "Expand";
+                             : ib.Glyph == IconButton.Kind.Help ? "Tutorial" : ib.Glyph == IconButton.Kind.Search ? "Quick search" : "Expand";
                     else if (tl != null && tl.IsLink) name = tl.Text;
                     else if (c is ToggleSwitch || c is Stepper || c is Segmented || c is KeyCapture || c is InputBox)
                         name = LabelFor(c);
@@ -1984,6 +2005,7 @@ namespace AC
             tglAway.Checked = cfg.PauseAway;
             tglFailsafe.Checked = cfg.Failsafe;
             tglKeepAwake.Checked = cfg.KeepAwake;
+            applying = true; tglAutoBackup.Checked = cfg.AutoBackup; applying = false;
             tglRapidGuard.Checked = cfg.RapidGuard;
             tglAwayK.Checked = cfg.PauseAway;
             tglOverlay.Checked = cfg.Overlay;
@@ -3072,12 +3094,35 @@ namespace AC
             Flash(msg + (from.Count > 0 ? "" : ". Nothing more to " + (msg == "Undone" ? "undo" : "redo")));
         }
 
+        /// <summary>Tab and Shift+Tab: after the focus moves, scroll the page so the focused control is in view.</summary>
+        protected override bool ProcessDialogKey(Keys keyData)
+        {
+            bool r = base.ProcessDialogKey(keyData);
+            if ((keyData & Keys.KeyCode) == Keys.Tab) RevealFocus();
+            return r;
+        }
+
+        void RevealFocus()
+        {
+            Control c = ActiveControl;
+            while (c is ContainerControl && ((ContainerControl)c).ActiveControl != null) c = ((ContainerControl)c).ActiveControl;
+            if (c == null) return;
+            for (var p = c.Parent; p != null; p = p.Parent)
+            {
+                var sp = p as ScrollPanel;
+                if (sp == null) continue;
+                sp.ScrollIntoView(c);
+                break;
+            }
+        }
+
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             // Ctrl+1..7 switch tabs, Ctrl+S saves the session, F1 opens the tutorial
             if ((keyData & Keys.Modifiers) == Keys.Control)
             {
                 Keys k = keyData & Keys.KeyCode;
+                if (k == Keys.K && capturing == null && stepCap == null && !recording) { ShowQuickSearch(); return true; }
                 int t = k >= Keys.D1 && k <= Keys.D7 ? k - Keys.D1 : k >= Keys.NumPad1 && k <= Keys.NumPad7 ? k - Keys.NumPad1 : -1;
                 if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); FollowTab(t); return true; }
                 if (capturing == null && stepCap == null)
@@ -4591,10 +4636,10 @@ namespace AC
             catch (Exception ex) { Log.Error(ex, "backup"); Flash("Couldn't save the backup: " + ex.Message); }
         }
 
-        void RestoreAll()
+        void RestoreAll(string path = null)
         {
             if (ClickEngine.IsRunning || recording) { Flash("Stop the run first, then restore"); return; }
-            string path;
+            if (path == null)
             using (var d = new OpenFileDialog
             {
                 Title = "Restore a backup",

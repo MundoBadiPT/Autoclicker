@@ -516,6 +516,8 @@ namespace AC
         public int Tours = 0;   // guided tours: 1 Macro invite shown, 2 Image invite shown, 4 Macro tour finished, 8 Image tour finished
         public bool Failsafe = true;
         public bool KeepAwake = true;    // the PC doesn't sleep (and the screen stays on) while a run is going
+        public bool AutoBackup = true;   // a backup zip in the Backups folder once a day (the last 7 are kept)
+        public string LastAutoBackup = "";   // UTC time of the last daily backup
         public bool RapidGuard = true;   // crash guard for very fast runs
         public int Tab = 0;
         public int WinX = int.MinValue, WinY = int.MinValue;
@@ -700,6 +702,8 @@ namespace AC
                     case "glide": if (isInt) Glide = Math.Max(0, Math.Min(3, n)); break;
                     case "screens": ScrLayout = v; break;
                     case "keepAwake": KeepAwake = v == "1"; break;
+                    case "autoBackup": AutoBackup = v == "1"; break;
+                    case "lastAutoBackup": LastAutoBackup = v; break;
                     case "breakOn": BreakOn = v == "1"; break;
                     case "breakEvery": if (isDbl && d >= 1 && d <= 1440) BreakEveryMin = d; break;
                     case "breakFor": if (isDbl && d >= 0.25 && d <= 240) BreakForMin = d; break;
@@ -985,7 +989,7 @@ namespace AC
                 lines.AddRange(new[]
                 {
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
-                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "keepAwake=" + (KeepAwake ? 1 : 0), "rapidGuard=" + (RapidGuard ? 1 : 0),
+                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "keepAwake=" + (KeepAwake ? 1 : 0), "autoBackup=" + (AutoBackup ? 1 : 0), "lastAutoBackup=" + LastAutoBackup, "rapidGuard=" + (RapidGuard ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,

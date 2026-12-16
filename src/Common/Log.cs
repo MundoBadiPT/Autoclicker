@@ -19,6 +19,32 @@ namespace AC
 
         public static void Info(string text) { Write("INFO ", text); }
 
+        // ---- startup timing: each Mark notes how long the step since the last one took ----
+        static readonly System.Diagnostics.Stopwatch startClock = System.Diagnostics.Stopwatch.StartNew();
+        static readonly System.Collections.Generic.List<string> marks = new System.Collections.Generic.List<string>();
+        static long lastMark;
+        static bool marksDone;
+
+        /// <summary>Notes that a startup step just finished ("settings", "window"...).</summary>
+        public static void Mark(string step)
+        {
+            if (marksDone) return;
+            long now = startClock.ElapsedMilliseconds;
+            marks.Add(step + " " + (now - lastMark));
+            lastMark = now;
+        }
+
+        /// <summary>The window is on screen: writes one line with the whole startup time and its steps.</summary>
+        public static string MarksDone()
+        {
+            if (marksDone) return null;
+            Mark("shown");
+            marksDone = true;
+            string line = "Startup took " + startClock.ElapsedMilliseconds + " ms (" + string.Join(", ", marks) + ")";
+            Info(line);
+            return line;
+        }
+
         public static void Error(Exception ex, string where)
         {
             Write("ERROR", (where ?? "") + ": " + (ex == null ? "unknown error" : ex.ToString()));

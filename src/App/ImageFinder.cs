@@ -123,16 +123,52 @@ namespace AC
             try
             {
                 Directory.CreateDirectory(Folder);
-                LoadTree(Folder, "", 0, list, known);
+                var found = new List<KeyValuePair<string, string>>();   // file, folder
+                ListTree(Folder, "", 0, found);
+                // New or changed pictures are read on all CPU cores at once (startup with many pictures was slow);
+                // the list keeps the folder order either way.
+                var slots = new Template[found.Count];
+                var todo = new List<int>();
+                for (int i = 0; i < found.Count; i++)
+                {
+                    string f = found[i].Key;
+                    var fi = new FileInfo(f);
+                    Template t;
+                    if (known.TryGetValue(f, out t) && t.Stamp == fi.LastWriteTimeUtc && t.Len == fi.Length && t.Thumb != null) slots[i] = t;
+                    else todo.Add(i);
+                }
+                if (todo.Count > 3)
+                    System.Threading.Tasks.Parallel.ForEach(todo, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount)) },
+                        i => slots[i] = LoadStamped(found[i].Key));
+                else foreach (int i in todo) slots[i] = LoadStamped(found[i].Key);
+                for (int i = 0; i < found.Count; i++)
+                    if (slots[i] != null) { slots[i].Group = found[i].Value; list.Add(slots[i]); }
             }
             catch { }
             return list;
         }
 
-        /// <summary>A folder's pictures, then the folders inside it (Hidden keeps only its own pictures, as before).</summary>
-        static void LoadTree(string dir, string group, int depth, List<Template> list, Dictionary<string, Template> known)
+        static Template LoadStamped(string f)
         {
-            LoadFrom(dir, group, list, known);
+            try
+            {
+                var fi = new FileInfo(f);
+                var t = Load(f);
+                if (t != null) { t.Stamp = fi.LastWriteTimeUtc; t.Len = fi.Length; }
+                return t;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>A folder's pictures, then the folders inside it (Hidden keeps only its own pictures, as before).</summary>
+        static void ListTree(string dir, string group, int depth, List<KeyValuePair<string, string>> found)
+        {
+            try
+            {
+                foreach (var f in Directory.GetFiles(dir).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                    if (Exts.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())) found.Add(new KeyValuePair<string, string>(f, group));
+            }
+            catch { }
             if (depth >= MaxDepth || group == HiddenGroup) return;
             try
             {
@@ -140,29 +176,7 @@ namespace AC
                 {
                     if ((new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) != 0) continue;   // no loops through links
                     string n = System.IO.Path.GetFileName(d);
-                    LoadTree(d, group.Length == 0 ? n : group + "\\" + n, depth + 1, list, known);
-                }
-            }
-            catch { }
-        }
-
-        static void LoadFrom(string dir, string group, List<Template> list, Dictionary<string, Template> known)
-        {
-            try
-            {
-                foreach (var f in Directory.GetFiles(dir).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-                {
-                    if (!Exts.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())) continue;
-                    var fi = new FileInfo(f);
-                    Template t;
-                    if (known.TryGetValue(f, out t) && t.Stamp == fi.LastWriteTimeUtc && t.Len == fi.Length && t.Thumb != null)
-                    {
-                        t.Group = group;
-                        list.Add(t);
-                        continue;
-                    }
-                    t = Load(f);
-                    if (t != null) { t.Group = group; t.Stamp = fi.LastWriteTimeUtc; t.Len = fi.Length; list.Add(t); }
+                    ListTree(d, group.Length == 0 ? n : group + "\\" + n, depth + 1, found);
                 }
             }
             catch { }
