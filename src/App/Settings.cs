@@ -259,6 +259,45 @@ namespace AC
         }
     }
 
+    /// <summary>A macro's own run limits. 0 = no limit. The Click tab's limits still count: whichever comes first stops the run.</summary>
+    class SlotLimit
+    {
+        public int Rounds;      // stop after this many rounds
+        public double Minutes;  // stop after running this long
+        public int Finds;       // stop after this many pictures were found
+        public bool IsNone { get { return Rounds <= 0 && Minutes <= 0 && Finds <= 0; } }
+        public SlotLimit Clone() { return (SlotLimit)MemberwiseClone(); }
+
+        public string Save()
+        {
+            var I = CultureInfo.InvariantCulture;
+            return Rounds.ToString(I) + "," + Minutes.ToString(I) + "," + Finds.ToString(I);
+        }
+
+        public static SlotLimit Parse(string v)
+        {
+            var l = new SlotLimit();
+            var f = (v ?? "").Split(',');
+            var I = CultureInfo.InvariantCulture;
+            int n; double d;
+            if (f.Length > 0 && int.TryParse(f[0], NumberStyles.Integer, I, out n)) l.Rounds = Math.Max(0, Math.Min(10000000, n));
+            if (f.Length > 1 && double.TryParse(f[1], NumberStyles.Float, I, out d)) l.Minutes = Math.Max(0, Math.Min(10080, d));
+            if (f.Length > 2 && int.TryParse(f[2], NumberStyles.Integer, I, out n)) l.Finds = Math.Max(0, Math.Min(10000000, n));
+            return l;
+        }
+
+        /// <summary>"stops after 5 rounds or 10 min", "" when there are none.</summary>
+        public string Text()
+        {
+            var parts = new List<string>();
+            var c = CultureInfo.CurrentCulture;
+            if (Rounds > 0) parts.Add(Rounds.ToString("#,##0", c) + (Rounds == 1 ? " round" : " rounds"));
+            if (Minutes > 0) parts.Add(Minutes.ToString("0.#", c) + " min");
+            if (Finds > 0) parts.Add(Finds.ToString("#,##0", c) + (Finds == 1 ? " picture found" : " pictures found"));
+            return parts.Count == 0 ? "" : "stops after " + string.Join(" or ", parts);
+        }
+    }
+
     /// <summary>One entry of the playlist: a session, run for some minutes (0 = until it stops by itself).</summary>
     class PlayItem
     {
@@ -379,6 +418,9 @@ namespace AC
         public bool HumanOn = false;             // humanize
         public double HumanPct = 15;
         public double HumanPx = 3;
+        public int Glide;                        // how the mouse moves to a spot: 0 jumps there, 1 quick, 2 natural, 3 slow (a curved, eased path)
+        /// <summary>The screens when the spots were set: "x,y,w,h|..." (primary first). Empty = not known yet.</summary>
+        public string ScrLayout = "";
         // macro slots: each session has 4 macros, each with a name and an optional hotkey
         public const int SlotCount = 8;
         public List<MacroStep>[] Slots = Enumerable.Range(0, SlotCount).Select(i => new List<MacroStep>()).ToArray();
@@ -386,6 +428,8 @@ namespace AC
         public int[] SlotKeys = new int[SlotCount];
         /// <summary>Each macro's variables and the values they start each run with: "hp=100;bag=0".</summary>
         public string[] SlotVars = Enumerable.Repeat("", SlotCount).ToArray();
+        /// <summary>Each macro's own run limits (0 = none): stop after this many rounds, minutes or pictures found.</summary>
+        public SlotLimit[] SlotLimits = Enumerable.Range(0, SlotCount).Select(i => new SlotLimit()).ToArray();
         public int CurSlot;
         public string Vars0 { get { return SlotVars[CurSlot] ?? ""; } set { SlotVars[CurSlot] = value ?? ""; } }
         /// <summary>The macro being edited and played with Start (the current slot).</summary>
@@ -457,6 +501,7 @@ namespace AC
         public bool TutorialSeen = false;
         public int Tours = 0;   // guided tours: 1 Macro invite shown, 2 Image invite shown, 4 Macro tour finished, 8 Image tour finished
         public bool Failsafe = true;
+        public bool KeepAwake = true;    // the PC doesn't sleep (and the screen stays on) while a run is going
         public bool RapidGuard = true;   // crash guard for very fast runs
         public int Tab = 0;
         public int WinX = int.MinValue, WinY = int.MinValue;
@@ -548,6 +593,8 @@ namespace AC
                 if (slot >= 0) { if (isInt) SlotKeys[slot] = n; continue; }
                 slot = SlotOf(k, "slotVars", false);
                 if (slot >= 0) { SlotVars[slot] = v.Length > 2000 ? v.Substring(0, 2000) : v; continue; }
+                slot = SlotOf(k, "slotLimits", false);
+                if (slot >= 0) { SlotLimits[slot] = SlotLimit.Parse(v); continue; }
                 switch (k)
                 {
                     case "mode": if (isInt) Mode = Math.Max(0, Math.Min(4, n)); break;
@@ -629,6 +676,9 @@ namespace AC
                     case "stopAtOn": StopAtOn = v == "1"; break;
                     case "stopAt": StopAt = v; break;
                     case "humanOn": HumanOn = v == "1"; break;
+                    case "glide": if (isInt) Glide = Math.Max(0, Math.Min(3, n)); break;
+                    case "screens": ScrLayout = v; break;
+                    case "keepAwake": KeepAwake = v == "1"; break;
                     case "breakOn": BreakOn = v == "1"; break;
                     case "breakEvery": if (isDbl && d >= 1 && d <= 1440) BreakEveryMin = d; break;
                     case "breakFor": if (isDbl && d >= 0.25 && d <= 240) BreakForMin = d; break;
@@ -866,7 +916,8 @@ namespace AC
                 "startDelay=" + StartDelaySec.ToString(Inv),
                 "runForOn=" + (RunForOn ? 1 : 0), "runForMin=" + RunForMin.ToString(Inv),
                 "stopAtOn=" + (StopAtOn ? 1 : 0), "stopAt=" + StopAt,
-                "humanOn=" + (HumanOn ? 1 : 0), "humanPct=" + HumanPct.ToString(Inv), "humanPx=" + HumanPx.ToString(Inv),
+                "humanOn=" + (HumanOn ? 1 : 0), "humanPct=" + HumanPct.ToString(Inv), "humanPx=" + HumanPx.ToString(Inv), "glide=" + Glide,
+                "screens=" + OneLine(ScrLayout),
                 "breakOn=" + (BreakOn ? 1 : 0), "breakEvery=" + BreakEveryMin.ToString(Inv), "breakFor=" + BreakForMin.ToString(Inv),
                 "followWin=" + (FollowWin ? 1 : 0), "winApp=" + OneLine(WinApp),
                 "winRect=" + WinRect.X.ToString(Inv) + "," + WinRect.Y.ToString(Inv) + "," + WinRect.Width.ToString(Inv) + "," + WinRect.Height.ToString(Inv),
@@ -880,6 +931,7 @@ namespace AC
                 lines.Add("slotName" + (i + 1) + "=" + OneLine(SlotNames[i]));
                 lines.Add("slotKey" + (i + 1) + "=" + SlotKeys[i]);
                 if (!string.IsNullOrEmpty(SlotVars[i])) lines.Add("slotVars" + (i + 1) + "=" + OneLine(SlotVars[i]));
+                if (!SlotLimits[i].IsNone) lines.Add("slotLimits" + (i + 1) + "=" + SlotLimits[i].Save());
             }
             return lines;
         }
@@ -908,7 +960,7 @@ namespace AC
                 lines.AddRange(new[]
                 {
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
-                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "rapidGuard=" + (RapidGuard ? 1 : 0),
+                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "keepAwake=" + (KeepAwake ? 1 : 0), "rapidGuard=" + (RapidGuard ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
@@ -1106,10 +1158,10 @@ namespace AC
             foreach (var kv in s.ImgOpts) ImgOpts[kv.Key] = kv.Value.Clone();
             HoldOn = s.HoldOn; HoldSec = s.HoldSec; StartDelaySec = s.StartDelaySec;
             RunForOn = s.RunForOn; RunForMin = s.RunForMin; StopAtOn = s.StopAtOn; StopAt = s.StopAt;
-            HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx;
+            HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx; Glide = s.Glide; ScrLayout = s.ScrLayout;
             BreakOn = s.BreakOn; BreakEveryMin = s.BreakEveryMin; BreakForMin = s.BreakForMin;
             FollowWin = s.FollowWin; WinApp = s.WinApp; WinRect = s.WinRect;
-            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; }
+            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; SlotLimits[i] = s.SlotLimits[i].Clone(); }
             CurSlot = s.CurSlot; MacroGapMs = s.MacroGapMs; MacroSpeed = s.MacroSpeed;
             StopImgOn = s.StopImgOn; StopImg = s.StopImg;
         }

@@ -141,8 +141,8 @@ namespace AC
                 if (ok) foundAt = at;
                 return ok;
             }
-            public int Pixel(int x, int y) { return ReadPixel(x, y); }
-            public string ReadText(Rectangle area) { return Ocr.ReadScreen(area); }
+            public int Pixel(int x, int y) { var p = Follow(x, y); return ReadPixel(p.X, p.Y); }
+            public string ReadText(Rectangle area) { return Ocr.ReadScreen(FollowArea(area)); }
             public bool WindowOpen(string name) { return !string.IsNullOrWhiteSpace(name) && WinFind.Find(name.Trim()) != IntPtr.Zero; }
             public bool WindowFront(string name)
             {
@@ -492,7 +492,7 @@ namespace AC
                         {
                             var p = Jitter(c);
                             EnsureActive(p);
-                            MoveReal(p.X, p.Y);
+                            GlideTo(p.X, p.Y);
                             Thread.Sleep(70);
                             PressN(0, job.Double, Math.Max(50, Vary(50)));
                             Thread.Sleep(40);
