@@ -32,6 +32,7 @@ namespace AC
         public Rectangle Area;
         public bool AreaWindow;       // find image: look inside the window in front (its area is read on every look)
         public bool ClickAll;         // find image: click every copy of the picture on screen, not just the first
+        public bool MissShots;        // save what the screen looked like when a picture wasn't found (Misses folder)
         public int ScanMs = 60;       // find image: look again about this often when nothing is found
         public int AfterClickMs;      // find image, click once: rest this long after each click
         public Dictionary<Template, PicOpt> Opts = new Dictionary<Template, PicOpt>();   // find image: each picture's own options
@@ -376,6 +377,8 @@ namespace AC
             Interlocked.Exchange(ref clicks, 0);
             Interlocked.Exchange(ref rounds, 0);
             Interlocked.Exchange(ref finds, 0);
+            lock (spotLock) spots.Clear();
+            missShots = job.MissShots;
             debugOn = job.Debug && job.Mode == 4;
             debugWaiting = false;
             debugStep = null;
@@ -636,6 +639,8 @@ namespace AC
                 using (var finder = new ImageFinder())
                 {
                     bool seen = false;
+                    int missSince = Environment.TickCount;   // nothing found since then (a miss snapshot after a minute)
+                    bool missSaved = false;
                     while (running && !TimeUp())
                     {
                         PauseGate();
@@ -670,6 +675,12 @@ namespace AC
                         }
                         else stableT = null;
 
+                        if (found) { missSince = Environment.TickCount; missSaved = false; }
+                        else if (!missSaved && Environment.TickCount - missSince > MissAfterMs)
+                        {
+                            missSaved = true;
+                            SaveMiss(finder, string.Join(", ", job.Targets.Select(x => x.Name).Distinct().Take(6)), area);
+                        }
                         if (!found)
                         {
                             holding = false;
@@ -1302,6 +1313,7 @@ namespace AC
                 case StepKind.SetVar: RunSet(st); break;
                 case StepKind.ReadNumber: ReadNumber(st); break;
                 case StepKind.WaitWindow: WaitWindow(st, releaseHeld, pressHeld); break;
+                case StepKind.Screenshot: TakeScreenshot(st); break;
                 case StepKind.Wait:
                 {
                     int ms = st.Ms2 > st.Ms ? wrng.Next(st.Ms, st.Ms2 + 1) : st.Ms;
@@ -1404,7 +1416,13 @@ namespace AC
                     }
                     return;
                 }
-                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "gave up, the time limit passed"; stepFailed = true; return; }
+                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms)
+                {
+                    stepNote = "gave up, the time limit passed";
+                    if (st.Button == 0 && SaveMiss(stepFinder, st.Text, job.StepArea)) stepNote += " (saved what it saw)";
+                    stepFailed = true;
+                    return;
+                }
                 SleepI(40);
             }
         }
@@ -1447,7 +1465,13 @@ namespace AC
                     stepNote = "found \"" + which.Name + "\"" + (st.Count == 1 ? " and clicked it" : "");
                     return hit != null ? hit.Target : 0;
                 }
-                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms) { stepNote = "gave up, the time limit passed"; stepFailed = true; return 0; }
+                if (st.Ms > 0 && sw.ElapsedMilliseconds >= st.Ms)
+                {
+                    stepNote = "gave up, the time limit passed";
+                    if (SaveMiss(stepFinder, string.Join(", ", list.Select(x => x.Name)), job.StepArea)) stepNote += " (saved what it saw)";
+                    stepFailed = true;
+                    return 0;
+                }
                 SleepI(40);
             }
             return 0;
@@ -1937,6 +1961,8 @@ namespace AC
             uint down, up;
             Buttons(button, out down, out up);
             Pace();
+            Point at;
+            if (GetCursorPos(out at)) RecordSpot(at);
             SendMouse(down, 0, 0);
             try
             {
@@ -1950,6 +1976,89 @@ namespace AC
                 }
             }
             finally { SendMouse(up, 0, 0); }
+        }
+
+        // ---- where the clicks landed (Stats > heat map) ----
+        static readonly object spotLock = new object();
+        static readonly List<Point> spots = new List<Point>();
+        public const int MaxSpots = 200000;
+
+        static void RecordSpot(Point p)
+        {
+            lock (spotLock) if (spots.Count < MaxSpots) spots.Add(p);
+        }
+
+        /// <summary>Every click of the current (or last) run, as screen points.</summary>
+        public static Point[] ClickSpots() { lock (spotLock) return spots.ToArray(); }
+
+        // ---- miss snapshots: what the screen looked like when a picture wasn't found ----
+        static volatile bool missShots;
+        public const int MissAfterMs = 60000;   // Find image: no picture found for this long
+        public const int MissesKept = 30;
+        public static string MissDir { get { return System.IO.Path.Combine(Settings.Folder, "Misses"); } }
+        /// <summary>Set when a miss snapshot was saved (the window reads and clears it).</summary>
+        public static volatile string LastMiss;
+
+        /// <summary>
+        /// Saves the screen shot the finder took last, named "picture  2026-12-16 15-04-05  @x,y.png" (where on screen it was),
+        /// and keeps only the newest <see cref="MissesKept"/>.
+        /// </summary>
+        static bool SaveMiss(ImageFinder f, string what, Rectangle area)
+        {
+            if (!missShots || f == null) return false;
+            try
+            {
+                System.IO.Directory.CreateDirectory(MissDir);
+                string safe = new string((what ?? "picture").Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch).ToArray());
+                if (safe.Length > 60) safe = safe.Substring(0, 60);
+                string path = System.IO.Path.Combine(MissDir, safe + "  " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture)
+                                                     + "  @" + f.LastArea.X + "," + f.LastArea.Y + ".png");
+                if (!f.SaveLast(path)) return false;
+                var old = new System.IO.DirectoryInfo(MissDir).GetFiles("*.png").OrderByDescending(x => x.LastWriteTimeUtc).Skip(MissesKept);
+                foreach (var o in old) try { o.Delete(); } catch { }
+                LastMiss = what;
+                Log.Info("Miss snapshot saved: " + what);
+                return true;
+            }
+            catch (Exception ex) { Log.Info("Miss snapshot: " + ex.Message); return false; }
+        }
+
+        // ---- Screenshot step ----
+        public static string ShotDir { get { return System.IO.Path.Combine(Settings.Folder, "Screenshots"); } }
+
+        static void TakeScreenshot(MacroStep st)
+        {
+            try
+            {
+                Rectangle r = Rectangle.Empty;
+                IntPtr fg = GetForegroundWindow();
+                if (st.Button == 1 && fg != IntPtr.Zero)
+                {
+                    RECTC cr; var o = Point.Empty;
+                    if (GetClientRect(fg, out cr) && ClientToScreen(fg, ref o)) r = new Rectangle(o.X, o.Y, cr.R - cr.L, cr.B - cr.T);
+                }
+                if (r.Width <= 0 || r.Height <= 0)
+                {
+                    // the screen the window in front is on (or the main one)
+                    r = fg != IntPtr.Zero ? System.Windows.Forms.Screen.FromHandle(fg).Bounds : System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+                }
+                r.Intersect(System.Windows.Forms.SystemInformation.VirtualScreen);
+                if (r.Width <= 0 || r.Height <= 0) { stepNote = "nothing to take a picture of"; stepFailed = true; return; }
+                System.IO.Directory.CreateDirectory(ShotDir);
+                string name = Vars.Fill(st.Text ?? "", GetVar).Trim();
+                name = new string(name.Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch).ToArray());
+                if (name.Length > 60) name = name.Substring(0, 60);
+                string file = (name.Length > 0 ? name + "  " : "") + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture);
+                string path = System.IO.Path.Combine(ShotDir, file + ".png");
+                for (int k = 2; System.IO.File.Exists(path); k++) path = System.IO.Path.Combine(ShotDir, file + " (" + k + ").png");
+                using (var bmp = new Bitmap(r.Width, r.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+                {
+                    using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(r.X, r.Y, 0, 0, r.Size, CopyPixelOperation.SourceCopy);
+                    bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                stepNote = "saved \"" + System.IO.Path.GetFileName(path) + "\"";
+            }
+            catch (Exception ex) { stepNote = "couldn't save the screenshot: " + ex.Message; stepFailed = true; }
         }
 
         static void PressN(int button, bool dbl, int holdMs)

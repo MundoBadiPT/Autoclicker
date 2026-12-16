@@ -44,6 +44,7 @@ namespace AC
             "window \"Roblox\" wait\r\n" +
             "window \"Roblox\" wait+front limit 10000ms\r\n" +
             "window \"Notepad\" front\r\n" +
+            "screenshot   screenshot window \"Drop {count}\"\r\n" +
             "\r\n" +
             "LOGIC (go to a step number or a \"Note\")\r\n" +
             "repeat 5 from 2          repeat 3 from \"Farm\"\r\n" +
@@ -176,6 +177,7 @@ namespace AC
                 case StepKind.RunMacro: return "run macro " + (Math.Max(0, st.Count) + 1).ToString(Inv);
                 case StepKind.SetVar: return "set " + (st.Text ?? "").Trim();
                 case StepKind.ReadNumber: return "read " + Name(st.Text) + " from " + (st.At ? Pt(true, st.X, st.Y) + " to " + Pt(true, st.X2, st.Y2) : "?") + (st.Button == 1 ? " percent" : "");
+                case StepKind.Screenshot: return "screenshot" + (st.Button == 1 ? " window" : "") + (string.IsNullOrEmpty(st.Text) ? "" : " " + Q(st.Text));
                 case StepKind.WaitWindow: return "window " + Q(st.Text) + (st.Button == 2 ? " front" : st.Button == 1 ? " wait+front" : " wait") + (st.Button != 2 ? Limit(st.Ms) : "");
                 case StepKind.Block:
                 {
@@ -643,6 +645,13 @@ namespace AC
                     st.At = r.Point(out st.X, out st.Y);
                     if (st.At) { r.Expect("to"); if (!r.Point(out st.X2, out st.Y2)) throw new Bad("Pick both corners, or write ? for none"); }
                     if (r.Is("percent")) st.Button = 1;
+                    Done(r);
+                    break;
+                case "screenshot":
+                    st.Kind = StepKind.Screenshot;
+                    if (r.Is("window")) st.Button = 1;
+                    else r.Is("screen");
+                    st.Text = r.End ? "" : r.Quoted();
                     Done(r);
                     break;
                 case "window":

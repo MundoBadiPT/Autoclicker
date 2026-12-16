@@ -68,6 +68,9 @@ namespace AC
             keys("F1");
             add("Action", "What's new", "changelog release notes version", "more", ShowChangelog);
             add("Action", "Report a bug", "bug issue problem crash log", "share", ReportBug);
+            add("Action", "What it saw (miss snapshots)", "miss missed not found snapshot screenshot why recapture", "image", () => ShowMisses(null));
+            add("Action", "Open the Screenshots folder", "screenshot screenshots shot folder pictures saved", "folder", OpenScreenshots);
+            add("Action", "Where it clicked (heat map)", "heat map heatmap clicks spots where stats", "cursor", () => { SelectTab(TabStats); if (heatCard != null) statScroll.ScrollToTop(heatCard, 0); });
 
             // Tabs
             string[] tabNames = { "Click", "Sequence", "Image", "Macro", "Sessions", "Settings", "Stats", "Beta graph" };

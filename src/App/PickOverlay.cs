@@ -89,12 +89,43 @@ namespace AC
             }
         }
 
-        PickOverlay()
+        /// <summary>
+        /// Like <see cref="PickRegion"/>, but on a saved screen shot instead of the live screen: it's shown where it was
+        /// (<paramref name="origin"/> = its top left corner on screen), the rest stays dark.
+        /// </summary>
+        public static Rectangle? PickRegionOn(Bitmap img, Point origin, string hint, out Bitmap crop)
+        {
+            crop = null;
+            using (var f = new PickOverlay(img, origin))
+            {
+                f.region = true;
+                f.allowPoint = true;
+                f.hint = hint;
+                f.ShowDialog();
+                if (!f.regionResult.HasValue) return null;
+                var r = f.regionResult.Value;
+                crop = f.shot.Clone(r, PixelFormat.Format32bppArgb);
+                r.Offset(f.vs.Left, f.vs.Top);
+                return r;
+            }
+        }
+
+        PickOverlay() : this(null, Point.Empty) { }
+
+        PickOverlay(Bitmap from, Point origin)
         {
             vs = SystemInformation.VirtualScreen;
             shot = new Bitmap(vs.Width, vs.Height, PixelFormat.Format32bppPArgb);
             using (var g = Graphics.FromImage(shot))
-                g.CopyFromScreen(vs.Left, vs.Top, 0, 0, vs.Size, CopyPixelOperation.SourceCopy);
+            {
+                if (from == null) g.CopyFromScreen(vs.Left, vs.Top, 0, 0, vs.Size, CopyPixelOperation.SourceCopy);
+                else
+                {
+                    g.Clear(Color.FromArgb(14, 15, 22));
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                    g.DrawImage(from, new Rectangle(origin.X - vs.Left, origin.Y - vs.Top, from.Width, from.Height), 0, 0, from.Width, from.Height, GraphicsUnit.Pixel);
+                }
+            }
             dark = new Bitmap(shot);
             using (var g = Graphics.FromImage(dark))
             using (var b = new SolidBrush(Color.FromArgb(150, 8, 9, 14)))

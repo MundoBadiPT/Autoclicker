@@ -12,12 +12,16 @@ namespace AC
         readonly NotifyIcon ni = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         Icon idleIcon, runIcon;
-        readonly ToolStripMenuItem miOpen, miToggle, miSessions, miExit;
+        readonly ToolStripMenuItem miOpen, miToggle, miMacros, miSessions, miExit;
         bool shownRunning;
         string lastText = "";
 
         public event Action OpenRequested, ToggleRequested, ExitRequested;
         public event Action<SessionInfo> SessionRequested;
+        /// <summary>A macro picked under "Play macro" (its slot number, from 0).</summary>
+        public event Action<int> MacroRequested;
+        /// <summary>The macros to list: slot, name, hotkey text ("" = none). Starred ones first.</summary>
+        public Func<List<Tuple<int, string, string>>> Macros = () => new List<Tuple<int, string, string>>();
         public Func<bool> IsRunning = () => false;
         public Func<string> StartKey = () => "F6";
         public event Action BalloonClicked;
@@ -33,11 +37,14 @@ namespace AC
             menu.Font = Theme.F(13f);
             miOpen = new ToolStripMenuItem("Open " + AppInfo.Name) { Font = Theme.F(13f, true) };
             miToggle = new ToolStripMenuItem("Start  (F6)");
+            miMacros = new ToolStripMenuItem("Play macro");
             miSessions = new ToolStripMenuItem("Load session");
             miExit = new ToolStripMenuItem("Exit");
             miSessions.DropDown.Renderer = menu.Renderer;
             ((ToolStripDropDownMenu)miSessions.DropDown).ShowImageMargin = false;
-            menu.Items.AddRange(new ToolStripItem[] { miOpen, miToggle, new ToolStripSeparator(), miSessions, new ToolStripSeparator(), miExit });
+            miMacros.DropDown.Renderer = menu.Renderer;
+            ((ToolStripDropDownMenu)miMacros.DropDown).ShowImageMargin = false;
+            menu.Items.AddRange(new ToolStripItem[] { miOpen, miToggle, new ToolStripSeparator(), miMacros, miSessions, new ToolStripSeparator(), miExit });
             foreach (ToolStripItem it in menu.Items) it.Padding = new Padding(Theme.S(4), Theme.S(3), Theme.S(4), Theme.S(3));
 
             miOpen.Click += (s, e) => Fire(OpenRequested);
@@ -59,6 +66,19 @@ namespace AC
             bool run = IsRunning();
             miToggle.Text = (run ? "Stop  (" : "Start  (") + StartKey() + ")";
             miSessions.Enabled = !run;
+            miMacros.Enabled = !run;
+            miMacros.DropDownItems.Clear();
+            var macros = Macros();
+            if (macros.Count == 0)
+                miMacros.DropDownItems.Add(new ToolStripMenuItem("No macros yet") { Enabled = false });
+            foreach (var mc in macros)
+            {
+                int slot = mc.Item1;
+                var it = new ToolStripMenuItem(mc.Item2 + (mc.Item3.Length > 0 ? "   (" + mc.Item3 + ")" : ""));
+                it.Padding = new Padding(Theme.S(4), Theme.S(3), Theme.S(4), Theme.S(3));
+                it.Click += (s, e) => { var h = MacroRequested; if (h != null) h(slot); };
+                miMacros.DropDownItems.Add(it);
+            }
             miSessions.DropDownItems.Clear();
             List<SessionInfo> list = Settings.ListSessions();
             if (list.Count == 0)

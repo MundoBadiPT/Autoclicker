@@ -173,11 +173,13 @@ namespace AC
             new[] { 6, 7, 8, 9 },
             new[] { 5, 12, 11, 19 },
             new[] { 10, 13, 14, 15, 16 },
-            new[] { 17, 18 }
+            new[] { 17, 18, 25 }
         };
-        static readonly string[] Titles = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Wait for color", "Wait for image", "If", "Counter", "Find any", "Run macro", "Set", "Read number", "Window" };
+        static readonly string[] Titles = { "Press", "Hold", "Key down", "Key up", "Type", "Wait", "Click", "Move", "Scroll", "Drag", "Repeat", "Wait for color", "Wait for image", "If", "Counter", "Find any", "Run macro", "Set", "Read number", "Window",
+                                            "", "", "", "", "", "Screenshot" };
         static readonly string[] Subs = { "a key or a combo", "a key for some time", "keep a key held", "let go of a key", "write some text", "pause for some time", "here or at a spot", "to a spot", "turn the wheel", "from a spot to another",
-                                          "go back and repeat", "until a pixel changes", "until a picture shows", "check, then jump", "stop after N times", "one of a few pictures", "play another macro", "math with variables", "from the screen", "wait, or bring it front" };
+                                          "go back and repeat", "until a pixel changes", "until a picture shows", "check, then jump", "stop after N times", "one of a few pictures", "play another macro", "math with variables", "from the screen", "wait, or bring it front",
+                                          "", "", "", "", "", "save the screen" };
         static readonly StepKind[] GroupKind = { StepKind.Press, StepKind.Click, StepKind.Wait, StepKind.Repeat, StepKind.ReadNumber };
 
         readonly string title;

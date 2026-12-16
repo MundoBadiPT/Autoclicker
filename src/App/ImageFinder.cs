@@ -17,6 +17,68 @@ namespace AC
         public bool[] Opaque;
         public int OpaqueCount;
         public bool IsColor;      // 1x1 image = "find this color"
+        /// <summary>Also look for it drawn smaller or bigger (its picture's "Any size" option).</summary>
+        public bool AnySize;
+        Template[] sizes;
+        /// <summary>
+        /// Sizes tried after the real one, closest first, from 80% to 125%. Bigger pictures need finer steps
+        /// (a picture 3% off size drifts 1.5 pixels at its edges when it's 100 pixels wide).
+        /// </summary>
+        public static float[] SizeSteps(int w, int h)
+        {
+            float step = Math.Max(0.02f, Math.Min(0.05f, 3f / Math.Max(1, Math.Max(w, h))));
+            var list = new List<float>();
+            for (int i = 1; ; i++)
+            {
+                float lo = 1 - i * step, hi = 1 + i * step;
+                bool any = false;
+                if (lo >= 0.8f - 1e-4f) { list.Add(lo); any = true; }
+                if (hi <= 1.25f + 1e-4f) { list.Add(hi); any = true; }
+                if (!any) break;
+            }
+            if (!list.Any(k => Math.Abs(k - 0.8f) < step / 2)) list.Add(0.8f);
+            if (!list.Any(k => Math.Abs(k - 1.25f) < step / 2)) list.Add(1.25f);
+            return list.ToArray();
+        }
+
+        /// <summary>The picture resized to each of <see cref="SizeSteps"/> (made once, the first time it's needed).</summary>
+        public Template[] Sizes()
+        {
+            var s = sizes;
+            if (s != null) return s;
+            var list = new List<Template>();
+            foreach (float k in SizeSteps(W, H))
+            {
+                int w = (int)Math.Round(W * k), h = (int)Math.Round(H * k);
+                if (w < 4 || h < 4 || (w == W && h == H)) continue;
+                var t = new Template { Name = Name, Path = Path, W = w, H = h, Px = new int[w * h] };
+                // resized the way games and Windows scale things (smooth), so edges blend like on screen
+                using (var src = new Bitmap(W, H, PixelFormat.Format32bppArgb))
+                using (var dst = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+                {
+                    var sd = src.LockBits(new Rectangle(0, 0, W, H), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+                    for (int y = 0; y < H; y++) System.Runtime.InteropServices.Marshal.Copy(Px, y * W, sd.Scan0 + y * sd.Stride, W);
+                    src.UnlockBits(sd);
+                    using (var g = Graphics.FromImage(dst))
+                    using (var ia = new ImageAttributes())
+                    {
+                        ia.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);   // no faded edge
+                        g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                        g.DrawImage(src, new Rectangle(0, 0, w, h), 0, 0, W, H, GraphicsUnit.Pixel, ia);
+                    }
+                    var dd = dst.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                    for (int y = 0; y < h; y++) System.Runtime.InteropServices.Marshal.Copy(dd.Scan0 + y * dd.Stride, t.Px, y * w, w);
+                    dst.UnlockBits(dd);
+                }
+                IgnoreEdges(t);
+                t.Prepare();
+                t.IsColor = false;
+                if (t.Anchors != null && t.Anchors.Length > 0) list.Add(t);
+            }
+            return sizes = list.ToArray();
+        }
         public int Color;
         public Bitmap Thumb;      // for lists and pickers
         public Bitmap Big;        // for the Image tab's picture grid (never larger than the picture itself)
@@ -182,6 +244,36 @@ namespace AC
             catch { }
         }
 
+        /// <summary>
+        /// A resized picture matches a picture drawn at a slightly different size well inside flat areas, but not
+        /// on the edges between them (they move by a pixel). So the edges are left out of the comparison.
+        /// </summary>
+        static void IgnoreEdges(Template t)
+        {
+            int w = t.W, h = t.H;
+            var edge = new bool[w * h];
+            int kept = 0, solid = 0;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int c = t.Px[y * w + x];
+                    if (((c >> 24) & 255) < 128) continue;
+                    solid++;
+                    bool e = false;
+                    for (int dy = -1; dy <= 1 && !e; dy++)
+                        for (int dx = -1; dx <= 1 && !e; dx++)
+                        {
+                            int xx = x + dx, yy = y + dy;
+                            if ((dx == 0 && dy == 0) || xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                            if (!ImageFinder.SameColor(c, t.Px[yy * w + xx], 24)) e = true;
+                        }
+                    edge[y * w + x] = e;
+                    if (!e) kept++;
+                }
+            if (kept < Math.Max(16, solid / 4)) return;   // nearly all edges (text, noise): keep it as it is
+            for (int i = 0; i < edge.Length; i++) if (edge[i]) t.Px[i] &= 0x00FFFFFF;
+        }
+
         public static Template Load(string path)
         {
             try
@@ -318,12 +410,25 @@ namespace AC
 
         /// <summary>After a find: how many of the picture's pixels matched there, in percent.</summary>
         public int LastScore;
+        /// <summary>After a find: the size it was found at (1 = as captured; "Any size" pictures can be 0.8 to 1.25).</summary>
+        public float LastSize = 1f;
 
         // tolerance per color channel, and how many pixels may differ
         public static readonly int[] Tol = { 12, 28, 46 };
         public static readonly double[] Miss = { 0.01, 0.04, 0.08 };
 
         public void Dispose() { if (buf != null) buf.Dispose(); }
+
+        /// <summary>Saves the last screen shot <see cref="Find"/> took as a PNG (for "what it saw" when a picture wasn't found).</summary>
+        /// <summary>Where on screen the last screen shot was taken.</summary>
+        public Rectangle LastArea;
+
+        public bool SaveLast(string path)
+        {
+            if (buf == null) return false;
+            try { buf.Save(path, ImageFormat.Png); return true; }
+            catch { return false; }
+        }
 
         /// <summary>Looks for each target in order inside <paramref name="area"/>. Returns the screen point to click.</summary>
         public unsafe bool Find(IList<Template> targets, Rectangle area, int level, Rectangle exclude, out Point center, out Template which,
@@ -339,6 +444,7 @@ namespace AC
             }
             using (var g = Graphics.FromImage(buf))
                 g.CopyFromScreen(area.X, area.Y, 0, 0, area.Size, CopyPixelOperation.SourceCopy);
+            LastArea = area;
 
             var data = buf.LockBits(new Rectangle(0, 0, buf.Width, buf.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
             try
@@ -378,6 +484,10 @@ namespace AC
                     bool ok = t.IsColor
                         ? FindColor(s0, sub.Width, sub.Height, stride, t.Color, tol, ex2, near, out p)
                         : FindImage(s0, sub.Width, sub.Height, stride, t, tol, miss, ex2, out p);
+                    Template sized = t;
+                    if (!ok && t.AnySize && !t.IsColor)
+                        foreach (var v in t.Sizes())
+                            if (FindImage(s0, sub.Width, sub.Height, stride, v, Math.Max(tol, Tol[1]), Math.Max(miss, Miss[1]), ex2, out p)) { ok = true; sized = v; break; }
                     if (ok) p.Offset(sub.X, sub.Y);
                     if (t.IsColor)
                     {
@@ -386,7 +496,8 @@ namespace AC
                     }
                     if (ok)
                     {
-                        LastScore = t.IsColor ? 100 : Score(scr, stride, p.X - t.W / 2, p.Y - t.H / 2, t, tol);
+                        LastScore = t.IsColor ? 100 : Score(scr, stride, p.X - sized.W / 2, p.Y - sized.H / 2, sized, tol);
+                        LastSize = sized == t ? 1f : sized.W / (float)t.W;
                         center = new Point(p.X + area.X, p.Y + area.Y);
                         which = t;
                         return true;
