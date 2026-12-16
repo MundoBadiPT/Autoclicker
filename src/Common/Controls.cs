@@ -364,6 +364,8 @@ namespace AC
         public string[] Tooltips;        // shown when hovering a segment
         /// <summary>Big tiles with the icon above the label (the Click tab's modes), instead of a sliding pill.</summary>
         public bool Stacked;
+        /// <summary>Stacked tiles only: no tile is picked (the choice lives elsewhere). Picking any tile clears it.</summary>
+        public bool NoPick;
         readonly ToolTip tip = new ToolTip();
 
         public event EventHandler Changed;
@@ -408,6 +410,7 @@ namespace AC
                 get
                 {
                     int i = s.sel;
+                    if (s.NoPick) return "";
                     string t = i >= 0 && i < s.items.Length ? s.items[i] : "";
                     if (t.Length == 0 && s.Tooltips != null && i < s.Tooltips.Length) t = s.Tooltips[i] ?? "";
                     return t;
@@ -421,9 +424,11 @@ namespace AC
             get { return sel; }
             set
             {
-                if (value < 0 || value >= items.Length || value == sel) return;
+                if (value < 0 || value >= items.Length || (value == sel && !NoPick)) return;
+                bool fromNone = NoPick;
+                NoPick = false;
                 sel = value;
-                if (IsHandleCreated && Visible) anim.Start(); else pos = sel;
+                if (IsHandleCreated && Visible && !fromNone) anim.Start(); else { anim.Stop(); pos = sel; }
                 Invalidate();
                 var h = Changed; if (h != null) h(this, EventArgs.Empty);
             }
@@ -478,13 +483,27 @@ namespace AC
                 var cell = new RectangleF(ed[i] + gap - Theme.SF(3), 0.5f, ed[i + 1] - ed[i] - 2 * gap + Theme.SF(3), Height - 1f);
                 using (var p = Theme.Round(cell, rad))
                 {
-                    bool hot = i == hov && !Locked && i != sel;
+                    bool hot = i == hov && !Locked && (i != sel || NoPick);
                     if (glass) Theme.FillGlassHover(g, p, hot, Alpha);
                     else using (var b = new SolidBrush(hot ? Theme.TrackHover : Theme.Track)) g.FillPath(b, p);
                     using (var pen = new Pen(glass ? Theme.Line : Theme.CardBorder, 1f)) g.DrawPath(pen, p);
                 }
             }
             // the picked tile glows; it slides to a new pick like the pill does
+            if (!NoPick) DrawPick(g, ed, gap, rad);
+            var font = Theme.F(FontPx, true);
+            for (int i = 0; i < items.Length; i++)
+            {
+                var cell = new RectangleF(ed[i], 0, ed[i + 1] - ed[i], Height);
+                Color c = Theme.Fade(i == sel && !NoPick ? Theme.OnSoftAccent : (i == hov && !Locked ? Theme.Text : Theme.Muted), Alpha);
+                if (Icons != null && i < Icons.Length && Icons[i] != null)
+                    Glyphs.Draw(g, Icons[i], cell.X + cell.Width / 2f, cell.Y + cell.Height * 0.38f, Theme.SF(20), c);
+                Theme.DrawText(g, items[i], font, c, new RectangleF(cell.X, cell.Y + cell.Height * 0.6f, cell.Width, cell.Height * 0.32f));
+            }
+        }
+
+        void DrawPick(Graphics g, float[] ed, float gap, float rad)
+        {
             int i0 = Math.Max(0, Math.Min(items.Length - 1, (int)Math.Floor(pos)));
             int i1 = Math.Min(items.Length - 1, i0 + 1);
             float t = pos - i0;
@@ -495,15 +514,6 @@ namespace AC
             {
                 using (var b = Theme.Grad(hl, false, 0.28f * Alpha)) g.FillPath(b, p);
                 using (var pen = new Pen(Theme.Fade(Theme.Accent1, 0.95f * Alpha), Theme.SF(1.5f))) g.DrawPath(pen, p);
-            }
-            var font = Theme.F(FontPx, true);
-            for (int i = 0; i < items.Length; i++)
-            {
-                var cell = new RectangleF(ed[i], 0, ed[i + 1] - ed[i], Height);
-                Color c = Theme.Fade(i == sel ? Theme.OnSoftAccent : (i == hov && !Locked ? Theme.Text : Theme.Muted), Alpha);
-                if (Icons != null && i < Icons.Length && Icons[i] != null)
-                    Glyphs.Draw(g, Icons[i], cell.X + cell.Width / 2f, cell.Y + cell.Height * 0.38f, Theme.SF(20), c);
-                Theme.DrawText(g, items[i], font, c, new RectangleF(cell.X, cell.Y + cell.Height * 0.6f, cell.Width, cell.Height * 0.32f));
             }
         }
 
