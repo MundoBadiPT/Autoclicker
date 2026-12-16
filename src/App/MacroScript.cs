@@ -72,6 +72,7 @@ namespace AC
             "try       iffails\r\n" +
             "action Heal              call Heal     return\r\n" +
             "whenever hp < 30 every 250ms\r\n" +
+            "whenidle 60s   (runs once you leave the mouse and keyboard alone that long, starts over if you come back)\r\n" +
             "break     next     stop     restart\r\n" +
             "\r\n" +
             "CHECKS (for if, elseif, while, until, waituntil, whenever)\r\n" +
@@ -190,6 +191,7 @@ namespace AC
                         case BlockType.Try: return "try";
                         case BlockType.Action: return "action " + Name(c);
                         case BlockType.Whenever: return "whenever " + c + (st.Ms > 0 ? " every " + Ms(st.Ms) : "");
+                        case BlockType.Idle: return "whenidle " + Ms(Logic.IdleMs(st));
                     }
                     break;
                 }
@@ -684,6 +686,15 @@ namespace AC
                     break;
                 }
                 case "random": st.Kind = StepKind.Block; st.Button = (int)BlockType.Random; Done(r); break;
+                case "whenidle":
+                {
+                    st.Kind = StepKind.Block; st.Button = (int)BlockType.Idle;
+                    int ms;
+                    ParseLongTime(r.Word(), out ms);
+                    st.Ms = Math.Max(500, ms);
+                    Done(r);
+                    break;
+                }
                 case "try": st.Kind = StepKind.Block; st.Button = (int)BlockType.Try; Done(r); break;
                 case "choose":
                 {

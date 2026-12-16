@@ -141,6 +141,7 @@ namespace AC
                 case BlockType.Choose: EditCase(at + 1, true); break;
                 case BlockType.Try: Flash("Put steps under Try. If one fails (a wait runs out of time), If it fails runs."); break;
                 case BlockType.Action: Flash("Put steps inside, then use Call action to run \"" + first.Text + "\" from anywhere"); break;
+                case BlockType.Idle: Flash("Put steps inside. They run after 1 min with no mouse or keyboard (click the time to change it). Touch them and it starts over."); break;
             }
         }
 
@@ -198,7 +199,42 @@ namespace AC
                 case BlockType.Loop: ShowLoopMenu(row); break;
                 case BlockType.Action: RenameAction(i); break;
                 case BlockType.Choose: ShowChooseMenu(row); break;
+                case BlockType.Idle: ShowIdleMenu(row); break;
             }
+        }
+
+        /// <summary>When idle: how long you must leave the mouse and keyboard alone (big preset rows, then Other).</summary>
+        void ShowIdleMenu(StepRow row)
+        {
+            int i = row.Index;
+            var s = row.S;
+            var m = LMenu();
+            foreach (int sec in new[] { 10, 30, 60, 120, 300, 600, 1800 })
+            {
+                int ms = sec * 1000;
+                m.Items.Add(LItem(Logic.TimeText(ms) + " away", () => SetIdleTime(i, ms), true, Logic.IdleMs(s) == ms));
+            }
+            m.Items.Add(LItem("Other time...", () => EditIdleTime(i)));
+            ShowLMenu(m, row);
+        }
+
+        void SetIdleTime(int i, int ms, bool merge = false)
+        {
+            if (i < 0 || i >= cfg.Steps.Count) return;
+            cfg.Steps[i].Ms = ms;
+            LogicChanged(i, merge);
+            Flash("Step " + (i + 1) + ": its steps run after " + Logic.TimeText(ms) + " with no mouse or keyboard. Touch them and it starts over.");
+        }
+
+        void EditIdleTime(int i)
+        {
+            if (i < 0 || i >= cfg.Steps.Count) return;
+            var cc = CultureInfo.CurrentCulture;
+            string v = PromptForm.Ask(this, "Seconds away before it runs", "Seconds, like 90", (Logic.IdleMs(cfg.Steps[i]) / 1000.0).ToString("0.##", cc));
+            if (v == null) return;
+            double sec;
+            if (!double.TryParse(v, NumberStyles.Float, cc, out sec) || sec < 0.5 || sec > 86400) { Flash("Type seconds from 0.5 to 86400 (a day)"); return; }
+            SetIdleTime(i, (int)Math.Round(sec * 1000));
         }
 
         /// <summary>Opens the condition picker for an If / Else if / While / Until / Wait until / Whenever step.</summary>
@@ -528,6 +564,7 @@ namespace AC
             if (t == BlockType.Loop) { s.X = 0; if (s.Count <= 0 && was != BlockType.Loop) s.Count = 5; }
             if (t == BlockType.Whenever && s.Ms <= 0) s.Ms = 250;
             if (t == BlockType.WaitUntil && s.Ms <= 0) s.Ms = 30000;
+            if (t == BlockType.Idle && s.Ms < 1000) s.Ms = 60000;
             if (t == BlockType.Action) s.Text = NewActionName();
             LogicChanged(o);
             if (Logic.HasCond(s) && (!hadCond || string.IsNullOrWhiteSpace(s.Text))) EditLogicCond(o, true);
@@ -609,6 +646,7 @@ namespace AC
             int at = cfg.Steps.IndexOf(opener);
             stepList.ScrollTo(at);
             if (Logic.HasCond(opener)) EditLogicCond(at, true);
+            else if (t == BlockType.Idle) Flash("Steps " + (first + 1) + " to " + (last + 1) + " now run when you're away for 1 min. Click the time to change it.");
             else Flash("Steps " + (first + 1) + " to " + (last + 1) + " are now inside " + Logic.BlockNames[(int)t]);
         }
 
@@ -621,6 +659,7 @@ namespace AC
             m.Items.Add(LItem("Until  (repeat until true)", () => WrapInBlock(pick, BlockType.Until)));
             m.Items.Add(LItem("Try  (catch a step that fails)", () => WrapInBlock(pick, BlockType.Try)));
             m.Items.Add(LItem("Action  (name them, run with Call)", () => WrapInBlock(pick, BlockType.Action)));
+            m.Items.Add(LItem("When idle  (run when you're away)", () => WrapInBlock(pick, BlockType.Idle)));
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add(LItem("Old style: Repeat step (go back)", () => WrapInRepeat(pick)));
             m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
@@ -641,8 +680,9 @@ namespace AC
             {
                 var t = Logic.BT(s);
                 if (Logic.HasCond(s)) m.Items.Add(LItem("Change the check...", () => EditLogicCond(i), true, true));
+                if (t == BlockType.Idle) m.Items.Add(LItem("Change how long you're away...", () => ShowIdleMenu(row), true, true));
                 var to = LItem("Change to", null);
-                foreach (var bt in new[] { BlockType.If, BlockType.While, BlockType.Until, BlockType.Loop, BlockType.WaitUntil, BlockType.Try, BlockType.Whenever, BlockType.Action })
+                foreach (var bt in new[] { BlockType.If, BlockType.While, BlockType.Until, BlockType.Loop, BlockType.WaitUntil, BlockType.Try, BlockType.Whenever, BlockType.Idle, BlockType.Action })
                 {
                     var b2 = bt;
                     to.DropDownItems.Add(LItem(Logic.BlockNames[(int)bt], () => ChangeBlock(i, b2), bt != t && CanBecome(i, bt), bt == t));

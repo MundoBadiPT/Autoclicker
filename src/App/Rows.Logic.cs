@@ -134,6 +134,7 @@ namespace AC
                     if (Logic.HasCond(S)) return (S.Kind == StepKind.Branch ? "Else if " : Logic.BlockNames[(int)Logic.BT(S)] + " ") + Logic.RowText(S) + ".\nClick to change the check (no typing needed).";
                     if (S.Kind == StepKind.Block && Logic.BT(S) == BlockType.Loop) return "How many times. Click to change.";
                     if (S.Kind == StepKind.Block && Logic.BT(S) == BlockType.Action) return "The action's name. Call it from anywhere with a Call step.";
+                    if (S.Kind == StepKind.Block && Logic.BT(S) == BlockType.Idle) return "The steps inside run once you leave the mouse and keyboard alone this long.\nIf you touch them while the steps run, it stops and starts over when you're away again.\nClick to change the time.";
                     if (S.Kind == StepKind.Block && Logic.BT(S) == BlockType.Choose) return "What it chooses by. Click to change.";
                     if (S.Kind == StepKind.Call) return "The action to run. Click to pick another.";
                     if (S.Kind == StepKind.Branch && Logic.RT(S) == BranchType.Option) return "How likely this option is, compared to the others. Click to change.";

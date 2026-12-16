@@ -62,6 +62,16 @@ namespace AC
         public bool Debug;            // step by step: wait for Next before every step
         public Dictionary<string, double> StartVars;   // the macro's variables and their start values (Variables window)
         public bool RapidGuard = true; // crash guard: at most 200 clicks/keys a second, no spinning steps, stop if Autoclicker freezes
+
+        /// <summary>The macro (or one it plays) has a When idle block: the run needs to know when you use the mouse or keyboard.</summary>
+        public bool UsesIdle
+        {
+            get
+            {
+                Func<MacroStep[], bool> has = l => l != null && l.Any(x => x != null && x.Kind == StepKind.Block && Logic.BT(x) == BlockType.Idle);
+                return Mode == 4 && (has(Steps) || (SlotSteps != null && SlotSteps.Any(has)));
+            }
+        }
     }
 
     enum EndReason { User = 0, Limit = 1, Timer = 2, Error = 3, Failsafe = 4, Picture = 5, GameClosed = 6, Counter = 7, Frozen = 8, MacroStop = 9 }
@@ -219,11 +229,32 @@ namespace AC
         /// <summary>Called (from the mouse hook) when you move or click the mouse yourself.</summary>
         public static void UserTouched()
         {
-            if (!touchPause || !running) return;
             if (Environment.TickCount - lastEngineMove < 80) return;   // that was us moving it
+            UserInput();
+            if (!touchPause || !running) return;
             lastTouch = Environment.TickCount;
             touchedOnce = true;
         }
+
+        // ---- you, away from the mouse and keyboard (When idle blocks) ----
+        static int lastUserTick = Environment.TickCount;
+        static int userInputs;   // goes up every time you use the mouse or keyboard yourself (input a program sends doesn't count)
+
+        /// <summary>You used the mouse or the keyboard yourself (called from the hooks).</summary>
+        public static void UserInput()
+        {
+            lastUserTick = Environment.TickCount;
+            Interlocked.Increment(ref userInputs);
+        }
+
+        /// <summary>How long you've left the mouse and keyboard alone, in ms.</summary>
+        static int AwayMs { get { return Environment.TickCount - Volatile.Read(ref lastUserTick); } }
+
+        [ThreadStatic] static bool idleOn;     // the run is inside a When idle block's steps
+        [ThreadStatic] static int idleMark;    // userInputs when that block started its steps
+
+        /// <summary>You came back while a When idle block's steps run: waits and holds end early so it can start over.</summary>
+        static bool IdleCut() { return idleOn && Volatile.Read(ref userInputs) != idleMark; }
 
         static bool Touched() { return touchPause && touchedOnce && Environment.TickCount - lastTouch < 1500; }
 
@@ -452,6 +483,8 @@ namespace AC
                 nextBreak = Environment.TickCount + Vary30(Math.Max(1, breakEvery));
                 touchPause = job.PauseOnTouch && job.Mode != 0;
                 touchedOnce = false;
+                lastUserTick = Environment.TickCount;   // you just started it
+                idleOn = false;
                 counterNow = 0; counterGoal = 0;
                 if (!running) return;
                 runSw.Start();
@@ -928,6 +961,7 @@ namespace AC
             condCache = new Dictionary<string, Cond>();
             shapes = null;
             watchTick = null;
+            idleDone = null;
             env = null;
             foundAt = Point.Empty;
             if (job.StartVars != null) foreach (var kv in job.StartVars) if (Vars.IsName(kv.Key)) SetVarValue(kv.Key, kv.Value);
@@ -949,6 +983,47 @@ namespace AC
                     else FocusIfOurs(job.FocusHwnd);
                 }
                 int idx = Math.Max(0, Math.Min(n - 1, job.StartStep));
+                bool idleAny = job.UsesIdle;
+                idleOn = false;
+                // When idle: the outermost one whose steps are running sets idleOn / idleMark. Gives how many
+                // "Run macro" levels deep it sits (0 = the macro you started), or -1 when the run isn't inside one.
+                Func<int> idleLevel = () =>
+                {
+                    var up = frames.ToArray();   // innermost first
+                    for (int lv = 0; lv <= up.Length; lv++)
+                    {
+                        var bl = lv < up.Length ? up[up.Length - 1 - lv].Blocks : blocks;
+                        foreach (var f in bl) if (f.Type == BlockType.Idle) { idleOn = true; idleMark = f.Mark; return lv; }
+                    }
+                    idleOn = false;
+                    return -1;
+                };
+                // You came back while a When idle block's steps ran: leave them and go back to its top, where it waits
+                // until you're away again and then starts its steps over.
+                Func<bool> idleRestart = () =>
+                {
+                    int lv = idleLevel();
+                    if (lv < 0) return false;
+                    while (frames.Count > lv)
+                    {
+                        var fr = frames.Pop();
+                        steps = fr.Steps; n = steps.Length; repeats = fr.Repeats; counters = fr.Counters;
+                        shape = fr.Shape; blocks = fr.Blocks; curBlocks = blocks;
+                    }
+                    int k = blocks.FindIndex(f => f.Type == BlockType.Idle);
+                    if (k < 0) { idleOn = false; return false; }
+                    int op = blocks[k].Op;
+                    CutFrom(blocks, k);
+                    releaseHeld();   // let go of keys its steps held down: you're using the keyboard now
+                    held.Clear();
+                    idleOn = false;
+                    liveTop = frames.Count == 0;
+                    Decide(op, "When idle: you used the mouse or keyboard, it starts over once you're away again");
+                    Chip(op, "you came back");
+                    stepNote = "you came back, starting over when you're away again";
+                    idx = op;
+                    return true;
+                };
                 var roundSw = Stopwatch.StartNew();
                 int burst = 0;                      // steps in this short window (crash guard: no step spins the CPU)
                 var burstSw = Stopwatch.StartNew();
@@ -968,6 +1043,11 @@ namespace AC
                         burst = 0; burstSw.Restart();
                     }
                     else if (burstSw.ElapsedMilliseconds >= GuardStepWindowMs) { burst = 0; burstSw.Restart(); }
+                    if (idleAny)
+                    {
+                        if (debugOn) idleOn = false;   // step by step: you're using the mouse to press Next
+                        else if (idleLevel() >= 0 && IdleCut()) idleRestart();
+                    }
                     if (shape.Any)
                     {
                         liveTop = frames.Count == 0;
@@ -1080,6 +1160,7 @@ namespace AC
                         tTotal[timeAt] += dt;
                         if (timeTop && dt > tMax[timeAt]) tMax[timeAt] = dt;
                     }
+                    if (idleAny && IdleCut() && idleRestart()) continue;   // you came back during a When idle block's steps
                     if (stepFailed && shape.Any)
                     {
                         // a step inside a Try failed: go to its "If it fails" part
@@ -1257,7 +1338,7 @@ namespace AC
         static void WaitForImage(MacroStep st, ClickJob job, Action releaseHeld, Action pressHeld)
         {
             var sw = Stopwatch.StartNew();
-            while (running && !TimeUp())
+            while (running && !TimeUp() && !IdleCut())
             {
                 if (PauseGate(releaseHeld, pressHeld)) sw.Restart();
                 if (!running) return;
@@ -1297,7 +1378,7 @@ namespace AC
                 if (job.StepImages != null && job.StepImages.TryGetValue(b.Name, out t) && !list.Contains(t)) list.Add(t);
             if (list.Count == 0 || stepFinder == null) return 0;
             var sw = Stopwatch.StartNew();
-            while (running && !TimeUp())
+            while (running && !TimeUp() && !IdleCut())
             {
                 if (PauseGate(releaseHeld, pressHeld)) sw.Restart();
                 if (!running) return 0;
@@ -1367,7 +1448,7 @@ namespace AC
             string name = (st.Text ?? "").Trim();
             if (name.Length == 0) return;
             var sw = Stopwatch.StartNew();
-            while (running && !TimeUp())
+            while (running && !TimeUp() && !IdleCut())
             {
                 if (PauseGate(releaseHeld, pressHeld)) sw.Restart();
                 if (!running) return;
@@ -1394,7 +1475,7 @@ namespace AC
         static void WaitForColor(MacroStep st)
         {
             var sw = Stopwatch.StartNew();
-            while (running && !TimeUp())
+            while (running && !TimeUp() && !IdleCut())
             {
                 if (PauseGate()) sw.Restart();
                 int c = ReadPixel(st.X, st.Y);
@@ -1446,7 +1527,7 @@ namespace AC
             var t = Stopwatch.StartNew();
             while (left > 0 && running)
             {
-                if (FailsafeHit() || GameClosedHit() || FrozenHit() || (hasDeadline && Environment.TickCount - deadline >= 0)) return;
+                if (FailsafeHit() || GameClosedHit() || FrozenHit() || (hasDeadline && Environment.TickCount - deadline >= 0) || IdleCut()) return;
                 if (Held()) { PauseGate(beforePause, afterPause); t.Restart(); continue; }
                 Thread.Sleep(Math.Min(left, 25));
                 left -= (int)t.ElapsedMilliseconds;
@@ -1525,7 +1606,7 @@ namespace AC
             foreach (char ch in text)
             {
                 PauseGate();   // stop typing while paused, carry on where it left off
-                if (!running) return;
+                if (!running || IdleCut()) return;
                 if (ch == '\r') continue;
                 if (ch == '\n') { KeyCombo(0x0D, 0, 30); }
                 else
@@ -1738,7 +1819,7 @@ namespace AC
                 {
                     int left = holdMs - (int)t.ElapsedMilliseconds;
                     if (left > 0) Thread.Sleep(Math.Min(left, 25));
-                    if (!running || paused || awayNow || FailsafeHit() || (hasDeadline && Environment.TickCount - deadline >= 0)) break;
+                    if (!running || paused || awayNow || FailsafeHit() || (hasDeadline && Environment.TickCount - deadline >= 0) || IdleCut()) break;
                 }
             }
             finally { SendMouse(up, 0, 0); }

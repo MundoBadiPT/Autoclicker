@@ -5070,7 +5070,7 @@ namespace AC
                 PauseOnTouch = cfg.PauseOnTouch && testStep == null && !debug   // step by step: you use the mouse to press Next
             };
             if (job.Debug) { job.BreakEveryMs = 0; job.BreakForMs = 0; }
-            StartTouchWatch(job.PauseOnTouch && job.Mode != 0);
+            StartTouchWatch((job.PauseOnTouch && job.Mode != 0) || job.UsesIdle);   // When idle blocks need to see you use the mouse
             runMacro = job.Mode == 4;
             runStarted = DateTime.Now;
             runIsTest = testStep != null;
