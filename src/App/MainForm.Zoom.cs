@@ -155,7 +155,7 @@ namespace AC
                 PlaceScrollRooms();
                 // open side windows (step by step, macro as text, big map) follow too
                 foreach (Form f in new List<Form>(System.Linq.Enumerable.OfType<Form>(Application.OpenForms)))
-                    if (f.Visible && (f is DebugForm || f is MacroTextForm || f is MapForm)) ScaleSideWindow(f, from, to);
+                    if (f.Visible && (f is DebugForm || f is MacroTextForm || f is SeqEditorForm)) ScaleSideWindow(f, from, to);
                 var old = titleIcon;
                 titleIcon = Theme.AppBitmap(Theme.S(20));
                 if (old != null) old.Dispose();

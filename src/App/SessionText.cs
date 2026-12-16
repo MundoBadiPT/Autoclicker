@@ -130,7 +130,7 @@ namespace AC
                 new Group { Label = "Click", Has = k => Is(k, "button", "double"),
                             Say = s => new[] { "Left", "Right", "Middle" }[Math.Max(0, Math.Min(2, s.Button))] + (s.Double ? ", double" : "") },
                 new Group { Label = "Fixed spot", Has = k => Is(k, "x", "y"), Say = s => s.X < 0 ? "not set" : s.X + ", " + s.Y },
-                new Group { Label = "Points", Has = k => Is(k, "points", "seqGap", "seqShuffle"),
+                new Group { Label = "Points", Has = k => Is(k, "points", "seqGap", "seqShuffle", "seqOrder", "seqSpeed", "seqName", "seqLib"),
                             Say = s => Plural(s.Points.Count, "point", "points") + (s.SeqShuffle ? ", shuffled" : "") },
                 new Group { Label = "Pictures on", Has = k => Is(k, "imgOn", "imgEnSet", "imgOff", "imgGroup", "imgOrder"),
                             Say = s => s.ImgEnabledSet ? Names(s.ImgEnabled) : "all" },
