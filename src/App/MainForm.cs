@@ -2713,12 +2713,10 @@ namespace AC
                     ShowInsertPalette(row);
                     return;
                 case "up":
-                    if (i <= 0) return;
-                    MoveSteps(i, i - 1);
+                    StepUpDown(i, true);
                     return;
                 case "down":
-                    if (i >= st.Count - 1) return;
-                    MoveSteps(i, i + 1);
+                    StepUpDown(i, false);
                     return;
                 case "delete":
                     DeleteSteps(stepList.SelectedCount > 1 && stepList.Selected.Contains(i) ? stepList.Selected.ToList() : new List<int> { i });
@@ -2992,7 +2990,7 @@ namespace AC
                     var pick = stepList.Selected.OrderBy(x => x).ToList();
                     bool up = (keyData & Keys.KeyCode) == Keys.Up;
                     int from = up ? pick[0] : pick[pick.Count - 1];
-                    if (up ? from > 0 : from < cfg.Steps.Count - 1) MoveSteps(from, from + (up ? -1 : 1));
+                    StepUpDown(from, up);
                     return true;
                 }
             }
@@ -3074,8 +3072,8 @@ namespace AC
             add(row.S.Off ? "Turn on" : "Turn off (skip it)", () => SetStepsOff(new List<int> { i }, !row.S.Off), true);
             add("Put it in a block...", () => ShowWrapMenu(row, MenuPoint(row), new List<int> { i }), true);
             m.Items.Add(new ToolStripSeparator());
-            add("Move up   (Alt+Up)", () => MoveSteps(i, i - 1), i > 0);
-            add("Move down   (Alt+Down)", () => MoveSteps(i, i + 1), i < cfg.Steps.Count - 1);
+            add("Move up   (Alt+Up)", () => StepUpDown(i, true), i > 0);
+            add("Move down   (Alt+Down)", () => StepUpDown(i, false), i < cfg.Steps.Count - 1);
             add("Duplicate", () => DuplicateStep(i), cfg.Steps.Count < 500);
             add("Copy", () => CopySteps(new List<MacroStep> { cfg.Steps[i] }), true);
             add("Paste below", () => PasteSteps(i + 1, false), HasCodeOnClipboard());
@@ -3283,6 +3281,25 @@ namespace AC
             list.RemoveAt(from);
             list.Insert(Math.Max(0, Math.Min(list.Count, to)), item);
             ApplyStepOrder(list, new[] { item });
+            KeepPicked(item);
+        }
+
+        /// <summary>Up / down by one place (menu, Alt+Up / Alt+Down): a block header hops over the step after its End.</summary>
+        void StepUpDown(int i, bool up)
+        {
+            int n = cfg.Steps.Count;
+            if (i < 0 || i >= n) return;
+            if (up) { if (i > 0) MoveSteps(i, i - 1); return; }
+            var sh = Logic.Build(cfg.Steps);
+            int last = sh.IsOpener(i) ? Math.Min(sh.N - 1, sh.End[i]) : i;
+            if (last < n - 1) MoveSteps(i, last + 1);
+        }
+
+        /// <summary>After moving one step, keep it picked, so Alt+Up / Alt+Down can keep moving it.</summary>
+        void KeepPicked(MacroStep s)
+        {
+            int at = cfg.Steps.IndexOf(s);
+            if (at >= 0) stepList.SetSelection(new[] { at });
         }
 
         void DeleteSteps(List<int> which)
