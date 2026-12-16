@@ -627,6 +627,20 @@ namespace AC
             });
             AddItem(m, "Rename...", () => RenamePicture(t));
             m.Items.Add(new ToolStripSeparator());
+            bool any = cfg.Opt(t.Name).AnySize;
+            AddItem(m, (any ? "\u2713  " : "") + "Find it at any size (80-125%)", () =>
+            {
+                var o = cfg.Opt(t.Name).Clone();
+                o.AnySize = !o.AnySize;
+                cfg.SetOpt(t.Name, o);
+                cfg.Save();
+                t.AnySize = o.AnySize;
+                Flash(o.AnySize ? "\"" + t.Name + "\" is found a bit smaller or bigger too (80-125%). A little slower when it isn't on screen." : "\"" + t.Name + "\" is found at its own size only");
+            });
+            AddItem(m, "Where is it used?", () => ShowPictureUses(t, c, at));
+            int misses = MissesForm.List().Count(f => MissesForm.WhatOf(f.FullName).Split(new[] { ", " }, StringSplitOptions.None).Any(n => string.Equals(n, t.Name, StringComparison.OrdinalIgnoreCase)));
+            if (misses > 0) AddItem(m, "What it saw when it missed (" + misses + ")", () => ShowMisses(t.Name));
+            m.Items.Add(new ToolStripSeparator());
             AddItem(m, hidden ? "Unhide (back to Pictures)" : "Hide (keep the file)", () => { MoveTarget(t, hidden ? "" : Template.HiddenGroup); Flash(hidden ? "\"" + t.Name + "\" is back" : "\"" + t.Name + "\" hidden. Find it under Hidden."); });
             var move = new ToolStripMenuItem("Move to folder") { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
             var dd = move.DropDown as ToolStripDropDownMenu;

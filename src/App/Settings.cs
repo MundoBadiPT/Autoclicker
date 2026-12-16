@@ -35,7 +35,8 @@ namespace AC
     }
 
     enum StepKind { Press = 0, Hold = 1, Down = 2, Up = 3, Type = 4, Wait = 5, Click = 6, Move = 7, Scroll = 8, Drag = 9, Repeat = 10, WaitColor = 11, WaitImage = 12, If = 13, Counter = 14, FindAny = 15, RunMacro = 16, SetVar = 17, ReadNumber = 18, WaitWindow = 19,
-        Block = 20, Branch = 21, End = 22, Jump = 23, Call = 24 }   // logic blocks (see Logic.cs)
+        Block = 20, Branch = 21, End = 22, Jump = 23, Call = 24,   // logic blocks (see Logic.cs)
+        Screenshot = 25 }   // saves the screen to the Screenshots folder (Text = name, Button 0 the screen, 1 the window in front)
 
     /// <summary>One picture's own Find image options. Defaults do what older versions did.</summary>
     class PicOpt
@@ -47,8 +48,9 @@ namespace AC
         public int CooldownMs;              // after clicking it, ignore it this long
         public int StableMs;                // it must stay on screen this long before it's clicked
         public System.Drawing.Rectangle Area;   // its own part of the screen to look in (empty = where the tab looks)
+        public bool AnySize;                // also finds it drawn 80% to 125% of its size (game UI scale, other screens)
 
-        public bool IsDefault { get { return SpotX < 0 && Action == 0 && Level < 0 && CooldownMs == 0 && StableMs == 0 && Area.IsEmpty; } }
+        public bool IsDefault { get { return SpotX < 0 && Action == 0 && Level < 0 && CooldownMs == 0 && StableMs == 0 && Area.IsEmpty && !AnySize; } }
         public PicOpt Clone() { return (PicOpt)MemberwiseClone(); }
 
         public string Save(string name)
@@ -56,7 +58,8 @@ namespace AC
             var I = CultureInfo.InvariantCulture;
             return Convert.ToBase64String(Encoding.UTF8.GetBytes(name)) + "," + SpotX.ToString(I) + "," + SpotY.ToString(I) + "," + Action.ToString(I) + ","
                  + Vk.ToString(I) + "," + Level.ToString(I) + "," + CooldownMs.ToString(I) + "," + StableMs.ToString(I)
-                 + (Area.IsEmpty ? "" : "," + Area.X.ToString(I) + "," + Area.Y.ToString(I) + "," + Area.Width.ToString(I) + "," + Area.Height.ToString(I));   // older versions read the first 8
+                 + (Area.IsEmpty && !AnySize ? "" : "," + Area.X.ToString(I) + "," + Area.Y.ToString(I) + "," + Area.Width.ToString(I) + "," + Area.Height.ToString(I))   // older versions read the first 8
+                 + (AnySize ? ",1" : "");
         }
 
         public static bool TryParse(string s, out string name, out PicOpt o)
@@ -78,6 +81,7 @@ namespace AC
                 if (f.Length >= 12 && int.TryParse(f[8], NumberStyles.Integer, I, out ax) && int.TryParse(f[9], NumberStyles.Integer, I, out ay)
                     && int.TryParse(f[10], NumberStyles.Integer, I, out aw) && int.TryParse(f[11], NumberStyles.Integer, I, out ah) && aw > 0 && ah > 0)
                     o.Area = new System.Drawing.Rectangle(ax, ay, aw, ah);
+                o.AnySize = f.Length >= 13 && f[12] == "1";
                 return name.Length > 0;
             }
             catch { return false; }
@@ -259,6 +263,40 @@ namespace AC
         }
     }
 
+    /// <summary>
+    /// A macro that starts by itself: when a window opens, a picture shows up on screen, or at a time of day.
+    /// It fires once each time it becomes true (the window has to close, or the picture go away, before it fires again).
+    /// </summary>
+    class SlotTrigger
+    {
+        public int Kind;          // 0 none, 1 window opens, 2 picture appears, 3 at a time of day
+        public string Value = ""; // window title / app, picture name, or "18:00"
+        public bool IsNone { get { return Kind == 0 || string.IsNullOrWhiteSpace(Value); } }
+        public SlotTrigger Clone() { return new SlotTrigger { Kind = Kind, Value = Value }; }
+        public string Save() { return Kind + "|" + Convert.ToBase64String(Encoding.UTF8.GetBytes(Value ?? "")); }
+        public static SlotTrigger Parse(string v)
+        {
+            var t = new SlotTrigger();
+            try
+            {
+                int bar = v.IndexOf('|');
+                int k;
+                if (bar > 0 && int.TryParse(v.Substring(0, bar), NumberStyles.Integer, CultureInfo.InvariantCulture, out k))
+                {
+                    t.Kind = Math.Max(0, Math.Min(3, k));
+                    t.Value = Encoding.UTF8.GetString(Convert.FromBase64String(v.Substring(bar + 1)));
+                }
+            }
+            catch { t = new SlotTrigger(); }
+            return t;
+        }
+        public string Text()
+        {
+            if (IsNone) return "Off";
+            return Kind == 1 ? "When \"" + Value + "\" opens" : Kind == 2 ? "When \"" + Value + "\" shows up" : "Every day at " + Value;
+        }
+    }
+
     /// <summary>A macro's own run limits. 0 = no limit. The Click tab's limits still count: whichever comes first stops the run.</summary>
     class SlotLimit
     {
@@ -437,12 +475,17 @@ namespace AC
         /// <summary>Starred macros: at the top of the macro list.</summary>
         public bool[] SlotFavs = new bool[SlotCount];
         public const int SlotNoteMax = 200, SlotTagMax = 24;
+        /// <summary>Each macro's start-by-itself trigger (empty = none). See <see cref="SlotTrigger"/>.</summary>
+        public SlotTrigger[] SlotTrigs = Enumerable.Range(0, SlotCount).Select(i => new SlotTrigger()).ToArray();
+        /// <summary>Stuck watchdog: when the screen doesn't change for StuckMin minutes during a run, play macro StuckSlot, then go on.</summary>
+        public bool StuckOn;
+        public int StuckMin = 5, StuckSlot = -1;
 
         /// <summary>A macro slot that holds nothing of yours (no steps, name, hotkey, note...): not written to the file.</summary>
         public bool SlotUnused(int i)
         {
             return Slots[i].Count == 0 && SlotKeys[i] == 0 && SlotNames[i] == "Macro " + (i + 1) && string.IsNullOrEmpty(SlotVars[i])
-                && SlotLimits[i].IsNone && SlotNotes[i].Length == 0 && SlotTags[i].Length == 0 && !SlotFavs[i] && string.IsNullOrEmpty(FlowPos[i]);
+                && SlotLimits[i].IsNone && SlotNotes[i].Length == 0 && SlotTags[i].Length == 0 && !SlotFavs[i] && string.IsNullOrEmpty(FlowPos[i]) && SlotTrigs[i].IsNone;
         }
         /// <summary>Beta tab: blocks placed by hand in each macro's graph ("count|step:x,y;...", empty = automatic).</summary>
         public string[] FlowPos = Enumerable.Repeat("", SlotCount).ToArray();
@@ -518,6 +561,9 @@ namespace AC
         public int Tours = 0;   // guided tours: 1 Macro invite shown, 2 Image invite shown, 4 Macro tour finished, 8 Image tour finished
         public bool Failsafe = true;
         public bool KeepAwake = true;    // the PC doesn't sleep (and the screen stays on) while a run is going
+        public bool MissShots = true;    // a picture wasn't found in time: save what the screen looked like (Misses folder)
+        public int OnBattery;            // a laptop unplugged during a run: 0 keep going, 1 pause until it's plugged in, 2 stop
+        public bool LowBatteryStop = true;   // stop a run when the battery gets low (10%)
         public bool AutoBackup = true;   // a backup zip in the Backups folder once a day (the last 7 are kept)
         public string LastAutoBackup = "";   // UTC time of the last daily backup
         public bool RapidGuard = true;   // crash guard for very fast runs
@@ -617,6 +663,8 @@ namespace AC
                 if (slot >= 0) { SlotNotes[slot] = v.Length > SlotNoteMax ? v.Substring(0, SlotNoteMax) : v; continue; }
                 slot = SlotOf(k, "slotTag", false);
                 if (slot >= 0) { SlotTags[slot] = v.Length > SlotTagMax ? v.Substring(0, SlotTagMax) : v; continue; }
+                slot = SlotOf(k, "slotTrig", false);
+                if (slot >= 0) { SlotTrigs[slot] = SlotTrigger.Parse(v); continue; }
                 slot = SlotOf(k, "slotFav", false);
                 if (slot >= 0) { SlotFavs[slot] = v == "1"; continue; }
                 slot = SlotOf(k, "flowPos", false);
@@ -706,6 +754,12 @@ namespace AC
                     case "glide": if (isInt) Glide = Math.Max(0, Math.Min(3, n)); break;
                     case "screens": ScrLayout = v; break;
                     case "keepAwake": KeepAwake = v == "1"; break;
+                    case "missShots": MissShots = v == "1"; break;
+                    case "onBattery": if (isInt) OnBattery = Math.Max(0, Math.Min(2, n)); break;
+                    case "lowBattery": LowBatteryStop = v == "1"; break;
+                    case "stuckOn": StuckOn = v == "1"; break;
+                    case "stuckMin": if (isInt) StuckMin = Math.Max(1, Math.Min(120, n)); break;
+                    case "stuckSlot": if (isInt) StuckSlot = Math.Max(-1, Math.Min(SlotCount - 1, n)); break;
                     case "autoBackup": AutoBackup = v == "1"; break;
                     case "lastAutoBackup": LastAutoBackup = v; break;
                     case "breakOn": BreakOn = v == "1"; break;
@@ -815,7 +869,7 @@ namespace AC
                 var f = part.Split(',');
                 if (f.Length < 6) continue;
                 int k, vk, mods, ms, btn;
-                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > (int)StepKind.Call) continue;
+                if (!int.TryParse(f[0], NumberStyles.Integer, Inv, out k) || k < 0 || k > (int)StepKind.Screenshot) continue;
                 int.TryParse(f[1], NumberStyles.Integer, Inv, out vk);
                 int.TryParse(f[2], NumberStyles.Integer, Inv, out mods);
                 int.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
@@ -952,7 +1006,8 @@ namespace AC
                 "winRect=" + WinRect.X.ToString(Inv) + "," + WinRect.Y.ToString(Inv) + "," + WinRect.Width.ToString(Inv) + "," + WinRect.Height.ToString(Inv),
                 "macroSlot=" + CurSlot,
                 "stopImgOn=" + (StopImgOn ? 1 : 0), "stopImg=" + OneLine(StopImg),
-                "macroGap=" + MacroGapMs.ToString(Inv), "macroSpeed=" + MacroSpeed.ToString(Inv)
+                "macroGap=" + MacroGapMs.ToString(Inv), "macroSpeed=" + MacroSpeed.ToString(Inv),
+                "stuckOn=" + (StuckOn ? 1 : 0), "stuckMin=" + StuckMin, "stuckSlot=" + StuckSlot
             };
             for (int i = 0; i < SlotCount; i++)
             {
@@ -965,6 +1020,7 @@ namespace AC
                 if (SlotNotes[i].Length > 0) lines.Add("slotNote" + (i + 1) + "=" + OneLine(SlotNotes[i]));
                 if (SlotTags[i].Length > 0) lines.Add("slotTag" + (i + 1) + "=" + OneLine(SlotTags[i]));
                 if (SlotFavs[i]) lines.Add("slotFav" + (i + 1) + "=1");
+                if (!SlotTrigs[i].IsNone) lines.Add("slotTrig" + (i + 1) + "=" + SlotTrigs[i].Save());
                 if (!string.IsNullOrEmpty(FlowPos[i])) lines.Add("flowPos" + (i + 1) + "=" + OneLine(FlowPos[i]));
             }
             return lines;
@@ -994,7 +1050,7 @@ namespace AC
                 lines.AddRange(new[]
                 {
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
-                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "keepAwake=" + (KeepAwake ? 1 : 0), "autoBackup=" + (AutoBackup ? 1 : 0), "lastAutoBackup=" + LastAutoBackup, "rapidGuard=" + (RapidGuard ? 1 : 0),
+                    "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "keepAwake=" + (KeepAwake ? 1 : 0), "missShots=" + (MissShots ? 1 : 0), "onBattery=" + OnBattery, "lowBattery=" + (LowBatteryStop ? 1 : 0), "autoBackup=" + (AutoBackup ? 1 : 0), "lastAutoBackup=" + LastAutoBackup, "rapidGuard=" + (RapidGuard ? 1 : 0),
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     "pauseAway=" + (PauseAway ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
@@ -1195,7 +1251,8 @@ namespace AC
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx; Glide = s.Glide; ScrLayout = s.ScrLayout;
             BreakOn = s.BreakOn; BreakEveryMin = s.BreakEveryMin; BreakForMin = s.BreakForMin;
             FollowWin = s.FollowWin; WinApp = s.WinApp; WinRect = s.WinRect;
-            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; SlotLimits[i] = s.SlotLimits[i].Clone(); SlotNotes[i] = s.SlotNotes[i]; SlotTags[i] = s.SlotTags[i]; SlotFavs[i] = s.SlotFavs[i]; FlowPos[i] = s.FlowPos[i]; }
+            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; SlotLimits[i] = s.SlotLimits[i].Clone(); SlotNotes[i] = s.SlotNotes[i]; SlotTags[i] = s.SlotTags[i]; SlotFavs[i] = s.SlotFavs[i]; FlowPos[i] = s.FlowPos[i]; SlotTrigs[i] = s.SlotTrigs[i].Clone(); }
+            StuckOn = s.StuckOn; StuckMin = s.StuckMin; StuckSlot = s.StuckSlot;
             CurSlot = s.CurSlot; MacroGapMs = s.MacroGapMs; MacroSpeed = s.MacroSpeed;
             StopImgOn = s.StopImgOn; StopImg = s.StopImg;
         }

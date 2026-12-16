@@ -35,6 +35,7 @@ namespace AC
                 case StepKind.RunMacro: what = "play " + slotName(st.Count) + " once"; break;
                 case StepKind.SetVar: what = "set " + st.Text; break;
                 case StepKind.ReadNumber: what = "read a number into " + st.Text; break;
+                case StepKind.Screenshot: what = "save a screenshot of the " + (st.Button == 1 ? "window in front" : "screen") + (string.IsNullOrEmpty(st.Text) ? "" : " as \"" + st.Text + "\""); break;
                 case StepKind.WaitWindow: what = st.Button == 2 ? "bring \"" + st.Text + "\" to the front" : "wait for the window \"" + st.Text + "\"" + (st.Button == 1 ? ", then bring it to the front" : ""); break;
                 default: what = st.Kind.ToString(); break;
             }
