@@ -442,8 +442,10 @@ namespace AC
         public bool SlotUnused(int i)
         {
             return Slots[i].Count == 0 && SlotKeys[i] == 0 && SlotNames[i] == "Macro " + (i + 1) && string.IsNullOrEmpty(SlotVars[i])
-                && SlotLimits[i].IsNone && SlotNotes[i].Length == 0 && SlotTags[i].Length == 0 && !SlotFavs[i];
+                && SlotLimits[i].IsNone && SlotNotes[i].Length == 0 && SlotTags[i].Length == 0 && !SlotFavs[i] && string.IsNullOrEmpty(FlowPos[i]);
         }
+        /// <summary>Beta tab: blocks placed by hand in each macro's graph ("count|step:x,y;...", empty = automatic).</summary>
+        public string[] FlowPos = Enumerable.Repeat("", SlotCount).ToArray();
         public int CurSlot;
         public string Vars0 { get { return SlotVars[CurSlot] ?? ""; } set { SlotVars[CurSlot] = value ?? ""; } }
         /// <summary>The macro being edited and played with Start (the current slot).</summary>
@@ -617,6 +619,8 @@ namespace AC
                 if (slot >= 0) { SlotTags[slot] = v.Length > SlotTagMax ? v.Substring(0, SlotTagMax) : v; continue; }
                 slot = SlotOf(k, "slotFav", false);
                 if (slot >= 0) { SlotFavs[slot] = v == "1"; continue; }
+                slot = SlotOf(k, "flowPos", false);
+                if (slot >= 0) { FlowPos[slot] = v.Length > 20000 ? "" : v; continue; }
                 switch (k)
                 {
                     case "mode": if (isInt) Mode = Math.Max(0, Math.Min(4, n)); break;
@@ -757,7 +761,7 @@ namespace AC
                     case "tours": if (isInt) Tours = n & 0xFF; break;
                     case "failsafe": Failsafe = v == "1"; break;
                     case "rapidGuard": RapidGuard = v == "1"; break;
-                    case "tab": if (isInt) Tab = Math.Max(0, Math.Min(6, n)); break;
+                    case "tab": if (isInt) Tab = Math.Max(0, Math.Min(7, n)); break;
                     case "winX": if (isInt) WinX = n; break;
                     case "winW": if (isInt) WinW = Math.Max(0, Math.Min(20000, n)); break;
                     case "winH": if (isInt) WinH = Math.Max(0, Math.Min(20000, n)); break;
@@ -961,6 +965,7 @@ namespace AC
                 if (SlotNotes[i].Length > 0) lines.Add("slotNote" + (i + 1) + "=" + OneLine(SlotNotes[i]));
                 if (SlotTags[i].Length > 0) lines.Add("slotTag" + (i + 1) + "=" + OneLine(SlotTags[i]));
                 if (SlotFavs[i]) lines.Add("slotFav" + (i + 1) + "=1");
+                if (!string.IsNullOrEmpty(FlowPos[i])) lines.Add("flowPos" + (i + 1) + "=" + OneLine(FlowPos[i]));
             }
             return lines;
         }
@@ -1190,7 +1195,7 @@ namespace AC
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx; Glide = s.Glide; ScrLayout = s.ScrLayout;
             BreakOn = s.BreakOn; BreakEveryMin = s.BreakEveryMin; BreakForMin = s.BreakForMin;
             FollowWin = s.FollowWin; WinApp = s.WinApp; WinRect = s.WinRect;
-            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; SlotLimits[i] = s.SlotLimits[i].Clone(); SlotNotes[i] = s.SlotNotes[i]; SlotTags[i] = s.SlotTags[i]; SlotFavs[i] = s.SlotFavs[i]; }
+            for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; SlotLimits[i] = s.SlotLimits[i].Clone(); SlotNotes[i] = s.SlotNotes[i]; SlotTags[i] = s.SlotTags[i]; SlotFavs[i] = s.SlotFavs[i]; FlowPos[i] = s.FlowPos[i]; }
             CurSlot = s.CurSlot; MacroGapMs = s.MacroGapMs; MacroSpeed = s.MacroSpeed;
             StopImgOn = s.StopImgOn; StopImg = s.StopImg;
         }

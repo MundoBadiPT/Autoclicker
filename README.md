@@ -17,17 +17,21 @@ Get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) a
 
 - **Click modes:** follow the mouse, a fixed spot, a sequence of points, or find an image on screen and click its center.
 - **Keyboard & mouse macros:** record keys, clicks, drags and scrolls with their real timing, or build steps by hand (press, hold, type, wait, click, move, scroll, drag, repeat, if, counter, wait for a color or picture).
-- **4 macros per session,** each with its own name and hotkey. Drag steps to reorder them, and pick several with Ctrl or Shift.
+- **30 macros per session,** each with its own name, hotkey, note, tag and star. Type to search them. Drag steps to reorder them, pick several with Ctrl or Shift, and fold steps into named groups.
+- **Logic blocks:** if / else, loops, waits, variables, reading numbers on screen, and steps that run when you're away (when idle).
+- **Quick search:** press **Ctrl+K** and type to jump to any setting, macro, session, theme or action. The whole app works with the keyboard alone.
 - **Dry run and Spots:** see where clicks would land, without clicking.
 - **Pause / Resume** with F9, and a **mini mode** that stays on top of your game.
 - **Speed:** clicks per second or a delay in ms, with hold-to-click and double click.
-- **Timer and stops:** start delay, run for X minutes, stop at a time of day, stop when a picture appears, or stop when the game closes.
-- **Humanize:** small random changes to timing and position.
+- **Timer and stops:** start delay, run for X minutes, stop at a time of day, stop when a picture appears, or stop when the game closes. Each macro can have its own limits too.
+- **Humanize:** natural curved mouse moves (Jump, Quick, Natural, Slow), small random changes to timing and position, and short breaks.
+- **Spots that stay put:** spots follow the game window during a run, and move to fit when your screen size changes.
+- **Keeps the PC awake** while a macro runs.
 - **Sessions:** save setups, export/import them, and auto-load one when a game comes to the front.
 - **Runs in the background** from the tray, with global hotkeys (F6 start/stop by default).
 - **Updates itself** from this repo's releases (every 30 min, hour, day or never), and never interrupts a running macro: choose "After this run".
-- **Backup and restore** of all sessions, pictures and settings in one .zip.
-- **Image folders:** organize pictures, hide ones you don't need right now, and each session remembers its own set.
+- **Backup and restore** of all sessions, pictures and settings in one .zip, plus a **daily automatic backup** (the last 7 are kept, restore with one click).
+- **Image folders:** organize pictures, hide ones you don't need right now, and each session remembers its own set. Click one copy or every copy on screen.
 
 ## Stay safe
 

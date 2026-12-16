@@ -1,0 +1,481 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.Linq;
+
+namespace AC
+{
+    // ---------------- Beta tab: the macro as a node graph ----------------
+    //
+    // The macro stays a flat list of steps (so every other feature keeps working). This file works out,
+    // from that list, the blocks to draw (one per step, plus Start and End), the wires between them
+    // (where the run goes next: true / false, body / done, a jump back to a loop), and where each
+    // block sits. Branch markers (Else, Timed out...) and End rows aren't blocks: they become the
+    // wires of the block they belong to. Else if is a block of its own, on its If's "false" wire.
+
+    /// <summary>One way out of a block: a wire to the block the run goes to next.</summary>
+    class FlowPort
+    {
+        public string Label = "";
+        /// <summary>The block it goes to: a step's index, or FlowGraph.Start / End / Return / Stop / None.</summary>
+        public int Target = FlowGraph.None;
+        /// <summary>A new step put on this wire goes in the list here (-1: this wire can't take one).</summary>
+        public int InsertAt = -1;
+        /// <summary>The wire's kind: 0 plain, 1 yes (true), 2 no (false, timed out, failed).</summary>
+        public int Tone;
+        /// <summary>Dotted: not where the run goes, just what it uses (Call to its Action).</summary>
+        public bool Dashed;
+    }
+
+    /// <summary>A block in the graph: a step (Step = its index), or Start / End.</summary>
+    class FlowNode
+    {
+        public int Step;
+        public string Tag = "", Text = "", Note = "";
+        public Color Color;
+        public bool Off;
+        public readonly List<FlowPort> Ports = new List<FlowPort>();
+        /// <summary>Where it sits, in graph units (unscaled pixels at 100%).</summary>
+        public RectangleF Box;
+        /// <summary>Moved by hand (not where the automatic layout put it).</summary>
+        public bool Placed;
+        /// <summary>Where the automatic layout put it (hand moves are kept as a nudge from here).</summary>
+        public PointF Auto;
+        public bool IsStep { get { return Step >= 0; } }
+
+        public PointF In { get { return new PointF(Box.Left, Box.Top + FlowGraph.HeadH + (Box.Height - FlowGraph.HeadH) / 2f); } }
+        public PointF Out(int k)
+        {
+            int n = Math.Max(1, Ports.Count);
+            float body = Box.Height - FlowGraph.HeadH;
+            return new PointF(Box.Right, Box.Top + FlowGraph.HeadH + body * (k + 0.5f) / n);
+        }
+    }
+
+    class FlowGraph
+    {
+        public const int Start = -1, End = -2, Return = -3, Stop = -4, None = int.MinValue;
+        public const float NodeW = 176, NodeH = 58, HeadH = 22, PortH = 20, GapX = 70, GapY = 30;
+        /// <summary>The main line wraps when it gets wider than this (graph units).</summary>
+        float wrapW = 1240;
+
+        public readonly List<FlowNode> Nodes = new List<FlowNode>();
+        readonly Dictionary<int, FlowNode> byKey = new Dictionary<int, FlowNode>();
+        public FlowNode Find(int key) { FlowNode n; return byKey.TryGetValue(key, out n) ? n : null; }
+        /// <summary>Everything, in graph units.</summary>
+        public RectangleF Bounds;
+
+        IList<MacroStep> st;
+        Shape sh;
+        int n;
+
+        // ---------------- building ----------------
+
+        public static FlowGraph Build(IList<MacroStep> steps, Func<int, string> slotName, float wrap = 1240)
+        {
+            var g = new FlowGraph { wrapW = Math.Max(NodeW * 2 + GapX, wrap) };
+            g.Make(steps ?? new List<MacroStep>(), slotName);
+            return g;
+        }
+
+        void Make(IList<MacroStep> steps, Func<int, string> slotName)
+        {
+            st = steps;
+            n = steps.Count;
+            sh = Logic.Build(steps);
+
+            var start = Add(Start, "START", "Press Start to play", Theme.Accent2);
+            start.Ports.Add(new FlowPort { Label = "", Target = FallTo(0), InsertAt = 0 });
+            for (int i = 0; i < n; i++)
+            {
+                var s = st[i];
+                if (s.Kind == StepKind.End) continue;
+                if (s.Kind == StepKind.Branch && !(Logic.RT(s) == BranchType.ElseIf && sh.Open[i] >= 0)) continue;
+                var node = Add(i, Tag(s), Text(s, slotName), NodeColor(i));
+                node.Off = s.Off;
+                node.Note = s.Note ?? "";
+                AddPorts(node, i);
+            }
+            Add(End, "END", "Round done, starts again", Theme.Accent1);
+            Layout();
+        }
+
+        FlowNode Add(int key, string tag, string text, Color c)
+        {
+            var node = new FlowNode { Step = key, Tag = tag, Text = text, Color = c };
+            Nodes.Add(node);
+            byKey[key] = node;
+            return node;
+        }
+
+        static string Tag(MacroStep s)
+        {
+            switch (s.Kind)
+            {
+                case StepKind.Block: return Logic.BlockTags[(int)Logic.BT(s)];
+                case StepKind.Branch: return Logic.BranchTags[(int)Logic.RT(s)];
+                case StepKind.Jump: return Logic.JumpTags[(int)Logic.JT(s)];
+                case StepKind.Call: return "CALL";
+            }
+            return StepRow.KindNames[(int)s.Kind].ToUpperInvariant();
+        }
+
+        static string Text(MacroStep s, Func<int, string> slotName)
+        {
+            string t;
+            if (Logic.IsLogic(s.Kind)) t = Logic.RowText(s);
+            else
+            {
+                try { t = StepText.Describe(s, slotName ?? (k => "Macro " + (k + 1))); }
+                catch { t = ""; }
+            }
+            if (string.IsNullOrEmpty(t)) t = s.Kind == StepKind.Block && Logic.HasCond(s) ? "pick what it checks" : "";
+            return t.Length > 0 ? char.ToUpper(t[0], CultureInfo.CurrentCulture) + t.Substring(1) : t;
+        }
+
+        Color NodeColor(int i)
+        {
+            var s = st[i];
+            return Logic.IsLogic(s.Kind) ? Logic.RowColor(st, sh, i) : StepRow.KindColor(s.Kind);
+        }
+
+        // ---------------- where the run goes ----------------
+
+        /// <summary>The block the run reaches when it carries on into row i (markers and Ends lead elsewhere).</summary>
+        int FallTo(int i)
+        {
+            for (int guard = 0; guard < n + 4; guard++)
+            {
+                if (i >= n) return End;
+                var s = st[i];
+                if (s.Kind == StepKind.Branch)
+                {
+                    // the end of a section: skip the other sections to the block's End
+                    int o = sh.Open[i];
+                    if (o < 0) { i++; continue; }
+                    i = Math.Min(n, sh.End[o]);
+                    continue;
+                }
+                if (s.Kind == StepKind.End)
+                {
+                    int o = sh.Open[i];
+                    if (o < 0) { i++; continue; }
+                    var t = Logic.BT(st[o]);
+                    if (Logic.IsLoop(t)) return o;                                  // the next lap
+                    if (t == BlockType.Action || t == BlockType.Whenever) return Return;
+                    i++;
+                    continue;
+                }
+                if (sh.IsOpener(i) && IsSide(i)) { i = Math.Min(n, sh.End[i]) + 1; continue; }   // runs only when called
+                return i;
+            }
+            return End;
+        }
+
+        /// <summary>Actions and Whenever blocks don't run where they are: they sit on their own line below.</summary>
+        bool IsSide(int o)
+        {
+            var t = Logic.BT(st[o]);
+            return t == BlockType.Action || t == BlockType.Whenever;
+        }
+
+        int After(int o) { int e = sh.End[o]; return e >= n ? End : FallTo(e + 1); }
+        int AfterAt(int o) { int e = sh.End[o]; return e >= n ? -1 : e + 1; }
+
+        int Loop(int i)
+        {
+            for (int p = sh.Parent[i]; p >= 0; p = sh.Parent[p])
+                if (Logic.IsLoop(Logic.BT(st[p]))) return p;
+            return -1;
+        }
+
+        static FlowPort P(string label, int target, int insertAt, int tone = 0)
+        {
+            return new FlowPort { Label = label, Target = target, InsertAt = insertAt, Tone = tone };
+        }
+
+        void AddPorts(FlowNode node, int i)
+        {
+            var s = st[i];
+            var ports = node.Ports;
+            switch (s.Kind)
+            {
+                case StepKind.Block:
+                {
+                    if (!sh.IsOpener(i)) break;
+                    var brs = sh.Br[i];
+                    switch (Logic.BT(s))
+                    {
+                        case BlockType.If:
+                            ports.Add(P("true", FallTo(i + 1), i + 1, 1));
+                            ports.Add(NoPort(i, brs, -1));
+                            return;
+                        case BlockType.Loop: case BlockType.While: case BlockType.Until:
+                            ports.Add(P(Logic.BT(s) == BlockType.Loop ? "each lap" : "while it goes", FallTo(i + 1), i + 1));
+                            ports.Add(P("done", After(i), AfterAt(i)));
+                            return;
+                        case BlockType.WaitUntil:
+                        {
+                            ports.Add(P("it happened", FallTo(i + 1), i + 1, 1));
+                            int b = brs.FirstOrDefault(x => Logic.RT(st[x]) == BranchType.TimedOut);
+                            ports.Add(b > 0 ? P("timed out", FallTo(b + 1), b + 1, 2) : P("timed out", After(i), -1, 2));
+                            return;
+                        }
+                        case BlockType.Try:
+                        {
+                            ports.Add(P("try", FallTo(i + 1), i + 1));
+                            int b = brs.FirstOrDefault(x => Logic.RT(st[x]) == BranchType.IfFails);
+                            ports.Add(b > 0 ? P("if it fails", FallTo(b + 1), b + 1, 2) : P("if it fails", Stop, -1, 2));
+                            return;
+                        }
+                        case BlockType.Random:
+                        {
+                            var opts = brs.Where(x => Logic.RT(st[x]) == BranchType.Option).ToList();
+                            int sum = opts.Sum(x => Math.Max(0, st[x].Count));
+                            for (int k = 0; k < opts.Count; k++)
+                            {
+                                int b = opts[k];
+                                int pct = sum > 0 ? (int)Math.Round(100.0 * Math.Max(0, st[b].Count) / sum) : 0;
+                                ports.Add(P("option " + (k + 1) + " · " + pct + "%", FallTo(b + 1), b + 1));
+                            }
+                            if (ports.Count == 0) ports.Add(P("out", After(i), AfterAt(i)));
+                            return;
+                        }
+                        case BlockType.Choose:
+                        {
+                            foreach (int b in brs)
+                            {
+                                var m = st[b];
+                                string lbl = Logic.RT(m) == BranchType.Else ? "else" : Logic.RowText(m);
+                                ports.Add(P(lbl, FallTo(b + 1), b + 1, Logic.RT(m) == BranchType.Else ? 2 : 0));
+                            }
+                            if (!brs.Any(b => Logic.RT(st[b]) == BranchType.Else)) ports.Add(P("none", After(i), -1, 2));
+                            return;
+                        }
+                        case BlockType.Action:
+                            ports.Add(P("runs", FallTo(i + 1), i + 1));
+                            return;
+                        case BlockType.Whenever:
+                            ports.Add(P("when true", FallTo(i + 1), i + 1, 1));
+                            return;
+                        case BlockType.Idle:
+                            ports.Add(P("you're away", FallTo(i + 1), i + 1));
+                            return;
+                    }
+                    break;
+                }
+                case StepKind.Branch:   // Else if
+                {
+                    int o = sh.Open[i];
+                    ports.Add(P("true", FallTo(i + 1), i + 1, 1));
+                    ports.Add(NoPort(o, sh.Br[o], i));
+                    return;
+                }
+                case StepKind.Jump:
+                {
+                    var jt = Logic.JT(s);
+                    int lp = Loop(i);
+                    switch (jt)
+                    {
+                        case JumpType.Break: ports.Add(P("leave loop", lp >= 0 ? After(lp) : FallTo(i + 1), -1)); return;
+                        case JumpType.Next: ports.Add(P("next lap", lp >= 0 ? lp : FallTo(i + 1), -1)); return;
+                        case JumpType.Stop: ports.Add(P("ends the macro", Stop, -1, 2)); return;
+                        case JumpType.Restart: ports.Add(P("to the top", Start, -1)); return;
+                        case JumpType.Return: ports.Add(P("back", Return, -1)); return;
+                    }
+                    return;
+                }
+                case StepKind.Call:
+                {
+                    ports.Add(P("then", FallTo(i + 1), i + 1));
+                    string name = (s.Text ?? "").Trim();
+                    for (int k = 0; k < n; k++)
+                        if (sh.IsOpener(k) && Logic.BT(st[k]) == BlockType.Action && string.Equals((st[k].Text ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            ports.Add(new FlowPort { Label = "runs it", Target = k, Dashed = true });
+                            break;
+                        }
+                    return;
+                }
+                case StepKind.If:
+                    ports.Add(P("true", Jump(s.Target), -1, 1));
+                    ports.Add(P("false", FallTo(i + 1), i + 1, 2));
+                    return;
+                case StepKind.Repeat:
+                    ports.Add(P("again (" + Math.Max(2, s.Count) + "×)", Jump(s.Target), -1));
+                    ports.Add(P("then", FallTo(i + 1), i + 1));
+                    return;
+                case StepKind.Counter:
+                    ports.Add(P("not yet", FallTo(i + 1), i + 1));
+                    ports.Add(P("at " + s.Count, s.Button == 0 ? Stop : Jump(s.Target), -1, 2));
+                    return;
+                case StepKind.FindAny:
+                {
+                    foreach (var b in s.Branches())
+                        ports.Add(P(b.Name, b.Target > 0 ? Jump(b.Target) : FallTo(i + 1), -1));
+                    if (ports.Count == 0) ports.Add(P("then", FallTo(i + 1), i + 1));
+                    else ports[ports.Count - 1].InsertAt = -1;
+                    return;
+                }
+            }
+            ports.Add(P("", FallTo(i + 1), i + 1));
+        }
+
+        /// <summary>Old jumps name a step by number (1 = first).</summary>
+        int Jump(int target) { return target >= 1 && target <= n ? FallTo(target - 1) : FallTo(n); }
+
+        /// <summary>An If (or Else if)'s "false" wire: the next Else if, the Else's steps, or past the End.</summary>
+        FlowPort NoPort(int o, List<int> brs, int after)
+        {
+            foreach (int b in brs)
+            {
+                if (b <= after) continue;
+                var t = Logic.RT(st[b]);
+                if (t == BranchType.ElseIf) return P("false", b, -1, 2);
+                if (t == BranchType.Else) return P("false", FallTo(b + 1), b + 1, 2);
+            }
+            return P("false", After(o), -1, 2);
+        }
+
+        // ---------------- layout ----------------
+        //
+        // Left to right, like reading: a block's paths sit on rows to its right (true on top, false under it),
+        // and the steps after the block carry on to the right of its widest path. The main line wraps into
+        // new lines when it gets long. Actions and Whenever blocks get their own lines at the bottom.
+
+        abstract class Item { public float W, H; }
+        sealed class One : Item { public FlowNode Node; }
+        sealed class Arm { public FlowNode Head; public List<Item> Seq; }
+        sealed class Blk : Item { public FlowNode Node; public List<Arm> Arms = new List<Arm>(); }
+
+        static float Height(FlowNode node) { return Math.Max(NodeH, HeadH + 8 + node.Ports.Count * PortH); }
+
+        List<Item> Seq(int from, int to, List<Blk> side)
+        {
+            var list = new List<Item>();
+            int i = from;
+            while (i < to && i < n)
+            {
+                var s = st[i];
+                if (sh.IsOpener(i))
+                {
+                    var b = MakeBlock(i, side);
+                    if (IsSide(i)) side.Add(b); else list.Add(b);
+                    i = Math.Min(n, sh.End[i]) + 1;
+                    continue;
+                }
+                if (s.Kind != StepKind.Branch && s.Kind != StepKind.End)
+                {
+                    var node = Find(i);
+                    if (node != null) list.Add(new One { Node = node });
+                }
+                i++;
+            }
+            return list;
+        }
+
+        Blk MakeBlock(int o, List<Blk> side)
+        {
+            var b = new Blk { Node = Find(o) };
+            int e = Math.Min(n, sh.End[o]);
+            var marks = sh.Br[o];
+            int first = marks.Count > 0 ? marks[0] : e;
+            // the opener's own section (Random and Choose never run it, but show what's there)
+            var own = Seq(o + 1, first, side);
+            if (own.Count > 0 || (Logic.BT(st[o]) != BlockType.Random && Logic.BT(st[o]) != BlockType.Choose))
+                b.Arms.Add(new Arm { Seq = own });
+            for (int k = 0; k < marks.Count; k++)
+            {
+                int m = marks[k], stop = k + 1 < marks.Count ? marks[k + 1] : e;
+                bool head = Logic.RT(st[m]) == BranchType.ElseIf;
+                b.Arms.Add(new Arm { Head = head ? Find(m) : null, Seq = Seq(m + 1, stop, side) });
+            }
+            return b;
+        }
+
+        void Layout()
+        {
+            var side = new List<Blk>();
+            var main = Seq(0, n, side);
+            main.Insert(0, new One { Node = Find(Start) });
+            main.Add(new One { Node = Find(End) });
+
+            // the main line, wrapped
+            float x = 0, y = 0, lineH = 0;
+            foreach (var it in main)
+            {
+                Measure(it);
+                if (x > 0 && x + it.W > wrapW) { x = 0; y += lineH + GapY * 2; lineH = 0; }
+                Place(it, x, y);
+                x += it.W + GapX;
+                lineH = Math.Max(lineH, it.H);
+            }
+            y += lineH + GapY * 2.5f;
+            // Actions and Whenever blocks, each on its own line
+            foreach (var b in side)
+            {
+                Measure(b);
+                Place(b, 0, y);
+                y += b.H + GapY * 2;
+            }
+            Bounds = RectangleF.Empty;
+            foreach (var node in Nodes) { node.Auto = node.Box.Location; Bounds = Bounds.IsEmpty ? node.Box : RectangleF.Union(Bounds, node.Box); }
+        }
+
+        /// <summary>Else if blocks sit in a column right of their If; then every path's steps start one column further.</summary>
+        static float ArmX(Blk b) { return NodeW + GapX + (b.Arms.Any(a => a.Head != null) ? NodeW + GapX : 0); }
+
+        static void Measure(Item it)
+        {
+            var one = it as One;
+            if (one != null) { it.W = NodeW; it.H = Height(one.Node); return; }
+            var b = (Blk)it;
+            float w = 0, h = 0;
+            foreach (var a in b.Arms)
+            {
+                float sw = 0, shh = 0;
+                foreach (var x in a.Seq) { Measure(x); sw += x.W + GapX; shh = Math.Max(shh, x.H); }
+                if (a.Seq.Count > 0) sw -= GapX;
+                float rowH = Math.Max(shh, a.Head != null ? Height(a.Head) : 0);
+                if (h == 0) rowH = Math.Max(rowH, b.Node != null ? Height(b.Node) : NodeH);
+                rowH = Math.Max(rowH, NodeH);
+                h += (h > 0 ? GapY : 0) + rowH;
+                w = Math.Max(w, sw);
+            }
+            b.W = ArmX(b) + Math.Max(w, NodeW * 0.4f);
+            b.H = Math.Max(h, b.Node != null ? Height(b.Node) : NodeH);
+        }
+
+        static void Place(Item it, float x, float y)
+        {
+            var one = it as One;
+            if (one != null) { one.Node.Box = new RectangleF(x, y, NodeW, Height(one.Node)); return; }
+            var b = (Blk)it;
+            if (b.Node != null) b.Node.Box = new RectangleF(x, y, NodeW, Height(b.Node));
+            float ry = y, ax = x + ArmX(b);
+            foreach (var a in b.Arms)
+            {
+                if (a.Head != null) a.Head.Box = new RectangleF(x + NodeW + GapX, ry, NodeW, Height(a.Head));
+                float cx = ax, rowH = 0;
+                foreach (var s in a.Seq) { Place(s, cx, ry); cx += s.W + GapX; rowH = Math.Max(rowH, s.H); }
+                rowH = Math.Max(rowH, a.Head != null ? Height(a.Head) : 0);
+                if (ry == y) rowH = Math.Max(rowH, b.Node != null ? Height(b.Node) : NodeH);
+                ry += Math.Max(rowH, NodeH) + GapY;
+            }
+        }
+
+        /// <summary>Puts blocks you moved by hand back where you left them: each keeps its nudge from its automatic place.</summary>
+        public void ApplyPlaces(Func<FlowNode, PointF?> nudgeOf)
+        {
+            foreach (var node in Nodes)
+            {
+                var d = nudgeOf(node);
+                node.Placed = d != null;
+                node.Box = new RectangleF(node.Auto.X + (d == null ? 0 : d.Value.X), node.Auto.Y + (d == null ? 0 : d.Value.Y), node.Box.Width, node.Box.Height);
+            }
+            Bounds = RectangleF.Empty;
+            foreach (var node in Nodes) Bounds = Bounds.IsEmpty ? node.Box : RectangleF.Union(Bounds, node.Box);
+        }
+    }
+}
