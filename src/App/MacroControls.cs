@@ -190,9 +190,10 @@ namespace AC
         const float TileW = 112, TileH = 40, Pad = 10, Head = 30, GroupHead = 20, Gap = 3, BlockHead = 26;
 
         // the BLOCKS band under the step kinds (only when adding a step)
-        public static readonly int[] BlockCodes = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 8, 100, 200, 201, 202, 203 };
-        static readonly string[] BlockTitles = { "If / Else", "Loop", "While", "Until", "Wait until", "Random", "Choose", "Try", "Whenever", "When idle", "Action", "Call action", "Break", "Next lap", "Stop", "Restart" };
-        static readonly string[] BlockSubs = { "do one thing or another", "repeat steps N times", "repeat while it's true", "repeat until it's true", "pause until it happens", "pick one by chance", "by value or by picture", "catch a step that fails", "watch in the background", "when you're away", "a named set of steps", "run an action", "leave the loop", "skip to the next lap", "end the macro", "back to the top" };
+        public const int GroupCode = 150;   // a Group (a named Loop 1 time, see Logic.IsGroup)
+        public static readonly int[] BlockCodes = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 8, 100, GroupCode, 200, 201, 202, 203 };
+        static readonly string[] BlockTitles = { "If / Else", "Loop", "While", "Until", "Wait until", "Random", "Choose", "Try", "Whenever", "When idle", "Action", "Call action", "Group", "Break", "Next lap", "Stop", "Restart" };
+        static readonly string[] BlockSubs = { "do one thing or another", "repeat steps N times", "repeat while it's true", "repeat until it's true", "pause until it happens", "pick one by chance", "by value or by picture", "catch a step that fails", "watch in the background", "when you're away", "a named set of steps", "run an action", "name and fold steps", "leave the loop", "skip to the next lap", "end the macro", "back to the top" };
         readonly bool blocks;
         static int BlockRows { get { return (BlockCodes.Length + 4) / 5; } }
         float BlocksTop { get { return Head + GroupHead + Kinds.Max(k => k.Length) * (TileH + Gap) - Gap + Pad; } }

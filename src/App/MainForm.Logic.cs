@@ -56,7 +56,8 @@ namespace AC
                             if (!have.Contains(BranchType.Else)) r.AddBranches.Add(BranchType.Else);
                             break;
                     }
-                    if (r.AddBranches.Count == 0) r.Sentence = "end of " + Logic.BlockNames[(int)t] + (t == BlockType.Action ? " " + Logic.RowText(st[o]) : "");
+                    if (r.AddBranches.Count == 0) r.Sentence = Logic.IsGroup(st[o]) ? "end of group " + Logic.GroupName(st[o])
+                                                               : "end of " + Logic.BlockNames[(int)t] + (t == BlockType.Action ? " " + Logic.RowText(st[o]) : "");
                 }
                 if (s.Kind == StepKind.Branch && Logic.RT(s) == BranchType.Option && o >= 0)
                 {
@@ -108,9 +109,16 @@ namespace AC
             List<MacroStep> add;
             if (code >= 200) add = new List<MacroStep> { new MacroStep { Kind = StepKind.Jump, Button = code - 200 } };
             else if (code == 100) add = new List<MacroStep> { new MacroStep { Kind = StepKind.Call, Text = ActionNames().FirstOrDefault() ?? "" } };
+            else if (code == StepPalette.GroupCode) add = Logic.NewGroup("Steps " + (at + 1));
             else add = Logic.NewBlock((BlockType)code);
             if (cfg.Steps.Count + add.Count > 500) { Flash("That's the limit (500 steps)"); return; }
             if ((BlockType)code == BlockType.Action && code < 100) add[0].Text = NewActionName();
+            if (code == StepPalette.GroupCode)
+            {
+                string gname = PromptForm.Ask(this, "New group", "A name for these steps, like Sell loot or Walk to shop", "");
+                if (gname == null) return;
+                add[0].Text = gname.Length > 40 ? gname.Substring(0, 40) : gname;
+            }
             var order = cfg.Steps.ToList();
             order.InsertRange(at, add);
             ApplyStepOrder(order);
@@ -127,6 +135,11 @@ namespace AC
             {
                 if (ActionNames().Count == 0) Flash("Add an Action block first (Add step > Action), then Call runs it");
                 else Flash("Step " + (at + 1) + " runs the action \"" + first.Text + "\". Click its name to pick another.");
+                return;
+            }
+            if (code == StepPalette.GroupCode)
+            {
+                Flash("Put steps between \"" + Logic.GroupName(first) + "\" and End. Fold it with the arrow to tidy up.");
                 return;
             }
             if (code >= 200)
@@ -194,6 +207,7 @@ namespace AC
                 else if (Logic.RT(s) == BranchType.Case) EditCase(i);
                 return;
             }
+            if (Logic.IsGroup(s)) { RenameGroup(i); return; }
             switch (Logic.BT(s))
             {
                 case BlockType.Loop: ShowLoopMenu(row); break;
@@ -609,7 +623,7 @@ namespace AC
         // ---------------- wrap ----------------
 
         /// <summary>Puts a block around steps first..last (they must hold whole blocks only).</summary>
-        void WrapInBlock(List<int> pick, BlockType t)
+        void WrapInBlock(List<int> pick, BlockType t, Action<MacroStep> setup = null)
         {
             if (pick.Count == 0) return;
             int first = pick.Min(), last = pick.Max();
@@ -637,6 +651,7 @@ namespace AC
             if (cfg.Steps.Count + 2 > 500) { Flash("That's the limit (500 steps)"); return; }
             var opener = blk[0];
             if (t == BlockType.Action) opener.Text = NewActionName();
+            if (setup != null) setup(opener);
             var order = st.ToList();
             order.Insert(last + 1, blk[blk.Count - 1]);
             // the block's own branches (If's Else) go after the wrapped steps, so they start empty
@@ -645,14 +660,35 @@ namespace AC
             ApplyStepOrder(order);
             int at = cfg.Steps.IndexOf(opener);
             stepList.ScrollTo(at);
+            if (setup != null) return;
             if (Logic.HasCond(opener)) EditLogicCond(at, true);
             else if (t == BlockType.Idle) Flash("Steps " + (first + 1) + " to " + (last + 1) + " now run when you're away for 1 min. Click the time to change it.");
             else Flash("Steps " + (first + 1) + " to " + (last + 1) + " are now inside " + Logic.BlockNames[(int)t]);
         }
 
+        /// <summary>Puts a named group around the picked steps (and folds it, since that's what groups are for).</summary>
+        void WrapInGroup(List<int> pick)
+        {
+            string name = PromptForm.Ask(this, "Group these steps", "A name, like Sell loot or Walk to shop", "");
+            if (name == null) return;
+            MacroStep made = null;
+            WrapInBlock(pick, BlockType.Loop, s => { s.Count = 1; s.Vk = Logic.GroupMark; s.X = 0; s.Text = name.Length > 40 ? name.Substring(0, 40) : name; made = s; });
+            if (made != null && cfg.Steps.Contains(made)) Flash("Grouped as \"" + Logic.GroupName(made) + "\". Click its arrow to fold it away.");
+        }
+
+        void RenameGroup(int i)
+        {
+            var s = cfg.Steps[i];
+            string name = PromptForm.Ask(this, "Rename group", "A name, like Sell loot or Walk to shop", s.Text ?? "");
+            if (name == null) return;
+            s.Text = name.Length > 40 ? name.Substring(0, 40) : name;
+            LogicChanged(i);
+        }
+
         void ShowWrapMenu(Control anchor, Point at, List<int> pick)
         {
             var m = LMenu();
+            m.Items.Add(LItem("Group  (name them, fold them away)", () => WrapInGroup(pick)));
             m.Items.Add(LItem("If  (only when something is true)", () => WrapInBlock(pick, BlockType.If)));
             m.Items.Add(LItem("Loop  (N times)", () => WrapInBlock(pick, BlockType.Loop)));
             m.Items.Add(LItem("While  (repeat while true)", () => WrapInBlock(pick, BlockType.While)));

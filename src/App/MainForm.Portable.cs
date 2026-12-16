@@ -56,7 +56,7 @@ namespace AC
                 Directory.CreateDirectory(data);
                 File.Copy(Application.ExecutablePath, exe, true);
                 int files = CopyTree(Settings.Folder, data, rel => !rel.StartsWith("Logs", StringComparison.OrdinalIgnoreCase)
-                    && !rel.StartsWith("Backups", StringComparison.OrdinalIgnoreCase) && !rel.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+                    && !rel.StartsWith("Backups", StringComparison.OrdinalIgnoreCase) && !rel.StartsWith("Cache", StringComparison.OrdinalIgnoreCase) && !rel.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
                     && !rel.Equals("import-request.txt", StringComparison.OrdinalIgnoreCase));
                 files += CopyTree(AppInfo.ImagesDir, Path.Combine(data, "Images"), rel => true);
                 Log.Info("Portable copy made (" + files + " files)");
