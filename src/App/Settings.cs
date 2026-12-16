@@ -758,7 +758,7 @@ namespace AC
                 if (st.Kind == StepKind.ReadNumber) st.Button = btn == 1 ? 1 : 0;
                 if (st.Kind == StepKind.Counter) st.Button = btn == 1 ? 1 : 0;
                 if (st.Kind == StepKind.RunMacro) st.Count = Math.Min(SlotCount - 1, st.Count);
-                if (st.Kind == StepKind.Block) st.Button = Math.Max(0, Math.Min(9, btn));
+                if (st.Kind == StepKind.Block) st.Button = Math.Max(0, Math.Min((int)Logic.LastBlockType, btn));
                 if (st.Kind == StepKind.Branch) st.Button = Math.Max(0, Math.Min(5, btn));
                 if (st.Kind == StepKind.Jump) st.Button = Math.Max(0, Math.Min(4, btn));
                 list.Add(st);

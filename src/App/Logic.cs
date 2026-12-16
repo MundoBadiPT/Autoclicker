@@ -106,7 +106,9 @@ namespace AC
         public static readonly string[] JumpSubs = { "leave the loop", "skip to the next lap", "end the macro", "back to the top", "back to where it was called" };
 
         public static bool IsLogic(StepKind k) { return k == StepKind.Block || k == StepKind.Branch || k == StepKind.End || k == StepKind.Jump || k == StepKind.Call; }
-        public static BlockType BT(MacroStep s) { return (BlockType)Math.Max(0, Math.Min(10, s.Button)); }
+        /// <summary>The newest block type: files keep block types up to this one (raise it when you add one).</summary>
+        public const BlockType LastBlockType = BlockType.Idle;
+        public static BlockType BT(MacroStep s) { return (BlockType)Math.Max(0, Math.Min((int)LastBlockType, s.Button)); }
         public static BranchType RT(MacroStep s) { return (BranchType)Math.Max(0, Math.Min(5, s.Button)); }
         public static JumpType JT(MacroStep s) { return (JumpType)Math.Max(0, Math.Min(4, s.Button)); }
 
