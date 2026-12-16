@@ -87,11 +87,38 @@ namespace AC
             box.TextChanged += (s, e) =>
             {
                 if (syncing) return;
+                FixLineEnds();
                 dirty = true;
+                apply.Locked = false;   // pressing Apply right after typing works (Apply checks the text first)
+                apply.Invalidate();
                 check.Stop();
                 check.Start();
             };
             check.Tick += (s, e) => { check.Stop(); Check(); };
+        }
+
+        /// <summary>
+        /// Text pasted from another app can have bare line feeds, which the box shows as one long line.
+        /// Turns them into real line breaks (keeping the caret where it was).
+        /// </summary>
+        void FixLineEnds()
+        {
+            string t = box.Text;
+            if (t.IndexOf('\n') < 0) return;
+            bool bare = false;
+            for (int i = 0; i < t.Length && !bare; i++) if (t[i] == '\n' && (i == 0 || t[i - 1] != '\r')) bare = true;
+            if (!bare) return;
+            int caret = box.SelectionStart, added = 0;
+            var sb = new System.Text.StringBuilder(t.Length + 16);
+            for (int i = 0; i < t.Length; i++)
+            {
+                if (t[i] == '\n' && (i == 0 || t[i - 1] != '\r')) { sb.Append('\r'); if (i < caret) added++; }
+                sb.Append(t[i]);
+            }
+            syncing = true;
+            box.Text = sb.ToString();
+            box.SelectionStart = Math.Min(box.TextLength, caret + added);
+            syncing = false;
         }
 
         T Put<T>(T c, float x, float y, float w, float h) where T : Control

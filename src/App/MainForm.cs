@@ -87,9 +87,13 @@ namespace AC
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); PlaceContent(); }
 
+        double wheelRest;
+
         public void Wheel(int delta)
         {
-            scroll -= Math.Sign(delta) * Theme.S(70);
+            int px = WheelMath.Take(ref wheelRest, delta, Theme.S(70));
+            if (px == 0) return;
+            scroll -= px;
             PlaceContent();
         }
 
@@ -5470,7 +5474,7 @@ namespace AC
                 btnRecPts.Locked = run || (recording && !recPoints);
                 tglRounds.Locked = run;
                 for (int i = 0; i < 3; i++) if (tglOwn[i] != null) { tglOwn[i].Locked = run; stepOwn[i].Locked = run || !tglOwn[i].Checked; }
-                if (segTrig != null) segTrig.Locked = btnTrigValue.Locked = run;
+                if (segTrig != null) { segTrig.Locked = run; btnTrigValue.Locked = run || cfg.SlotTrigs[cfg.CurSlot].Kind == 0; }
                 stepRounds.Locked = run || !tglRounds.Checked;
                 stepSeqGap.Locked = run;
                 segOrder.Locked = run;
