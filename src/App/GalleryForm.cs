@@ -31,6 +31,8 @@ namespace AC
         public Func<Dictionary<string, int>> Imported;
         /// <summary>Import (or update) this macro from this downloaded file. Gives a message to show, or null.</summary>
         public Func<Gallery.Entry, string, string> DoImport;
+        /// <summary>The session file a gallery macro became when you imported it, or null.</summary>
+        public Func<Gallery.Entry, string> MineFile;
         /// <summary>Share your current session with the gallery.</summary>
         public Action ShareYours;
 
@@ -151,7 +153,19 @@ namespace AC
             var t = new Thread(() =>
             {
                 string file = null, err = null, what = null;
-                try { file = Gallery.Download(e); what = WhatItDoes(file); }
+                try
+                {
+                    file = Gallery.Download(e);
+                    what = WhatItDoes(file);
+                    // an update: what changes from the version you have comes first
+                    string mine = MineFile != null ? MineFile(e) : null;
+                    if (mine != null)
+                    {
+                        bool risky;
+                        string changes = Gallery.Changes(mine, file, out risky);
+                        what = "WHAT THIS UPDATE CHANGES" + (risky ? "  \u00b7  check the new keys before you update" : "") + "\n" + changes + "\n\n" + what;
+                    }
+                }
                 catch (Exception ex) { err = ex.Message; }
                 Ui(() =>
                 {

@@ -27,6 +27,12 @@ namespace AC
                 f.Imported = () => Gallery.Links().Where(k => File.Exists(Settings.SessionPath(k.Session))).ToDictionary(k => k.Id, k => k.Version);
                 f.DoImport = (e, file) => ImportFromGallery(e, file, true);
                 f.ShareYours = () => ShareToGallery(f);
+                f.MineFile = e =>
+                {
+                    var link = Gallery.Links().FirstOrDefault(k => k.Id == e.Id);
+                    string path = link == null ? null : Settings.SessionPath(link.Session);
+                    return path != null && File.Exists(path) ? path : null;
+                };
                 f.ShowDialog(this);
             }
         }
@@ -161,6 +167,25 @@ namespace AC
                         string file = null;
                         try { file = Gallery.Download(ee); } catch (Exception ex) { Log.Info("Gallery update download: " + ex.Message); }
                         if (file == null) return;
+                        // an update that presses new keys or types new text waits for your OK in the Gallery
+                        bool risky = true;
+                        string changes = "";
+                        try { changes = Gallery.Changes(Settings.SessionPath(link.Session), file, out risky); }
+                        catch (Exception ex) { Log.Info("Gallery update check: " + ex.Message); }
+                        if (risky)
+                        {
+                            Log.Info("Gallery update held for your OK: " + ee.Id + " v" + ee.Version + "\n" + changes);
+                            try
+                            {
+                                BeginInvoke(new Action(() =>
+                                {
+                                    if (galleryToldUpdate.Add(ee.Id + "@" + ee.Version))
+                                        Flash("\"" + link.Session + "\" has an update that presses new keys. Check it in Sessions > Gallery before updating.", 6000);
+                                }));
+                            }
+                            catch { }
+                            return;
+                        }
                         try
                         {
                             BeginInvoke(new Action(() =>
