@@ -3776,11 +3776,42 @@ namespace AC
                 : k == 1
                 ? cfg.WinApp + " is minimized. Restore it (it can stay behind other windows), then press Test again. A minimized game can't be seen or clicked."
                 : cfg.WinApp + " looks black when Autoclicker reads it in the background. Clicks may still work, but steps that look for pictures or colors will need the game in front.";
+            if (k == 0)
+            {
+                var ask = MessageBox.Show(this, seen + "\n\n"
+                    + "Try one real click now? You pick a spot in the game where a click is safe and shows something (a button, a menu, a tab). "
+                    + "Autoclicker clicks it in the background and watches if the game changes.",
+                    "Click without moving my mouse (Beta)", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (ask != DialogResult.Yes) return;
+                Point? at = WithWindowHidden(() => PickOverlay.Pick("Click a spot in " + cfg.WinApp + " where a click is safe and shows something.     Esc to cancel"));
+                if (at == null) return;
+                btnTestBg.Locked = true;
+                Flash("Testing a background click...", 3000);
+                var spot = at.Value;
+                new System.Threading.Thread(() =>
+                {
+                    int r = ClickEngine.BgTestClick(h, spot);
+                    try { BeginInvoke(new Action(() => { btnTestBg.Locked = ClickEngine.IsRunning; ShowBgTestResult(r); })); } catch { }
+                }) { IsBackground = true, Name = "Background click test" }.Start();
+                return;
+            }
             MessageBox.Show(this, seen + "\n\n"
                 + "Clicks: some games (often Roblox and full screen games) only listen to the real mouse and ignore clicks sent this way. "
                 + "To check, turn the switch on, start a short macro, and watch the game while you use your mouse somewhere else.\n\n"
                 + "While it runs in the background, keys go to the game too, and pausing when you move the mouse is off.",
                 "Click without moving my mouse (Beta)", MessageBoxButtons.OK, k == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+
+        void ShowBgTestResult(int r)
+        {
+            string app = cfg.WinApp;
+            string text = r == 0 ? "Works here: " + app + " changed after the background click. Your mouse stayed where it was."
+                        : r == 1 ? "No change: " + app + " didn't react to the background click. It probably only listens to the real mouse, so keep this switch off for it."
+                                   + "\n\n(If that spot really does nothing when clicked, press Test again and pick a button.)"
+                        : r == 2 ? "Can't tell: " + app + " keeps changing around that spot by itself. Press Test again and pick a calmer spot, or start a short macro and watch the game."
+                        : "Autoclicker couldn't see " + app + " in the background. Make sure it isn't minimized, then try again.";
+            MessageBox.Show(this, text + "\n\nWhile it runs in the background, keys go to the game too, and pausing when you move the mouse is off.",
+                "Click without moving my mouse (Beta)", MessageBoxButtons.OK, r == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
 
         void UpdateWinInfo()
