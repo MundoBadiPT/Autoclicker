@@ -20,6 +20,8 @@ final class Engine {
     /** The fastest gap between two taps. Faster than this, phones drop taps or lag. */
     static final int MIN_GAP_MS = 10;
     private static final int GLOBAL_ACTION_WAIT = 350;
+    /** Android allows about 3 screenshots a second (333 ms apart). */
+    private static final int SHOT_GAP_MS = 360;
 
     interface Listener { void onEngine(); }
 
@@ -188,7 +190,7 @@ final class Engine {
             if (hit == null) {
                 status = "Looking · " + taps + (taps == 1 ? " tap" : " taps");
                 long spent = SystemClock.uptimeMillis() - t0;
-                waitThen(Math.max(AccessibilityService.ACCESSIBILITY_TAKE_SCREENSHOT_REQUEST_INTERVAL_TIMES_MS + 20 - spent,
+                waitThen(Math.max(SHOT_GAP_MS - spent,
                         Math.max(0, cfg.picScan - spent)));
                 return;
             }
