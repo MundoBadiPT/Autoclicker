@@ -8,7 +8,8 @@
     "tags": ["afk", "macro"],
     "added": "2026-12-14",
     "version": 1,
-    "window": "RobloxPlayerBeta"
+    "window": "RobloxPlayerBeta",
+    "issue": 86
   },
   {
     "name": "Human-like clicker",
@@ -18,6 +19,7 @@
     "about": "Follows your mouse at a random 8 to 12 clicks per second, with human timing and a 2 minute break about every 45 minutes.",
     "tags": ["clicker", "safe speed"],
     "added": "2026-12-14",
-    "version": 1
+    "version": 1,
+    "issue": 87
   }
 ]

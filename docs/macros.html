@@ -6,67 +6,7 @@
 <title>Shared macros · Autoclicker by MundoBadi</title>
 <meta name="description" content="Ready-made Autoclicker sessions and macros shared by players. Open one in Autoclicker with one click.">
 <link rel="icon" href="img/icon.png">
-<style>
-  :root {
-    --bg: #0d0e15; --card: #161824; --border: #262a3b; --text: #eef0f7; --muted: #9aa0b8; --faint: #6b7088;
-    --a1: #7b61ff; --a2: #2fc6f6; --good: #3ddc97; --warn: #ffc44d;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
-  a { color: var(--a2); }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
-  header { padding: 18px 0; }
-  header .wrap { display: flex; align-items: center; gap: 12px; }
-  header img { width: 32px; height: 32px; }
-  header b { font-size: 18px; }
-  header a.home { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; }
-  header span { color: var(--faint); font-size: 14px; }
-  header nav { margin-left: auto; display: flex; gap: 20px; font-size: 14px; }
-  header nav a { color: var(--muted); text-decoration: none; }
-  header nav a:hover { color: var(--text); }
-  .hero { padding: 40px 0 16px; position: relative; }
-  .hero::before {
-    content: ""; position: absolute; inset: -80px 0 auto; height: 420px; z-index: -1;
-    background: radial-gradient(600px 260px at 30% 30%, rgba(123, 97, 255, .25), transparent 70%),
-                radial-gradient(500px 240px at 70% 40%, rgba(47, 198, 246, .14), transparent 70%);
-  }
-  h1 { font-size: clamp(30px, 4.5vw, 46px); line-height: 1.1; margin: 0 0 10px; letter-spacing: -.5px; }
-  h1 em { font-style: normal; background: linear-gradient(90deg, var(--a1), var(--a2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .lead { color: var(--muted); font-size: 18px; max-width: 700px; margin: 0 0 20px; }
-  .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 8px 0 22px; }
-  .bar input { flex: 1 1 260px; background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 12px;
-               padding: 11px 14px; font: inherit; font-size: 15px; outline: none; }
-  .bar input:focus { border-color: var(--a2); }
-  .chip { background: var(--card); color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 7px 13px;
-          font: inherit; font-size: 14px; cursor: pointer; }
-  .chip.on { color: #fff; background: linear-gradient(90deg, var(--a1), var(--a2)); border-color: transparent; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; }
-  .card h3 { margin: 0; font-size: 18px; }
-  .meta { color: var(--faint); font-size: 13px; margin: 2px 0 10px; }
-  .card p { margin: 0 0 14px; color: var(--muted); font-size: 15px; flex: 1; }
-  .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
-  .tags span { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 9px; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 11px; font-weight: 600; font-size: 14px;
-         text-decoration: none; color: #fff; background: linear-gradient(90deg, var(--a1), var(--a2)); border: 0; cursor: pointer; font-family: inherit; }
-  .btn.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); font-weight: 500; }
-  .btn svg { width: 16px; height: 16px; }
-  .empty { color: var(--muted); padding: 30px 0; text-align: center; grid-column: 1 / -1; }
-  section { padding: 44px 0; }
-  h2 { font-size: 26px; margin: 0 0 8px; }
-  .sub { color: var(--muted); margin: 0 0 20px; }
-  ol.steps { color: var(--muted); padding-left: 20px; margin: 0; }
-  ol.steps li { margin: 6px 0; }
-  ol.steps b { color: var(--text); }
-  .note { align-self: start; background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: 12px; padding: 14px 18px; color: var(--muted); font-size: 15px; }
-  .note b { color: var(--text); }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  @media (max-width: 760px) { .two { grid-template-columns: 1fr; } header nav { display: none; } }
-  code { background: #1f2232; padding: 2px 6px; border-radius: 6px; font-size: 14px; }
-  footer { padding: 32px 0 48px; color: var(--faint); font-size: 14px; text-align: center; }
-  footer a { color: var(--muted); }
-</style>
+<link rel="stylesheet" href="gallery.css">
 </head>
 <body>
 <header>
@@ -74,6 +14,7 @@
     <a class="home" href="./"><img src="img/icon.png" alt=""><b>Autoclicker</b></a><span>by MundoBadi</span>
     <nav>
       <a href="./#features">Features</a>
+      <a href="game.html">Games</a>
       <a href="#share">Share yours</a>
       <a href="./#faq">FAQ</a>
       <a href="https://github.com/MundoBadiPT/Autoclicker">GitHub</a>
@@ -89,6 +30,7 @@
       <input id="q" type="search" placeholder="Search by game or what it does" aria-label="Search shared macros">
       <div id="games" class="row" role="group" aria-label="Filter by game"></div>
     </div>
+    <div id="more" class="more"></div>
     <div id="list" class="grid" aria-live="polite"><div class="empty">Loading...</div></div>
   </div>
 </div>
@@ -114,12 +56,13 @@
 <section id="share">
   <div class="wrap">
     <h2>Share yours</h2>
-    <p class="sub">Made something useful? Send it in and it can show up here.</p>
+    <p class="sub">Made something useful? Send it in and it can show up here and in the app's Gallery.</p>
     <ol class="steps">
       <li>In Autoclicker, save your setup as a session (<b>Sessions &gt; Save</b>).</li>
-      <li>On that session, press <b>...</b> then <b>Export</b>. You get one <code>.acsession</code> file with its pictures inside.</li>
-      <li><a href="https://github.com/MundoBadiPT/Autoclicker/issues/new?template=share-macro.yml">Open a "Share a macro" request</a> on GitHub, say what it does and for which game, and drop the file in.</li>
+      <li>Press <b>Sessions &gt; Gallery &gt; Share yours</b>. It saves the file (pictures and how often it worked for you included) and opens the form. Or, on that session, press <b>...</b> then <b>Export</b>.</li>
+      <li><a href="https://github.com/MundoBadiPT/Autoclicker/issues/new?template=share-macro.yml">Open a "Share a macro" request</a> on GitHub, say what it does and for which game, and drop the file in. Once it's checked, it's added by itself.</li>
     </ol>
+    <p class="sub" style="margin-top:14px">Tried one? Press <b>Vote</b> on it and give it a thumbs up or down. <b>Verified</b> means someone the Autoclicker team trusts tried it and it worked.</p>
     <p class="sub" style="margin-top:14px">Just one macro? <b>Macro &gt; Share &gt; Copy macro code</b> gives a line of text you can paste anywhere, like Discord. Your friend pastes it with <b>Share &gt; Paste</b>.</p>
   </div>
 </section>
@@ -128,39 +71,11 @@
   Made by MundoBadi · <a href="./">Home</a> · <a href="https://github.com/MundoBadiPT/Autoclicker">Source on GitHub</a> · <a href="https://github.com/MundoBadiPT/Autoclicker/blob/main/LICENSE">MIT license</a>
 </footer>
 
+<script src="gallery.js"></script>
 <script>
   var all = [], game = "";
-  var listEl = document.getElementById("list"), qEl = document.getElementById("q"), gamesEl = document.getElementById("games");
-
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-
-  // autoclicker://import?url=<this file's full https address>&name=<name>
-  function openLink(m) {
-    var url = new URL("macros/" + m.file, location.href).href;
-    return "autoclicker://import?url=" + encodeURIComponent(url) + "&name=" + encodeURIComponent(m.name);
-  }
-
-  function card(m) {
-    var c = el("article", "card");
-    c.appendChild(el("h3", null, m.name));
-    c.appendChild(el("div", "meta", (m.game || "Any game") + (m.author ? " · by " + m.author : "")));
-    c.appendChild(el("p", null, m.about || ""));
-    if (m.tags && m.tags.length) {
-      var t = el("div", "tags");
-      m.tags.forEach(function (x) { t.appendChild(el("span", null, x)); });
-      c.appendChild(t);
-    }
-    var row = el("div", "row");
-    var open = el("a", "btn", "Open in Autoclicker");
-    open.href = openLink(m);
-    var dl = el("a", "btn ghost", "Download");
-    dl.href = "macros/" + m.file;
-    dl.setAttribute("download", m.file);
-    row.appendChild(open);
-    row.appendChild(dl);
-    c.appendChild(row);
-    return c;
-  }
+  var listEl = document.getElementById("list"), qEl = document.getElementById("q"), gamesEl = document.getElementById("games"), moreEl = document.getElementById("more");
+  var el = Gallery.el;
 
   function render() {
     var q = qEl.value.trim().toLowerCase();
@@ -171,8 +86,14 @@
       return q.split(/\s+/).every(function (w) { return hay.indexOf(w) >= 0; });
     });
     listEl.innerHTML = "";
+    moreEl.innerHTML = "";
+    if (game) {
+      var a = el("a", null, "Open the " + game + " page: tips and all its macros \u2192");
+      a.href = Gallery.gameUrl(game);
+      moreEl.appendChild(a);
+    }
     if (!shown.length) { listEl.appendChild(el("div", "empty", all.length ? "Nothing matches. Try another word." : "No shared macros yet. Be the first!")); return; }
-    shown.forEach(function (m) { listEl.appendChild(card(m)); });
+    shown.forEach(function (m) { listEl.appendChild(Gallery.card(m, true)); });
   }
 
   function chips() {
@@ -189,15 +110,12 @@
   }
 
   qEl.addEventListener("input", render);
-  fetch("macros/index.json", { cache: "no-cache" })
-    .then(function (r) { return r.json(); })
-    .then(function (list) {
-      all = (list || []).filter(function (m) { return m && m.name && m.file && /^[\w.-]+\.acsession$/.test(m.file); });
-      all.sort(function (a, b) { return (b.added || "").localeCompare(a.added || ""); });
-      chips();
-      render();
-    })
-    .catch(function () { listEl.innerHTML = ""; listEl.appendChild(el("div", "empty", "Couldn't load the list. Try again later.")); });
+  Gallery.load(function (list) {
+    if (!list) { listEl.innerHTML = ""; listEl.appendChild(el("div", "empty", "Couldn't load the list. Try again later.")); return; }
+    all = list;
+    chips();
+    render();
+  });
 </script>
 </body>
 </html>

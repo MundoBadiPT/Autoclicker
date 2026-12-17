@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Games · Autoclicker by MundoBadi</title>
+<meta name="description" content="Autoclicker macros by game: setup tips, rules and every shared macro for each game.">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="gallery.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="home" href="./"><img src="img/icon.png" alt=""><b>Autoclicker</b></a><span>by MundoBadi</span>
+    <nav>
+      <a href="./#features">Features</a>
+      <a href="macros.html">Shared macros</a>
+      <a href="game.html">Games</a>
+      <a href="https://github.com/MundoBadiPT/Autoclicker">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="wrap">
+    <h1 id="title">Games</h1>
+    <p class="lead" id="lead">Loading...</p>
+    <div id="rules"></div>
+    <div id="list" class="grid" aria-live="polite"></div>
+  </div>
+</div>
+
+<section id="tipsBox" hidden>
+  <div class="wrap two">
+    <div class="card">
+      <h2>Setup tips</h2>
+      <ul class="tips" id="tips"></ul>
+    </div>
+    <div class="card">
+      <h2>Made one for this game?</h2>
+      <p class="sub">Share it and it shows up here, in the website's Shared macros and in the app's Gallery.</p>
+      <div class="row"><a class="btn" id="share" href="#">Share a macro for this game</a></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Made by MundoBadi · <a href="./">Home</a> · <a href="macros.html">Shared macros</a> · <a href="https://github.com/MundoBadiPT/Autoclicker">Source on GitHub</a>
+</footer>
+
+<script src="gallery.js"></script>
+<script>
+  var el = Gallery.el;
+  var want = new URLSearchParams(location.search).get("g") || "";
+  var titleEl = document.getElementById("title"), leadEl = document.getElementById("lead"), listEl = document.getElementById("list");
+
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+
+  // no game picked (or one we don't know): every game, with how many macros it has
+  function directory(all) {
+    var byGame = {};
+    all.forEach(function (m) { var g = m.game || "Any game"; (byGame[g] = byGame[g] || []).push(m); });
+    var names = Object.keys(byGame).sort(function (a, b) { return byGame[b].length - byGame[a].length || a.localeCompare(b); });
+    titleEl.textContent = "Games";
+    leadEl.textContent = names.length ? "Pick a game to see its setup tips and every macro shared for it." : "No shared macros yet.";
+    listEl.className = "games";
+    names.forEach(function (g) {
+      var a = el("a", "game");
+      a.href = Gallery.gameUrl(g);
+      a.appendChild(el("b", null, g));
+      var verified = byGame[g].filter(function (m) { return Gallery.score(m) >= 100000; }).length;
+      a.appendChild(el("span", null, plural(byGame[g].length, "macro", "macros") + (verified ? " · " + verified + " verified" : "")));
+      listEl.appendChild(a);
+    });
+  }
+
+  function page(name, macros) {
+    var info = Gallery.gameInfo(name);
+    document.title = name + " macros · Autoclicker by MundoBadi";
+    titleEl.innerHTML = "";
+    titleEl.appendChild(document.createTextNode(name + " "));
+    titleEl.appendChild(el("em", null, "macros"));
+    leadEl.textContent = (info.about ? info.about + " " : "") + plural(macros.length, "shared macro", "shared macros") + ", the verified and best voted first.";
+    if (info.rules) {
+      var n = el("div", "note");
+      n.appendChild(el("b", null, "Check the rules. "));
+      n.appendChild(document.createTextNode(info.rules));
+      n.style.marginBottom = "18px";
+      document.getElementById("rules").appendChild(n);
+    }
+    macros.forEach(function (m) { listEl.appendChild(Gallery.card(m, false)); });
+    var tips = (info.tips || []).concat([
+      "Link the game window (Click tab > Game window) so your spots follow it when it moves.",
+      "Press Vote on a macro you tried, so others know if it still works."
+    ]);
+    var ul = document.getElementById("tips");
+    tips.forEach(function (t) { ul.appendChild(el("li", null, t)); });
+    document.getElementById("share").href = Gallery.shareUrl(name);
+    document.getElementById("tipsBox").hidden = false;
+  }
+
+  Gallery.load(function (all) {
+    if (!all) { leadEl.textContent = "Couldn't load the list. Try again later."; return; }
+    var match = all.filter(function (m) { return want && Gallery.slug(m.game || "Any game") === want; });
+    if (match.length) page(match[0].game || "Any game", match);
+    else directory(all);
+  });
+</script>
+</body>
+</html>
