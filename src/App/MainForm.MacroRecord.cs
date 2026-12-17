@@ -51,13 +51,18 @@ namespace AC
             tidyOpts = new ToggleSwitch[5];
             for (int i = 0; i < tidyOpts.Length; i++)
             {
-                var lab = (TextLabel)put(new TextLabel { Text = names[i], IsLink = true }, 14, 36 + i * 30, 330, 28);
+                var lab = (TextLabel)put(new TextLabel { Text = names[i], IsLink = true }, 14, 36 + i * 30, i == 4 ? 190 : 330, 28);
                 tidyOpts[i] = (ToggleSwitch)put(new ToggleSwitch { Checked = true }, 366, 38 + i * 30, 44, 24);
                 var sw = tidyOpts[i];
                 lab.Pressed += (s, e) => sw.Checked = !sw.Checked;
                 tips.SetToolTip(lab, tipsText[i]);
                 sw.Changed += (s, e) => UpdateTidyButton();
             }
+            // the pictures the clicks saved: look at them and drop the bad ones
+            lblSeeButtons = (TextLabel)put(new TextLabel { IsLink = true, Color = Theme.Accent2, TextFont = Theme.F(12f), Align = StringAlignment.Far }, 204, 36 + 4 * 30, 154, 28);
+            tips.SetToolTip(lblSeeButtons, "See the picture each click saved, and drop the ones that are plain background or change all the time");
+            lblSeeButtons.Pressed += (s, e) => ReviewButtons();
+            tidyOpts[4].Changed += (s, e) => UpdateSeeButtons();
             btnTidy = (PillButton)put(new PillButton { Primary = true, FontPx = 13f }, 14, 192, 262, 44);
             btnTidyKeep = (PillButton)put(new PillButton { Text = "Keep as is", FontPx = 13f }, 282, 192, 128, 44);
             btnTidy.Pressed += (s, e) => ApplyTidy();
@@ -149,8 +154,10 @@ namespace AC
             tidyFrom = from;
             tidyCount = count;
             foreach (var o in tidyOpts) o.Checked = true;
+            recDropped.Clear();
             tidyOpts[4].Locked = !buttons;
             tidyOpts[4].Checked = buttons;
+            UpdateSeeButtons();
             UpdateTidyButton();
             tidyOpen = true;
             UpdateMacroOverlays();
@@ -170,7 +177,58 @@ namespace AC
             var t = MacroTidy.Tidy(cfg.Steps.GetRange(tidyFrom, tidyCount), tidyOpts[0].Checked, tidyOpts[1].Checked, tidyOpts[2].Checked, tidyOpts[3].Checked);
             if (!tidyOpts[4].Checked)
                 foreach (var st in t) if (st.ClicksPicture && recButtons.Contains(st.Text)) st.Text = "";   // clicks go to their spot only
+            foreach (var st in t) if (st.ClicksPicture && recDropped.Contains(st.Text)) st.Text = "";      // dropped in "See them"
             return t;
+        }
+
+        /// <summary>Button pictures dropped in the review: those clicks go to their spot only.</summary>
+        readonly HashSet<string> recDropped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        TextLabel lblSeeButtons;
+
+        /// <summary>The recorded clicks of the tidy offer that found a button picture.</summary>
+        List<KeyValuePair<int, string>> TidyButtons()
+        {
+            var res = new List<KeyValuePair<int, string>>();
+            if (tidyCount == 0 || tidyFrom + tidyCount > cfg.Steps.Count) return res;
+            for (int i = tidyFrom; i < tidyFrom + tidyCount; i++)
+            {
+                var st = cfg.Steps[i];
+                if (st.ClicksPicture && recButtons.Contains(st.Text)) res.Add(new KeyValuePair<int, string>(i + 1, st.Text));
+            }
+            return res;
+        }
+
+        void UpdateSeeButtons()
+        {
+            if (lblSeeButtons == null) return;
+            var b = TidyButtons();
+            int drop = b.Count(kv => recDropped.Contains(kv.Value));
+            lblSeeButtons.Text = b.Count == 0 || !tidyOpts[4].Checked ? "" : drop > 0 ? "See them (" + drop + " dropped)" : "See them (" + b.Count + ")";
+            lblSeeButtons.Invalidate();
+        }
+
+        /// <summary>Shows the picture each recorded click saved; the ones you drop go to their spot only once you tidy.</summary>
+        void ReviewButtons()
+        {
+            var b = TidyButtons();
+            if (b.Count == 0 || !tidyOpts[4].Checked) return;
+            string dir = Template.DirOf(RecordedGroup);
+            var items = new List<ButtonReviewForm.Item>();
+            try
+            {
+                foreach (var kv in b)
+                {
+                    Bitmap look = null;
+                    try { using (var f = new Bitmap(Path.Combine(dir, kv.Value + ".png"))) look = new Bitmap(f); } catch { }
+                    items.Add(new ButtonReviewForm.Item { Step = kv.Key, Name = kv.Value, Look = look, Drop = recDropped.Contains(kv.Value) });
+                }
+                using (var f = new ButtonReviewForm(items) { TopMost = TopMost }) f.ShowDialog(this);
+                recDropped.Clear();
+                foreach (var it in items) if (it.Drop) recDropped.Add(it.Name);
+            }
+            finally { foreach (var it in items) if (it.Look != null) it.Look.Dispose(); }
+            UpdateSeeButtons();
+            UpdateTidyButton();
         }
 
         void ApplyTidy()
@@ -181,7 +239,8 @@ namespace AC
             // the recording went at the end, so nothing jumps into it: replace it in place
             cfg.Steps.RemoveRange(tidyFrom, tidyCount);
             cfg.Steps.InsertRange(tidyFrom, t);
-            if (!tidyOpts[4].Checked) DropUnusedButtons();
+            if (!tidyOpts[4].Checked || recDropped.Count > 0) DropUnusedButtons();
+            recDropped.Clear();
             CloseTidy();
             RebuildSteps();
             cfg.Save();
