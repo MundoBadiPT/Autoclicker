@@ -149,6 +149,17 @@ namespace AC
                     scores.Add(Gallery.HealthLine(i, clean, runs));
                 }
                 if (scores.Count > 0) File.AppendAllLines(dest, scores, System.Text.Encoding.UTF8);
+                // the size the game is drawn at, for pictures that don't have one yet, so they fit other screens
+                string now = PictureRef(FindGameWindow());
+                if (now.Length > 1)
+                {
+                    var refs = new Dictionary<string, string>(ses.PicRefs, StringComparer.OrdinalIgnoreCase);
+                    foreach (var t in imgs) if (!t.IsColor && !refs.ContainsKey(t.Name)) refs[t.Name] = now;
+                    string line = "picRefs=" + string.Join("|", refs.Select(kv => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(kv.Key)) + ":" + kv.Value.Split(';')[0]));
+                    var lines = File.ReadAllLines(dest, System.Text.Encoding.UTF8).Where(l => !l.StartsWith("picRefs=")).ToList();
+                    lines.Insert(Math.Min(1, lines.Count), line);
+                    File.WriteAllLines(dest, lines, System.Text.Encoding.UTF8);
+                }
                 try { Process.Start("explorer.exe", "/select,\"" + dest + "\""); } catch { }
                 try { Process.Start(Gallery.SubmitUrl + "&title=" + Uri.EscapeDataString("Gallery: " + currentSession)); } catch { }
                 MessageBox.Show(owner, "Saved \"" + Path.GetFileName(dest) + "\" on your desktop.\n\n"

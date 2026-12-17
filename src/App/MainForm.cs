@@ -3852,6 +3852,92 @@ namespace AC
             return true;
         }
 
+        /// <summary>The size the game is drawn at now: "w720" (the linked window is 720 pixels high) or "s1080" (the main screen).</summary>
+        string PictureRef(IntPtr gameWindow)
+        {
+            if (gameWindow != IntPtr.Zero)
+            {
+                var a = ClientArea(gameWindow);
+                if (a.Height > 0) return "w" + a.Height.ToString(CultureInfo.InvariantCulture);
+            }
+            if (!string.IsNullOrEmpty(cfg.WinApp) && cfg.FollowWin) return "";   // its window isn't open: don't guess
+            return "s" + Screen.PrimaryScreen.Bounds.Height.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Gallery macros fit any screen: each picture the run uses is resized by how much bigger or smaller the game is
+        /// drawn now than when the picture was captured (pictures without a size yet get today's). Spots already follow.
+        /// </summary>
+        void FitPictures(ClickJob job, IntPtr gameWindow)
+        {
+            try
+            {
+                string now = PictureRef(gameWindow);
+                if (now.Length < 2) return;
+                int nowH = int.Parse(now.Substring(1), CultureInfo.InvariantCulture);
+                var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var t in job.Targets) used.Add(t.Name);
+                if (job.StopImage != null) used.Add(job.StopImage.Name);
+                foreach (var st in (job.Steps ?? new MacroStep[0]).Concat((job.SlotSteps ?? new MacroStep[0][]).Where(sl => sl != null).SelectMany(sl => sl)))
+                    foreach (var n in st.Pictures()) used.Add(n);
+                // each picture's file, to tell when it was captured again (then it's at today's size)
+                var files = new Dictionary<string, Template>(StringComparer.OrdinalIgnoreCase);
+                foreach (var t in job.Targets.Concat(job.StepImages.Values).Concat(new[] { job.StopImage }))
+                    if (t != null && !files.ContainsKey(t.Name)) files[t.Name] = t;
+                bool stamped = false;
+                var scale = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+                foreach (var n in used)
+                {
+                    Template file;
+                    if (!files.TryGetValue(n, out file) || file.IsColor) continue;
+                    string fileTime = file.Stamp.Ticks.ToString(CultureInfo.InvariantCulture);
+                    string v, r;
+                    cfg.PicRefs.TryGetValue(n, out v);
+                    int semi = (v ?? "").IndexOf(';');
+                    r = semi >= 0 ? v.Substring(0, semi) : v ?? "";
+                    // no size yet, or the picture was captured again since: it's at today's size
+                    if (r.Length < 2 || (semi >= 0 && v.Substring(semi + 1) != fileTime))
+                    {
+                        cfg.PicRefs[n] = now + ";" + fileTime;
+                        stamped = true;
+                        continue;
+                    }
+                    if (semi < 0) { cfg.PicRefs[n] = r + ";" + fileTime; stamped = true; }   // just imported: remember this file
+                    int h;
+                    if (r[0] != now[0] || !int.TryParse(r.Substring(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out h) || h <= 0) continue;
+                    float k = nowH / (float)h;
+                    if (Math.Abs(k - 1) >= 0.04f && k >= 0.4f && k <= 2.5f) scale[n] = k;
+                }
+                if (stamped) cfg.Save();
+                if (scale.Count == 0) return;
+                var made = new Dictionary<Template, Template>();
+                Func<Template, Template> fit = t =>
+                {
+                    float k;
+                    if (t == null || t.IsColor || !scale.TryGetValue(t.Name, out k)) return t;
+                    Template s;
+                    if (!made.TryGetValue(t, out s)) made[t] = s = t.Scaled(k) ?? t;
+                    return s;
+                };
+                job.Targets = job.Targets.Select(fit).ToList();
+                job.StopImage = fit(job.StopImage);
+                foreach (var n in job.StepImages.Keys.ToList()) if (used.Contains(n)) job.StepImages[n] = fit(job.StepImages[n]);
+                var opts = new Dictionary<Template, PicOpt>();
+                foreach (var kv in job.Opts)
+                {
+                    var t = fit(kv.Key);
+                    var o = kv.Value;
+                    if (t != kv.Key && o.SpotX >= 0) { o.SpotX = (int)Math.Round(o.SpotX * t.RunScale); o.SpotY = (int)Math.Round(o.SpotY * t.RunScale); }
+                    opts[t] = o;
+                }
+                job.Opts = opts;
+                string pct = string.Join(", ", scale.Values.Select(k => (int)Math.Round(k * 100)).Distinct().Select(p => p + "%"));
+                Log.Info("Pictures fit this screen: " + scale.Count + " resized (" + pct + "), game drawn at " + now);
+                Flash(scale.Count + (scale.Count == 1 ? " picture was" : " pictures were") + " made on another screen size, so they're resized to " + pct + " for this run", 4500);
+            }
+            catch (Exception ex) { Log.Error(ex, "fit pictures"); }
+        }
+
         /// <summary>
         /// Moves every saved spot through <paramref name="f"/>: fixed spot, sequence points, every macro's spots and
         /// areas, the Find image box and each picture's own box. Gives how many spots it moved.
@@ -5540,6 +5626,7 @@ namespace AC
                 PauseOnTouch = cfg.PauseOnTouch && testStep == null && !debug   // step by step: you use the mouse to press Next
             };
             if (job.Debug) { job.BreakEveryMs = 0; job.BreakForMs = 0; }
+            FitPictures(job, followHwnd);
             StartTouchWatch((job.PauseOnTouch && job.Mode != 0) || job.UsesIdle);   // When idle blocks need to see you use the mouse
             runMacro = job.Mode == 4;
             runStarted = DateTime.Now;
