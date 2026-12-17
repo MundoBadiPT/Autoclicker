@@ -69,6 +69,8 @@ namespace AC
             add("Action", "What's new", "changelog release notes version", "more", ShowChangelog);
             add("Action", "Report a bug", "bug issue problem crash log", "share", ReportBug);
             add("Action", "Gallery: macros shared by players", "gallery community shared share download import macros store library", "star", () => { SelectTab(TabSessions); ShowGallery(); });
+            add("Action", "Click without moving my mouse (Beta)", "background window mouse free keep using pc minimized behind send post game window", "link",
+                () => { SelectTab(TabClick); cardWin.Folded = false; LayoutClickPage(); clickScroll.ScrollToTop(cardWin, 0); });
             add("Action", "Macro health", "health reliable reliability score fails failing broken smart wait waits shorter faster", "chart", () => { SelectTab(TabKeys); ShowHealth(); });
             add("Action", "What it saw (miss snapshots)", "miss missed not found snapshot screenshot why recapture", "image", () => ShowMisses(null));
             add("Action", "Open the Screenshots folder", "screenshot screenshots shot folder pictures saved", "folder", OpenScreenshots);

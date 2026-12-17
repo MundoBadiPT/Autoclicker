@@ -136,7 +136,7 @@ namespace AC
             if (area.Width < 2 || area.Height < 2) return null;
             using (var shot = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppArgb))
             {
-                try { using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(area.Location, Point.Empty, area.Size); }
+                try { using (var g = Graphics.FromImage(shot)) ImageFinder.Grab(g, area); }
                 catch { return null; }   // locked screen, UAC prompt
                 return ReadImage(shot);
             }
