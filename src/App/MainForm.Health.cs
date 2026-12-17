@@ -45,6 +45,14 @@ namespace AC
                           .OrderByDescending(r => r.When).Take(HealthRuns).ToList();
         }
 
+        /// <summary>How many of a macro's recent runs went clean (no failed step, no error), and out of how many.</summary>
+        int CleanRuns(string session, string macro, out int runs)
+        {
+            var list = HealthOf(session, macro);
+            runs = list.Count;
+            return list.Count(r => r.FailCounts().Count == 0 && !EndedInError(r));
+        }
+
         /// <summary>Opens Macro health for the macro you're editing.</summary>
         void ShowHealth()
         {

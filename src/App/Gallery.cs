@@ -27,6 +27,7 @@ namespace AC
             public string Id = "", Name = "", Game = "", Window = "", Description = "", Author = "", File = "", Updated = "";
             public int Version = 1, Steps, Pictures;
             public string[] Tags = new string[0];
+            public int Runs, Clean;   // "health": "18/20", how often it worked for its author (from Macro health)
         }
 
         /// <summary>A gallery macro you imported: which session it became, and what its macros were then.</summary>
@@ -75,6 +76,8 @@ namespace AC
                 };
                 if (e.Description.Length == 0) e.Description = Str(d, "description");
                 if (e.Updated.Length == 0) e.Updated = Str(d, "added");
+                int[] h = HealthPair(Str(d, "health"));
+                if (h != null) { e.Clean = h[0]; e.Runs = h[1]; }
                 if (e.Id.Length == 0 && e.File.Length > 0) e.Id = System.IO.Path.GetFileNameWithoutExtension(e.File);   // the file name is its id
                 object tags;
                 if (d.TryGetValue("tags", out tags) && tags is object[]) e.Tags = ((object[])tags).Select(t => Convert.ToString(t, Inv)).ToArray();
@@ -83,6 +86,47 @@ namespace AC
                 list.Add(e);
             }
             return list;
+        }
+
+        // ---- reliability: how often a macro worked, from Macro health ----
+
+        /// <summary>"18/20" as { 18, 20 }, or null.</summary>
+        static int[] HealthPair(string s)
+        {
+            var ab = (s ?? "").Split('/');
+            int c, r;
+            if (ab.Length != 2 || !int.TryParse(ab[0].Trim(), NumberStyles.Integer, Inv, out c) || !int.TryParse(ab[1].Trim(), NumberStyles.Integer, Inv, out r)) return null;
+            if (r <= 0 || c < 0 || c > r) return null;
+            return new[] { c, r };
+        }
+
+        /// <summary>The line a shared file keeps a macro's score in: "# health:2=18/20" (macro 3: 18 of its last 20 runs went clean).</summary>
+        public static string HealthLine(int slot, int clean, int runs) { return "# health:" + slot.ToString(Inv) + "=" + clean.ToString(Inv) + "/" + runs.ToString(Inv); }
+
+        /// <summary>The scores a shared file carries, by macro number.</summary>
+        public static Dictionary<int, int[]> HealthIn(string file)
+        {
+            var d = new Dictionary<int, int[]>();
+            try
+            {
+                foreach (var l in System.IO.File.ReadLines(file, Encoding.UTF8))
+                {
+                    if (!l.StartsWith("# health:", StringComparison.Ordinal)) continue;
+                    int eq = l.IndexOf('=');
+                    int slot;
+                    if (eq < 0 || !int.TryParse(l.Substring(9, eq - 9), NumberStyles.Integer, Inv, out slot)) continue;
+                    var h = HealthPair(l.Substring(eq + 1));
+                    if (h != null && slot >= 0 && slot < Settings.SlotCount) d[slot] = h;
+                }
+            }
+            catch { }
+            return d;
+        }
+
+        /// <summary>"worked in 18 of 20 runs (90%)".</summary>
+        public static string Score(int clean, int runs)
+        {
+            return "worked in " + clean + " of " + runs + (runs == 1 ? " run" : " runs") + " (" + (clean * 100 / Math.Max(1, runs)) + "%)";
         }
 
         static bool SafeName(string s) { return s.Length > 0 && s.Length <= 80 && s.All(c => char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.') && !s.Contains(".."); }

@@ -27,6 +27,20 @@ namespace AC
                 f.Imported = () => Gallery.Links().Where(k => File.Exists(Settings.SessionPath(k.Session))).ToDictionary(k => k.Id, k => k.Version);
                 f.DoImport = (e, file) => ImportFromGallery(e, file, true);
                 f.ShareYours = () => ShareToGallery(f);
+                f.MyScore = e =>
+                {
+                    var link = Gallery.Links().FirstOrDefault(k => k.Id == e.Id);
+                    if (link == null || !File.Exists(Settings.SessionPath(link.Session))) return null;
+                    var ses = Settings.LoadFrom(Settings.SessionPath(link.Session));
+                    var parts = new List<string>();
+                    for (int i = 0; i < Settings.SlotCount; i++)
+                    {
+                        if (ses.Slots[i].Count == 0) continue;
+                        int runs, clean = CleanRuns(link.Session, ses.SlotNames[i], out runs);
+                        if (runs > 0) parts.Add("  " + ses.SlotNames[i] + ": " + Gallery.Score(clean, runs));
+                    }
+                    return parts.Count == 0 ? null : "ON YOUR PC\n" + string.Join("\n", parts);
+                };
                 f.MineFile = e =>
                 {
                     var link = Gallery.Links().FirstOrDefault(k => k.Id == e.Id);
@@ -113,11 +127,23 @@ namespace AC
                 var ses = Settings.LoadFrom(Settings.SessionPath(currentSession));
                 var imgs = ses.Mode == 3 ? targets : targets.Where(t => ses.Slots.Any(sl => sl.Any(st => st.Pictures().Contains(t.Name)))).ToList();
                 Settings.Export(Settings.SessionPath(currentSession), dest, imgs);
+                // how often each macro worked for you (Macro health), so people can see it's reliable
+                var scores = new List<string>();
+                for (int i = 0; i < Settings.SlotCount; i++)
+                {
+                    if (ses.Slots[i].Count == 0) continue;
+                    int runs, clean = CleanRuns(currentSession, ses.SlotNames[i], out runs);
+                    if (runs == 0) continue;
+                    scores.Add(Gallery.HealthLine(i, clean, runs));
+                }
+                if (scores.Count > 0) File.AppendAllLines(dest, scores, System.Text.Encoding.UTF8);
                 try { Process.Start("explorer.exe", "/select,\"" + dest + "\""); } catch { }
                 try { Process.Start(Gallery.SubmitUrl + "&title=" + Uri.EscapeDataString("Gallery: " + currentSession)); } catch { }
                 MessageBox.Show(owner, "Saved \"" + Path.GetFileName(dest) + "\" on your desktop.\n\n"
                                       + "Your browser opens the gallery form: say what it does and which game it's for, and drag that file into the form. "
-                                      + "Once it's checked, it shows up in the Gallery for everyone.", AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                      + "Once it's checked, it shows up in the Gallery for everyone."
+                                      + (scores.Count > 0 ? "\n\nIt also says how often your macros worked for you (from Macro health), so people can see they're reliable."
+                                                          : "\n\nTip: run your macros a few times first. The file then says how often they worked, so people can see they're reliable."), AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex) { MessageBox.Show(owner, "Couldn't save it: " + ex.Message, AppInfo.Name); }
         }
