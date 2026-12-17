@@ -4,7 +4,8 @@ A native Android app (Java, no libraries) in the same spirit as the Windows app.
 
 - Taps and swipes go through an accessibility service (`ClickService`, `dispatchGesture`), the only way Android lets an app tap on other apps without root.
 - The floating panel, spot picker and tap recorder are accessibility overlays, so no "draw over other apps" permission is needed.
-- Settings, spots and macros are saved as JSON in SharedPreferences (`Store`).
+- Picture mode (Android 11+) takes screenshots with `AccessibilityService.takeScreenshot` (`Looker`), finds the captured pictures with a sampled tolerance match in plain Java (`Finder`, searched at half size on big screens, pictures resized by the short side when the screen size differs) and taps the center. Pictures are boxed on a frozen screenshot (`CropView`) and saved as PNGs in `files/pictures`.
+- Settings, spots, macros and the picture list are saved as JSON in SharedPreferences (`Store`).
 - The UI is built in code (`Ui`) with the Windows app's 18 themes (`Pal`, generated from `src/Common/Theme.cs`).
 
 ## Build

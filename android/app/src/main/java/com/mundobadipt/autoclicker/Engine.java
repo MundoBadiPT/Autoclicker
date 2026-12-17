@@ -3,6 +3,7 @@ package com.mundobadipt.autoclicker;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -41,6 +42,9 @@ final class Engine {
     private int rounds, gap, interval;
     private int round, idx, rep, fails;
     private int seq;          // id of the current wait; callbacks from older gestures are ignored
+    private Looker looker;    // Picture mode
+    private long lastSeen;
+    private int shotFails;
 
     Engine(ClickService svc) { this.svc = svc; }
 
@@ -63,10 +67,15 @@ final class Engine {
             for (Store.Step st : m.steps) if (!st.off) steps.add(st.copy());
             if (steps.isEmpty()) return "This macro has no steps yet.";
             rounds = m.repeat; gap = m.gap;
+        } else if (mode == Store.MODE_PICTURE) {
+            if (Build.VERSION.SDK_INT < 30) return "Picture mode needs Android 11 or newer.";
+            looker = new Looker(svc, s.pics);
+            if (looker.count() == 0) { looker.close(); looker = null; return "Capture a picture in the Picture tab first."; }
+            shotFails = 0;
         }
         running = true;
-        startedAt = SystemClock.uptimeMillis();
-        status = "Running";
+        startedAt = lastSeen = SystemClock.uptimeMillis();
+        status = mode == Store.MODE_PICTURE ? "Looking" : "Running";
         changed();
         step();
         return null;
@@ -77,6 +86,7 @@ final class Engine {
         running = false;
         seq++;
         h.removeCallbacksAndMessages(null);
+        if (looker != null) { looker.close(); looker = null; }
         lastResult = why != null ? why : "Stopped after " + taps + (taps == 1 ? " tap" : " taps");
         status = lastResult;
         if (cfg != null) cfg.totalTaps += taps;
@@ -94,6 +104,7 @@ final class Engine {
         switch (mode) {
             case Store.MODE_SEQUENCE: stepSequence(); break;
             case Store.MODE_MACRO: stepMacro(); break;
+            case Store.MODE_PICTURE: stepPicture(); break;
             default: stepClick(); break;
         }
     }
@@ -148,6 +159,45 @@ final class Engine {
             case Store.NOTIFS: global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS); break;
             default: waitThen(0); break;
         }
+    }
+
+    /** Picture mode: look at the screen; tap the first picture found, or look again a bit later. */
+    private void stepPicture() {
+        if (cfg.picStop == 1 && taps >= cfg.picStopCount) { stop("Done: " + taps + " taps"); return; }
+        if (cfg.picStop == 2 && SystemClock.uptimeMillis() - lastSeen >= cfg.picLostSecs * 1000L) {
+            stop("Done: no picture for " + cfg.picLostSecs + " s, " + taps + " taps");
+            return;
+        }
+        final int id = ++seq;
+        final Looker lk = looker;
+        if (lk == null) return;
+        final long t0 = SystemClock.uptimeMillis();
+        lk.look(cfg.picExact, (hit, err) -> {
+            if (!running || id != seq || lk != looker) return;
+            if (err != 0) {
+                if (err == AccessibilityService.ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS) {
+                    stop("Android won't let Autoclicker see the screen yet. Turn Autoclicker off and on again in Accessibility settings.");
+                    return;
+                }
+                // Too soon after the last screenshot, or a hiccup: try again shortly.
+                if (++shotFails >= 20) { stop("Android stopped giving screenshots. Try again."); return; }
+                waitThen(Math.max(400, cfg.picScan));
+                return;
+            }
+            shotFails = 0;
+            if (hit == null) {
+                status = "Looking · " + taps + (taps == 1 ? " tap" : " taps");
+                long spent = SystemClock.uptimeMillis() - t0;
+                waitThen(Math.max(AccessibilityService.ACCESSIBILITY_TAKE_SCREENSHOT_REQUEST_INTERVAL_TIMES_MS + 20 - spent,
+                        Math.max(0, cfg.picScan - spent)));
+                return;
+            }
+            lastSeen = SystemClock.uptimeMillis();
+            status = "Tapped " + hit.name + " · " + (taps + 1);
+            int x = jitter(hit.x, Math.min(cfg.spread, 20), svc.screenW()), y = jitter(hit.y, Math.min(cfg.spread, 20), svc.screenH());
+            int wait = Math.max(400, cfg.picWait) + (cfg.randomMs > 0 ? rnd.nextInt(cfg.randomMs + 1) : 0);
+            fire(press(x, y, cfg.pressMs), cfg.pressMs, wait, 1);
+        });
     }
 
     private void global(int action) {
