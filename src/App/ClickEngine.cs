@@ -71,6 +71,7 @@ namespace AC
         public int Glide;             // mouse moves: 0 jump, 1 quick, 2 natural, 3 slow (see GlideTo)
         public bool KeepAwake = true; // the PC doesn't sleep and the screen stays on while it runs
         public IntPtr FollowHwnd;     // spots follow this window while it runs (Zero = off)
+        public IntPtr BgHwnd;         // Beta: clicks and keys go straight to this window, the real mouse stays free (Zero = off)
         public Rectangle FollowRect;  // its inside area when the spots were set
         public long MaxFinds;         // macro: stop after this many pictures were found (0 = no limit)
         public bool RapidGuard = true; // crash guard: at most 200 clicks/keys a second, no spinning steps, stop if Autoclicker freezes
@@ -98,17 +99,17 @@ namespace AC
         [StructLayout(LayoutKind.Sequential)]
         struct INPUT { public uint type; public MOUSEINPUT mi; }
 
-        [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+        [DllImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)] static extern uint SendInputRaw(uint n, INPUT[] inputs, int size);
 
         // keyboard input (padded so the struct has the same size as INPUT on 32 and 64 bit)
         [StructLayout(LayoutKind.Sequential)]
         struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; public uint pad1; public uint pad2; }
         [StructLayout(LayoutKind.Sequential)]
         struct INPUTK { public uint type; public KEYBDINPUT ki; }
-        [DllImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)] static extern uint SendInputK(uint n, INPUTK[] inputs, int size);
+        [DllImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)] static extern uint SendInputKRaw(uint n, INPUTK[] inputs, int size);
         [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
-        [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
-        [DllImport("user32.dll")] static extern bool GetCursorPos(out Point p);
+        [DllImport("user32.dll", EntryPoint = "SetCursorPos")] static extern bool SetCursorPosRaw(int x, int y);
+        [DllImport("user32.dll", EntryPoint = "GetCursorPos")] static extern bool GetCursorPosRaw(out Point p);
         [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
         [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
         [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
@@ -191,7 +192,7 @@ namespace AC
         /// <summary>True while another app (not Autoclicker, not the game) is in front. Checked at most every 40 ms.</summary>
         static bool Away()
         {
-            if (!pauseAway) return awayNow = false;
+            if (!pauseAway || bgHwnd != IntPtr.Zero) return awayNow = false;   // in the background another app may be in front
             int now = Environment.TickCount;
             if (now - awayCheckTick < 40) return awayNow;
             awayCheckTick = now;
@@ -486,6 +487,7 @@ namespace AC
             if (job.KeepAwake) try { SetThreadExecutionState(EsContinuous | EsSystem | EsDisplay); } catch { }
             followHwnd = job.FollowHwnd; followFrom = job.FollowRect; followNow = job.FollowRect; followTick = 0;
             failedRoot = IntPtr.Zero;
+            BgStart(job.Mode != 0 ? job.BgHwnd : IntPtr.Zero);   // follow-the-mouse clicks where your mouse is: never in the background
             // give this thread a message queue (needed to hand focus to the target window)
             IntPtr msg = Marshal.AllocHGlobal(64);
             try { PeekMessage(msg, IntPtr.Zero, 0, 0, 0); } catch { }
@@ -590,6 +592,7 @@ namespace AC
             finally
             {
                 timeEndPeriod(1);
+                BgStop();
                 if (job.KeepAwake) try { SetThreadExecutionState(EsContinuous); } catch { }
                 if (Mine)
                 {
@@ -1846,6 +1849,7 @@ namespace AC
         /// <summary>If Autoclicker is the active window, switch back to the given window (e.g. your game) first.</summary>
         static void FocusIfOurs(IntPtr target)
         {
+            if (bgHwnd != IntPtr.Zero) return;
             try
             {
                 uint pid;
@@ -1866,7 +1870,7 @@ namespace AC
             var j = cur;
             if (j == null || !j.Failsafe) return false;
             Point p;
-            if (!GetCursorPos(out p)) return false;
+            if (!GetCursorPosRaw(out p)) return false;   // your real mouse, also when clicks go to a window in the background
             if (Math.Abs(p.X - j.FailsafeCorner.X) > 2 || Math.Abs(p.Y - j.FailsafeCorner.Y) > 2) return false;
             End(EndReason.Failsafe);
             running = false;
@@ -1910,6 +1914,151 @@ namespace AC
 
         // ---------------- low-level input ----------------
 
+        // ---- Beta: in the background. Clicks, moves, wheel and keys become window messages to the linked game
+        // window, so your real mouse and keyboard stay free. Many games read the mouse directly and ignore these.
+
+        [ThreadStatic] static IntPtr bgHwnd;
+        [ThreadStatic] static Point bgPos;       // where the run's "mouse" is (screen pixels)
+        [ThreadStatic] static int bgButtons;     // MK_ flags of the buttons it holds down
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref Point p);
+        [DllImport("user32.dll")] static extern IntPtr ChildWindowFromPointEx(IntPtr h, Point p, uint flags);
+        [StructLayout(LayoutKind.Sequential)]
+        struct GUITHREADINFO { public int cbSize; public uint flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public int l, t, r, b; }
+        [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+
+        /// <summary>Clicks and keys go to this window (Zero: the real mouse and keyboard, as usual).</summary>
+        static void BgStart(IntPtr h)
+        {
+            bgHwnd = h != IntPtr.Zero && IsWindow(h) ? h : IntPtr.Zero;
+            bgButtons = 0;
+            if (!GetCursorPosRaw(out bgPos)) bgPos = Point.Empty;
+            ImageFinder.BgWindow = bgHwnd;
+            if (bgHwnd != IntPtr.Zero) Log.Info("Clicking in the background (Beta): input goes to the game window, the mouse stays free");
+        }
+
+        static void BgStop()
+        {
+            if (bgHwnd == IntPtr.Zero) return;
+            // let go of any button still held
+            foreach (var b in new[] { 1, 2, 0x10 }) if ((bgButtons & b) != 0) BgButton(b == 1 ? 0x202u : b == 2 ? 0x205u : 0x208u, b, false, 0);
+            bgHwnd = IntPtr.Zero;
+            ImageFinder.BgWindow = IntPtr.Zero;
+        }
+
+        /// <summary>The deepest visible child of the game window under a screen point, and the point in its own pixels.</summary>
+        static IntPtr BgTarget(Point screen, out Point local)
+        {
+            IntPtr h = bgHwnd;
+            for (int i = 0; i < 8; i++)
+            {
+                var c = screen;
+                ScreenToClient(h, ref c);
+                IntPtr ch = ChildWindowFromPointEx(h, c, 1 | 2 | 4 /* skip invisible, disabled, transparent */);
+                if (ch == IntPtr.Zero || ch == h) break;
+                h = ch;
+            }
+            local = screen;
+            ScreenToClient(h, ref local);
+            return h;
+        }
+
+        static IntPtr XY(int x, int y) { return (IntPtr)((y & 0xFFFF) << 16 | (x & 0xFFFF)); }
+
+        static void BgButton(uint msg, int mk, bool down, int xData)
+        {
+            if (down) bgButtons |= mk; else bgButtons &= ~mk;
+            Point l;
+            var h = BgTarget(bgPos, out l);
+            int w = bgButtons | (xData << 16);
+            PostMessage(h, msg, (IntPtr)w, XY(l.X, l.Y));
+        }
+
+        static void BgMoveTo(int x, int y)
+        {
+            bgPos = new Point(x, y);
+            Point l;
+            var h = BgTarget(bgPos, out l);
+            PostMessage(h, 0x0200 /* WM_MOUSEMOVE */, (IntPtr)bgButtons, XY(l.X, l.Y));
+        }
+
+        static void BgMouse(MOUSEINPUT mi)
+        {
+            uint f = mi.dwFlags;
+            if ((f & 0x0001) != 0 && (f & 0x8000) != 0)
+            {
+                // an absolute move: normalized 0..65535 over the whole desktop
+                int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77);
+                int vw = Math.Max(2, GetSystemMetrics(78)), vh = Math.Max(2, GetSystemMetrics(79));
+                BgMoveTo(vx + (int)Math.Round(mi.dx * (vw - 1) / 65535.0), vy + (int)Math.Round(mi.dy * (vh - 1) / 65535.0));
+            }
+            if ((f & 0x0002) != 0) BgButton(0x0201, 0x0001, true, 0);    // left down
+            if ((f & 0x0004) != 0) BgButton(0x0202, 0x0001, false, 0);   // left up
+            if ((f & 0x0008) != 0) BgButton(0x0204, 0x0002, true, 0);    // right down
+            if ((f & 0x0010) != 0) BgButton(0x0205, 0x0002, false, 0);
+            if ((f & 0x0020) != 0) BgButton(0x0207, 0x0010, true, 0);    // middle down
+            if ((f & 0x0040) != 0) BgButton(0x0208, 0x0010, false, 0);
+            if ((f & 0x0080) != 0) BgButton(0x020B, mi.mouseData == 1 ? 0x20 : 0x40, true, (int)mi.mouseData);    // side buttons
+            if ((f & 0x0100) != 0) BgButton(0x020C, mi.mouseData == 1 ? 0x20 : 0x40, false, (int)mi.mouseData);
+            if ((f & 0x0800) != 0)
+            {
+                Point l;
+                var h = BgTarget(bgPos, out l);
+                PostMessage(h, 0x020A /* WM_MOUSEWHEEL */, (IntPtr)((int)(short)mi.mouseData << 16 | bgButtons), XY(bgPos.X, bgPos.Y));   // wheel: screen pixels
+            }
+        }
+
+        static void BgKey(KEYBDINPUT ki)
+        {
+            uint pid;
+            uint th = GetWindowThreadProcessId(bgHwnd, out pid);
+            var gi = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
+            IntPtr h = th != 0 && GetGUIThreadInfo(th, ref gi) && gi.hwndFocus != IntPtr.Zero ? gi.hwndFocus : bgHwnd;
+            bool up = (ki.dwFlags & 0x0002) != 0;
+            if ((ki.dwFlags & 0x0004) != 0)   // a typed character
+            {
+                if (!up) PostMessage(h, 0x0102 /* WM_CHAR */, (IntPtr)ki.wScan, (IntPtr)1);
+                return;
+            }
+            int vk = ki.wVk;
+            uint sc = ki.wScan != 0 ? ki.wScan : MapVirtualKey((uint)vk, 0) & 0xFF;
+            bool ext = (ki.dwFlags & 0x0001) != 0;
+            long l = 1 | (sc << 16) | (ext ? 1L << 24 : 0) | (up ? (1L << 30) | (1L << 31) : 0);
+            bool alt = vk == 0x12 || vk == 0xA4 || vk == 0xA5;
+            PostMessage(h, alt ? (up ? 0x0105u : 0x0104u) : (up ? 0x0101u : 0x0100u), (IntPtr)vk, (IntPtr)unchecked((int)l));
+        }
+
+        static bool GetCursorPos(out Point p)
+        {
+            if (bgHwnd != IntPtr.Zero) { p = bgPos; return true; }
+            return GetCursorPosRaw(out p);
+        }
+
+        static bool SetCursorPos(int x, int y)
+        {
+            if (bgHwnd != IntPtr.Zero) { if (bgPos.X != x || bgPos.Y != y) BgMoveTo(x, y); return true; }
+            return SetCursorPosRaw(x, y);
+        }
+
+        static uint SendInput(uint n, INPUT[] inputs, int size)
+        {
+            if (bgHwnd == IntPtr.Zero) return SendInputRaw(n, inputs, size);
+            for (int i = 0; i < n && i < inputs.Length; i++)
+            {
+                var mi = inputs[i].mi;
+                if ((mi.dwFlags & 0x8001) == 0x0001 && mi.dwFlags == 0x0001) continue;   // a tiny relative wiggle: nothing to do in the background
+                BgMouse(mi);
+            }
+            return n;
+        }
+
+        static uint SendInputK(uint n, INPUTK[] inputs, int size)
+        {
+            if (bgHwnd == IntPtr.Zero) return SendInputKRaw(n, inputs, size);
+            for (int i = 0; i < n && i < inputs.Length; i++) BgKey(inputs[i].ki);
+            return n;
+        }
+
         static bool CursorAt(int x, int y)
         {
             Point c;
@@ -1940,6 +2089,19 @@ namespace AC
         /// <summary>Screen pixel as 0xRRGGBB, or -1 if it can't be read.</summary>
         public static int ReadPixel(int x, int y)
         {
+            if (bgHwnd != IntPtr.Zero)
+            {
+                // in the background: the color in the game window, even when it is covered
+                try
+                {
+                    using (var bmp = new Bitmap(1, 1, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+                    {
+                        using (var g = Graphics.FromImage(bmp)) ImageFinder.Grab(g, new Rectangle(x, y, 1, 1));
+                        return bmp.GetPixel(0, 0).ToArgb() & 0xFFFFFF;
+                    }
+                }
+                catch { return -1; }
+            }
             IntPtr dc = GetDC(IntPtr.Zero);
             try
             {
@@ -2062,6 +2224,7 @@ namespace AC
         /// <summary>If the window under the point isn't the active window, activate it (so the click isn't eaten by activation).</summary>
         static void EnsureActive(Point p)
         {
+            if (bgHwnd != IntPtr.Zero) return;   // in the background the game stays where it is
             try
             {
                 IntPtr w = WindowFromPoint(p);
@@ -2081,6 +2244,7 @@ namespace AC
 
         static void ActivateRoot(IntPtr root, IntPtr fg)
         {
+            if (bgHwnd != IntPtr.Zero) return;
             try
             {
                 if (root == IntPtr.Zero || root == failedRoot) return;
@@ -2254,7 +2418,7 @@ namespace AC
                 for (int k = 2; System.IO.File.Exists(path); k++) path = System.IO.Path.Combine(ShotDir, file + " (" + k + ").png");
                 using (var bmp = new Bitmap(r.Width, r.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
                 {
-                    using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(r.X, r.Y, 0, 0, r.Size, CopyPixelOperation.SourceCopy);
+                    using (var g = Graphics.FromImage(bmp)) ImageFinder.Grab(g, r);
                     bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
                 }
                 stepNote = "saved \"" + System.IO.Path.GetFileName(path) + "\"";

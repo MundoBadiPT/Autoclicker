@@ -163,6 +163,7 @@ namespace AC
             add("Stops", SessionText.StopText(s));
             if (s.HumanOn || s.BreakOn) add("Human timing", (s.HumanOn ? "on" : "off") + (s.BreakOn ? ", breaks of " + s.BreakForMin.ToString("0.#", cc) + " min" : ""));
             if (s.FollowWin && s.WinApp.Length > 0) add("Follows", s.WinApp + "'s window");
+            if (s.BgClicks && s.WinApp.Length > 0) add("Clicks", "in the background, the mouse stays free (Beta)");
             if (!string.IsNullOrEmpty(info.AutoApp)) add("Auto-loads", "when " + info.AutoApp + " is in front");
             if (info.ScheduleAt.Length > 0) add("Schedule", ScheduleForm.Describe(info.ScheduleOn, info.ScheduleAt, info.ScheduleDays));
             add("Saved", WhenText(info.Modified));

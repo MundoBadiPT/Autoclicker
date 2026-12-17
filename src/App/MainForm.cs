@@ -225,7 +225,8 @@ namespace AC
         PillButton btnUpdateBadge, btnCheckNow;
         ThemeChip themeChip;
         Segmented segUpdateEvery, segThemeAuto;
-        ToggleSwitch tglGameClosed, tglTouch, tglFollowWin, tglBreak, tglKeepAwake;
+        ToggleSwitch tglGameClosed, tglTouch, tglFollowWin, tglBgClicks, tglBreak, tglKeepAwake;
+        PillButton btnTestBg;
         Stepper stepBreakEvery, stepBreakFor;
         InfoLabel winInfo;
         PillButton btnLinkWin;
@@ -944,7 +945,7 @@ namespace AC
             tips.SetToolTip(segButton, "In Sequence mode each point has its own button (Sequence tab)");
 
             // ----- game window (folds up)
-            cardWin = At(pg, new Card { Title = "GAME WINDOW", Foldable = true, OpenHeight = 90 }, 0, 1122, 472, 90, Theme.Bg);
+            cardWin = At(pg, new Card { Title = "GAME WINDOW", Foldable = true, OpenHeight = 136 }, 0, 1122, 472, 136, Theme.Bg);
             winInfo = cardWin.Add(new InfoLabel { Title = "Spots follow the game window" }, 16, 38, 300, 40);
             btnLinkWin = cardWin.Add(new PillButton { Text = "Link", Icon = "link" }, 318, 44, 86, 28);
             btnLinkWin.FontPx = 11.5f;
@@ -952,6 +953,33 @@ namespace AC
             tips.SetToolTip(btnLinkWin, "Click your game window. Do it while the game is where your spots are.");
             tips.SetToolTip(tglFollowWin, "If the game window moves or changes size, every spot moves with it");
             btnLinkWin.Pressed += (s, e) => LinkGameWindow();
+            cardWin.Add(new InfoLabel { Title = "Click without moving my mouse", Sub = "Beta. Clicks and keys go straight to the game." }, 16, 84, 300, 40);
+            btnTestBg = cardWin.Add(new PillButton { Text = "Test", Icon = "play" }, 318, 90, 86, 28);
+            btnTestBg.FontPx = 11.5f;
+            tglBgClicks = cardWin.Add(new ToggleSwitch(), 412, 92, 44, 24);
+            tips.SetToolTip(btnTestBg, "Checks if Autoclicker can see your game while it is behind other windows");
+            tips.SetToolTip(tglBgClicks, "Your mouse and keyboard stay free while it runs. Some games ignore clicks sent this way: press Test.");
+            btnTestBg.Pressed += (s, e) => TestBackgroundClicks();
+            tglBgClicks.Changed += (s, e) =>
+            {
+                if (applying) return;
+                if (tglBgClicks.Checked && string.IsNullOrEmpty(cfg.WinApp))
+                {
+                    // it needs to know the game's window: link it first
+                    BeginInvoke(new Action(() =>
+                    {
+                        LinkGameWindow();
+                        bool on = !string.IsNullOrEmpty(cfg.WinApp);
+                        applying = true; tglBgClicks.Checked = on; applying = false;
+                        if (on) { cfg.BgClicks = true; cfg.Save(); RefreshClickSummary(); }
+                    }));
+                    return;
+                }
+                cfg.BgClicks = tglBgClicks.Checked;
+                cfg.Save();
+                RefreshClickSummary();
+                if (cfg.BgClicks) Flash("Beta: press Test with your game open to check it works there.", 4500);
+            };
             tglFollowWin.Changed += (s, e) =>
             {
                 if (applying) return;
@@ -985,6 +1013,7 @@ namespace AC
             tie(cardHuman, "Act more like a person", tglHuman);
             tie(cardHuman, "Take short breaks", tglBreak);
             tie(cardWin, "Spots follow the game window", tglFollowWin);
+            tie(cardWin, "Click without moving my mouse", tglBgClicks);
             lblLimit.IsLink = true;
             lblLimit.Pressed += (s, e) => { if (!tglLimit.Locked) tglLimit.Checked = !tglLimit.Checked; };
 
@@ -2072,6 +2101,7 @@ namespace AC
             applying = true;
             tglBreak.Checked = cfg.BreakOn;
             tglFollowWin.Checked = cfg.FollowWin;
+            tglBgClicks.Checked = cfg.BgClicks;
             applying = false;
             UpdateWinInfo();
             tglHuman.Checked = cfg.HumanOn;
@@ -2360,7 +2390,8 @@ namespace AC
             SetSummary(cardHuman, parts.Count == 0 ? "Off" : string.Join("  ·  ", parts));
 
             SetSummary(cardWin, string.IsNullOrEmpty(cfg.WinApp) ? "Not linked"
-                : (cfg.FollowWin ? "Spots follow " : "Linked to ") + cfg.WinApp + (cfg.FollowWin ? "" : " (off)"));
+                : (cfg.FollowWin ? "Spots follow " : "Linked to ") + cfg.WinApp + (cfg.FollowWin ? "" : " (off)")
+                  + (cfg.BgClicks ? "  ·  mouse stays free" : ""));
         }
 
         void OnUnitChanged()
@@ -3730,6 +3761,26 @@ namespace AC
             cfg.Save();
             UpdateWinInfo();
             Flash("Linked to " + app + ". Your spots now follow its window.");
+        }
+
+        /// <summary>Beta: checks if the linked game can be seen while covered, and says what to expect.</summary>
+        void TestBackgroundClicks()
+        {
+            if (ClickEngine.IsRunning) return;
+            if (string.IsNullOrEmpty(cfg.WinApp)) { LinkGameWindow(); if (string.IsNullOrEmpty(cfg.WinApp)) return; }
+            IntPtr h = FindGameWindow();
+            if (h == IntPtr.Zero) { Flash(cfg.WinApp + " isn't open. Open the game, then press Test again.", 4500); return; }
+            int k = ImageFinder.CheckWindow(h);
+            string seen = k == 0
+                ? "Autoclicker can see " + cfg.WinApp + " even when other windows cover it, so pictures and colors work in the background."
+                : k == 1
+                ? cfg.WinApp + " is minimized. Restore it (it can stay behind other windows), then press Test again. A minimized game can't be seen or clicked."
+                : cfg.WinApp + " looks black when Autoclicker reads it in the background. Clicks may still work, but steps that look for pictures or colors will need the game in front.";
+            MessageBox.Show(this, seen + "\n\n"
+                + "Clicks: some games (often Roblox and full screen games) only listen to the real mouse and ignore clicks sent this way. "
+                + "To check, turn the switch on, start a short macro, and watch the game while you use your mouse somewhere else.\n\n"
+                + "While it runs in the background, keys go to the game too, and pausing when you move the mouse is off.",
+                "Click without moving my mouse (Beta)", MessageBoxButtons.OK, k == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
 
         void UpdateWinInfo()
@@ -5390,6 +5441,7 @@ namespace AC
             var own = macro && slot >= 0 && testStep == null ? cfg.SlotLimits[slot] : new SlotLimit();
             Func<long, long, long> first = (a, b) => a <= 0 ? b : b <= 0 ? a : Math.Min(a, b);
             IntPtr followHwnd = cfg.FollowWin && !string.IsNullOrEmpty(cfg.WinApp) && cfg.WinRect.Width > 0 ? FindGameWindow() : IntPtr.Zero;
+            IntPtr bgHwnd = cfg.BgClicks && !string.IsNullOrEmpty(cfg.WinApp) ? FindGameWindow() : IntPtr.Zero;
             var stepImages = new Dictionary<string, Template>();
             foreach (var t in targets) { t.AnySize = cfg.Opt(t.Name).AnySize; if (!stepImages.ContainsKey(t.Name)) stepImages[t.Name] = t; }
             var job = new ClickJob
@@ -5414,6 +5466,7 @@ namespace AC
                 Glide = cfg.Glide,
                 KeepAwake = cfg.KeepAwake,
                 FollowHwnd = followHwnd,
+                BgHwnd = bgHwnd,
                 FollowRect = cfg.WinRect,
                 Steps = ResolvedCopy(macroSteps),
                 SlotSteps = cfg.Slots.Select(ResolvedCopy).ToArray(),
@@ -5581,6 +5634,8 @@ namespace AC
             stepBreakEvery.Locked = run || !tglBreak.Checked;
             stepBreakFor.Locked = run || !tglBreak.Checked;
             tglFollowWin.Locked = run;
+            tglBgClicks.Locked = run;
+            btnTestBg.Locked = run;
             btnLinkWin.Locked = run;
             foreach (var k in AllKeyCaptures()) k.Locked = run;
         }

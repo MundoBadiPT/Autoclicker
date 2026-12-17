@@ -596,6 +596,7 @@ namespace AC
         public bool BreakOn;                      // human breaks
         public double BreakEveryMin = 60, BreakForMin = 3;
         public bool FollowWin;                    // spots follow the game window
+        public bool BgClicks;                     // Beta: clicks and keys go to the game window, the mouse stays free
         public string WinApp = "";                // its program name
         public System.Drawing.Rectangle WinRect;                 // its inside area when the spots were set
         public bool ScheduleOn;                   // (session files) start at a time
@@ -872,6 +873,7 @@ namespace AC
                     case "breakEvery": if (isDbl && d >= 1 && d <= 1440) BreakEveryMin = d; break;
                     case "breakFor": if (isDbl && d >= 0.25 && d <= 240) BreakForMin = d; break;
                     case "followWin": FollowWin = v == "1"; break;
+                    case "bgClicks": BgClicks = v == "1"; break;
                     case "winApp": WinApp = v; break;
                     case "winRect":
                     {
@@ -1138,7 +1140,7 @@ namespace AC
                 "humanOn=" + (HumanOn ? 1 : 0), "humanPct=" + HumanPct.ToString(Inv), "humanPx=" + HumanPx.ToString(Inv), "glide=" + Glide,
                 "screens=" + OneLine(ScrLayout),
                 "breakOn=" + (BreakOn ? 1 : 0), "breakEvery=" + BreakEveryMin.ToString(Inv), "breakFor=" + BreakForMin.ToString(Inv),
-                "followWin=" + (FollowWin ? 1 : 0), "winApp=" + OneLine(WinApp),
+                "followWin=" + (FollowWin ? 1 : 0), "bgClicks=" + (BgClicks ? 1 : 0), "winApp=" + OneLine(WinApp),
                 "winRect=" + WinRect.X.ToString(Inv) + "," + WinRect.Y.ToString(Inv) + "," + WinRect.Width.ToString(Inv) + "," + WinRect.Height.ToString(Inv),
                 "macroSlot=" + CurSlot,
                 "stopImgOn=" + (StopImgOn ? 1 : 0), "stopImg=" + OneLine(StopImg),
@@ -1399,7 +1401,7 @@ namespace AC
             RunForOn = s.RunForOn; RunForMin = s.RunForMin; StopAtOn = s.StopAtOn; StopAt = s.StopAt;
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx; Glide = s.Glide; ScrLayout = s.ScrLayout;
             BreakOn = s.BreakOn; BreakEveryMin = s.BreakEveryMin; BreakForMin = s.BreakForMin;
-            FollowWin = s.FollowWin; WinApp = s.WinApp; WinRect = s.WinRect;
+            FollowWin = s.FollowWin; BgClicks = s.BgClicks; WinApp = s.WinApp; WinRect = s.WinRect;
             for (int i = 0; i < SlotCount; i++) { Slots[i] = s.Slots[i].Select(x => x.Clone()).ToList(); SlotNames[i] = s.SlotNames[i]; SlotKeys[i] = s.SlotKeys[i]; SlotVars[i] = s.SlotVars[i]; SlotLimits[i] = s.SlotLimits[i].Clone(); SlotNotes[i] = s.SlotNotes[i]; SlotTags[i] = s.SlotTags[i]; SlotFavs[i] = s.SlotFavs[i]; FlowPos[i] = s.FlowPos[i]; FlowMeta[i] = s.FlowMeta[i]; SlotTrigs[i] = s.SlotTrigs[i].Clone(); }
             StuckOn = s.StuckOn; StuckMin = s.StuckMin; StuckSlot = s.StuckSlot;
             CurSlot = s.CurSlot; MacroGapMs = s.MacroGapMs; MacroSpeed = s.MacroSpeed;

@@ -422,6 +422,75 @@ namespace AC
 
         public void Dispose() { if (buf != null) buf.Dispose(); }
 
+        // ---- Beta, in the background: pictures and colors come from the game window itself, so it can be
+        // covered by other windows (not minimized). Zero: from the screen, as usual. Set per run thread.
+        [ThreadStatic] public static IntPtr BgWindow;
+        [ThreadStatic] static Bitmap winBuf;
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out WinRect r);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        struct WinRect { public int L, T, R, B; }
+
+        /// <summary>Draws a part of the screen into <paramref name="g"/> at 0,0: from the game window when
+        /// clicking in the background, otherwise (or if the window can't be drawn) from the screen.</summary>
+        public static void Grab(Graphics g, Rectangle area)
+        {
+            if (BgWindow != IntPtr.Zero && DrawWindow(BgWindow, area, g)) return;
+            g.CopyFromScreen(area.X, area.Y, 0, 0, area.Size, CopyPixelOperation.SourceCopy);
+        }
+
+        /// <summary>Has the window draw itself (even when covered) and copies the part at <paramref name="area"/> (screen pixels).</summary>
+        static bool DrawWindow(IntPtr hwnd, Rectangle area, Graphics g)
+        {
+            WinRect r;
+            if (IsIconic(hwnd) || !GetWindowRect(hwnd, out r)) return false;
+            int w = r.R - r.L, h = r.B - r.T;
+            if (w <= 0 || h <= 0 || w > 16000 || h > 16000) return false;
+            try
+            {
+                if (winBuf == null || winBuf.Width != w || winBuf.Height != h)
+                {
+                    if (winBuf != null) winBuf.Dispose();
+                    winBuf = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+                }
+                using (var wg = Graphics.FromImage(winBuf))
+                {
+                    IntPtr dc = wg.GetHdc();
+                    bool ok;
+                    try { ok = PrintWindow(hwnd, dc, 2); }   // 2 = full content, works for most game windows on Windows 8.1+
+                    finally { wg.ReleaseHdc(dc); }
+                    if (!ok) return false;
+                }
+                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                g.Clear(Color.Black);
+                g.DrawImage(winBuf, new Rectangle(r.L - area.X, r.T - area.Y, w, h), 0, 0, w, h, GraphicsUnit.Pixel);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>For "Test": 0 the window can be seen in the background, 1 it is minimized, 2 it draws as black (it can't be seen).</summary>
+        public static int CheckWindow(IntPtr hwnd)
+        {
+            WinRect r;
+            if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out r)) return 2;
+            if (IsIconic(hwnd)) return 1;
+            var area = new Rectangle(r.L, r.T, Math.Max(1, Math.Min(r.R - r.L, 4000)), Math.Max(1, Math.Min(r.B - r.T, 4000)));
+            using (var bmp = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                if (!DrawWindow(hwnd, area, g)) return 2;
+                int lit = 0, n = 0;
+                for (int y = area.Height / 8; y < area.Height; y += Math.Max(1, area.Height / 8))
+                    for (int x = area.Width / 8; x < area.Width; x += Math.Max(1, area.Width / 8))
+                    {
+                        n++;
+                        if ((bmp.GetPixel(x, y).ToArgb() & 0xFFFFFF) != 0) lit++;
+                    }
+                return n > 0 && lit * 5 >= n ? 0 : 2;   // mostly black: the game draws itself in a way the background can't see
+            }
+        }
+
         /// <summary>Saves the last screen shot <see cref="Find"/> took as a PNG (for "what it saw" when a picture wasn't found).</summary>
         /// <summary>Where on screen the last screen shot was taken.</summary>
         public Rectangle LastArea;
@@ -446,7 +515,7 @@ namespace AC
                 buf = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb);
             }
             using (var g = Graphics.FromImage(buf))
-                g.CopyFromScreen(area.X, area.Y, 0, 0, area.Size, CopyPixelOperation.SourceCopy);
+                Grab(g, area);
             LastArea = area;
 
             var data = buf.LockBits(new Rectangle(0, 0, buf.Width, buf.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);

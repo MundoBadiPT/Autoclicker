@@ -145,6 +145,7 @@ namespace AC
                 new Group { Label = "Screens", Has = k => k == "screens", Say = s => s.ScrLayout.Length == 0 ? "not known" : Plural(s.ScrLayout.Split('|').Length, "screen", "screens") },
                 new Group { Label = "Breaks", Has = k => Is(k, "breakOn", "breakEvery", "breakFor"),
                             Say = s => s.BreakOn ? s.BreakForMin.ToString("0.#", Cc) + " min every " + s.BreakEveryMin.ToString("0.#", Cc) + " min" : "off" },
+                new Group { Label = "Background clicks", Has = k => k == "bgClicks", Say = s => s.BgClicks ? "on" : "off" },
                 new Group { Label = "Follow window", Has = k => Is(k, "followWin", "winApp", "winRect"), Say = s => s.FollowWin ? (s.WinApp.Length > 0 ? s.WinApp : "on") : "off" },
                 new Group { Label = "Macro used", Has = k => k == "macroSlot", Say = s => s.SlotNames[s.CurSlot] },
                 new Group { Label = "Macro timing", Has = k => Is(k, "macroGap", "macroSpeed"),
