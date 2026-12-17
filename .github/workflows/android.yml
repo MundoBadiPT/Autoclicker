@@ -88,3 +88,6 @@ jobs:
             echo; echo "\`$SHA\`"; } > /tmp/notes.md
           gh release create "$TAG" out/Autoclicker-Android.apk --target "$GITHUB_SHA" --latest=false \
             --title "Autoclicker for Android $VER" --notes-file /tmp/notes.md
+          # Also put it on the latest (Windows) release, so ".../releases/latest/download/Autoclicker-Android.apk" serves it.
+          LATEST=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          if [ -n "$LATEST" ]; then gh release upload "$LATEST" out/Autoclicker-Android.apk --clobber || echo "Couldn't attach the APK to $LATEST"; fi

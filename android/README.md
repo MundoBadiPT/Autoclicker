@@ -16,4 +16,4 @@ cd android
 
 Needs JDK 17 and the Android SDK (platform 35). The APK is `app/build/outputs/apk/release/app-release.apk`, signed with the key in `keys/` (see `keys/README.md`).
 
-CI (`.github/workflows/android.yml`) builds every push that touches `android/`. Branch builds go to the "Android test build" pre-release. On `main`, a new `versionName` in `version.properties` publishes an `android-vX.Y.Z` release (never marked latest, so the Windows updater isn't affected). Bump `versionCode` by 1 with every release.
+CI (`.github/workflows/android.yml`) builds every push that touches `android/`. Branch builds go to the "Android test build" pre-release. On `main`, a new `versionName` in `version.properties` publishes an `android-vX.Y.Z` release (never marked latest, so the Windows updater isn't affected). The APK is also copied onto the latest Windows release (the updater ignores it), so `releases/latest/download/Autoclicker-Android.apk` always gives the newest Android build. Bump `versionCode` by 1 with every release.
