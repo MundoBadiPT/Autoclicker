@@ -33,6 +33,8 @@ namespace AC
         public Func<Gallery.Entry, string, string> DoImport;
         /// <summary>The session file a gallery macro became when you imported it, or null.</summary>
         public Func<Gallery.Entry, string> MineFile;
+        /// <summary>How often the macros you imported from this entry worked on your PC, or null.</summary>
+        public Func<Gallery.Entry, string> MyScore;
         /// <summary>Share your current session with the gallery.</summary>
         public Action ShareYours;
 
@@ -59,6 +61,7 @@ namespace AC
             table.Columns.Add(new TableView.Column { Title = "Macro", Weight = 1.9f, Text = o => ((Gallery.Entry)o).Name, Key = o => ((Gallery.Entry)o).Name });
             table.Columns.Add(new TableView.Column { Title = "Game", Weight = 1f, Text = o => ((Gallery.Entry)o).Game.Length > 0 ? ((Gallery.Entry)o).Game : "Any", Key = o => ((Gallery.Entry)o).Game });
             table.Columns.Add(new TableView.Column { Title = "By", Weight = 0.9f, Text = o => ((Gallery.Entry)o).Author, Key = o => ((Gallery.Entry)o).Author });
+            table.Columns.Add(new TableView.Column { Title = "Works", Weight = 0.7f, Text = o => Works((Gallery.Entry)o), Key = o => ((Gallery.Entry)o).Runs > 0 ? ((Gallery.Entry)o).Clean * 1000 / ((Gallery.Entry)o).Runs : -1 });
             table.Columns.Add(new TableView.Column { Title = "Updated", Weight = 0.8f, Text = o => ((Gallery.Entry)o).Updated, Key = o => ((Gallery.Entry)o).Updated });
             table.Columns.Add(new TableView.Column { Title = "", Weight = 0.9f, Text = o => State((Gallery.Entry)o), Key = o => State((Gallery.Entry)o) });
             table.RowClicked = o => Pick((Gallery.Entry)o);
@@ -150,6 +153,8 @@ namespace AC
             btnImport.Invalidate();
             SetDetails(Head(e) + "\n\nLoading what it does...");
             int ticket = ++previewTicket;
+            string score = null;   // from your run history: read here, on the window's thread
+            try { score = MyScore != null ? MyScore(e) : null; } catch { }
             var t = new Thread(() =>
             {
                 string file = null, err = null, what = null;
@@ -157,6 +162,7 @@ namespace AC
                 {
                     file = Gallery.Download(e);
                     what = WhatItDoes(file);
+                    if (!string.IsNullOrEmpty(score)) what = score + "\n\n" + what;
                     // an update: what changes from the version you have comes first
                     string mine = MineFile != null ? MineFile(e) : null;
                     if (mine != null)
@@ -180,6 +186,8 @@ namespace AC
             t.Start();
         }
 
+        static string Works(Gallery.Entry e) { return e.Runs > 0 ? (e.Clean * 100 / e.Runs) + "%" : ""; }
+
         static string Head(Gallery.Entry e)
         {
             return e.Name + (e.Game.Length > 0 ? "  \u00b7  " + e.Game : "") + (e.Author.Length > 0 ? "  \u00b7  by " + e.Author : "") + "  \u00b7  version " + e.Version
@@ -193,11 +201,14 @@ namespace AC
             var lines = new List<string>();
             var keys = new HashSet<string>();
             int pics = System.IO.File.ReadAllLines(file).Count(l => l.StartsWith("image:"));
+            var health = Gallery.HealthIn(file);
             for (int i = 0; i < Settings.SlotCount; i++)
             {
                 var steps = s.Slots[i];
                 if (steps.Count == 0) continue;
                 lines.Add("WHAT IT DOES  \u00b7  " + s.SlotNames[i] + ", " + steps.Count + (steps.Count == 1 ? " step" : " steps"));
+                int[] h;
+                if (health.TryGetValue(i, out h)) lines.Add("  For its author it " + Gallery.Score(h[0], h[1]) + ".");
                 foreach (var st in steps.Take(6))
                     lines.Add("  " + StepText.Describe(st, k => s.SlotNames[Math.Max(0, Math.Min(Settings.SlotCount - 1, k))]));
                 if (steps.Count > 6) lines.Add("  ... and " + (steps.Count - 6) + " more");
