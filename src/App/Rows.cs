@@ -1087,7 +1087,7 @@ namespace AC
         {
             switch (S.Kind)
             {
-                case StepKind.Click: return S.At ? S.X + ", " + S.Y : "Where the mouse is";
+                case StepKind.Click: return S.ClicksPicture ? "\u25A3 " + S.Text : S.At ? S.X + ", " + S.Y : "Where the mouse is";
                 case StepKind.Move: return S.At ? "to " + S.X + ", " + S.Y : "Pick a spot";
                 case StepKind.Drag: return S.At ? S.X + "," + S.Y + "  →  " + S.X2 + "," + S.Y2 : "Pick from and to";
                 case StepKind.WaitColor: return S.At ? S.X + ", " + S.Y : "Pick a pixel";

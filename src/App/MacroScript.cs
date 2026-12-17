@@ -31,6 +31,7 @@ namespace AC
             "MOUSE\r\n" +
             "click left               click right at 400,300\r\n" +
             "click left at 400,300 hold 300ms\r\n" +
+            "click left at 400,300 button \"Play\"   (finds the button near there)\r\n" +
             "move 400,300             scroll down 3\r\n" +
             "drag left 10,20 -> 300,400 300ms\r\n" +
             "\r\n" +
@@ -148,7 +149,7 @@ namespace AC
                 case StepKind.Up: return "up " + Key(st);
                 case StepKind.Type: return "type " + Q(st.Text);
                 case StepKind.Wait: return "wait " + Range(st.Ms, st.Ms2);
-                case StepKind.Click: return "click " + Btn(st.Button) + (st.At ? " at " + Pt(true, st.X, st.Y) : "") + (st.Ms > 0 ? " hold " + Ms(st.Ms) : "");
+                case StepKind.Click: return "click " + Btn(st.Button) + (st.At ? " at " + Pt(true, st.X, st.Y) : "") + (st.ClicksPicture ? " button " + Q(st.Text) : "") + (st.Ms > 0 ? " hold " + Ms(st.Ms) : "");
                 case StepKind.Move: return "move " + Pt(st.At, st.X, st.Y);
                 case StepKind.Scroll: return "scroll " + (st.Button == 1 ? "up " : "down ") + Math.Max(1, st.Count).ToString(Inv);
                 case StepKind.Drag: return "drag " + Btn(st.Button) + " " + (st.At ? Pt(true, st.X, st.Y) + " -> " + Pt(true, st.X2, st.Y2) : "?") + (st.Ms > 0 ? " " + Ms(st.Ms) : "");
@@ -513,6 +514,7 @@ namespace AC
                     st.Kind = StepKind.Click;
                     st.Button = r.End ? 0 : Button(r.Word());
                     if (r.Is("at")) st.At = r.Point(out st.X, out st.Y);
+                    if (r.Is("button")) { st.Text = r.Quoted(); if (!st.At) throw new Bad("A click on a button needs its spot too: click left at 400,300 button \"Play\""); }
                     if (r.Is("hold")) st.Ms = Time(r);
                     Done(r);
                     break;
