@@ -71,7 +71,7 @@ jobs:
         run: |
           VER=$(grep -oP 'Version = "\K[0-9.]+' src/Common/AppInfo.cs)
           TAG="v$VER"
-          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG is already released"; exit 0; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG is already released"; else
           NOTES=release-notes/$TAG.md
           SHA=$(sha256sum out/Autoclicker-Setup.exe | cut -d' ' -f1)
           PSHA=$(sha256sum out/Autoclicker-Portable.exe | cut -d' ' -f1)
@@ -83,3 +83,12 @@ jobs:
             echo; echo "\`$PSHA\`"; echo
             echo "See [SECURITY.md](../../blob/main/SECURITY.md) for how to check it."; } > /tmp/notes.md
           gh release create "$TAG" out/Autoclicker-Setup.exe out/Autoclicker-Portable.exe --target "$GITHUB_SHA" --title "Autoclicker $VER" --notes-file /tmp/notes.md
+          fi
+          # Copy the newest Android APK onto this release too, so ".../releases/latest/download/Autoclicker-Android.apk"
+          # (the website's and README's Android button) always works,
+          # also for a release made before this step existed. The Windows updater only looks at .exe files.
+          ATAG=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(startswith("android-v"))] | first // empty')
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx Autoclicker-Android.apk; then echo "APK already attached"
+          elif [ -n "$ATAG" ] && gh release download "$ATAG" -p Autoclicker-Android.apk -D /tmp/apk; then
+            gh release upload "$TAG" /tmp/apk/Autoclicker-Android.apk --clobber || echo "Couldn't attach the Android APK"
+          else echo "No Android release to attach"; fi

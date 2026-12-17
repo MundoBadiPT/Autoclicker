@@ -6,7 +6,7 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, made with
 
 ## Download
 
-Get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) and run it.
+**Windows:** get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) and run it.
 
 - Installs just for you. No admin rights needed.
 - Updates itself: when a new version is published here, the app asks if you want to update.
@@ -15,7 +15,7 @@ Get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) a
 
 ### Android
 
-Get **Autoclicker-Android.apk** from the newest [Autoclicker for Android release](../../releases) (tags start with `android-v`) and open it on your phone. Android 7.0 or newer.
+**[Download Autoclicker-Android.apk](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk)** on your phone and open it. Android 7.0 or newer. (Every release also has it under **Assets**; Android versions have their own `android-v` releases too.)
 
 - Turn it on in **Settings > Accessibility**: Android only lets apps tap for you that way. On Android 13+, if it says "Restricted setting", open **App info**, tap **⋮** and **Allow restricted settings** first.
 - Click, Sequence and Macro modes (with tap recording), a floating panel over your games, and Volume Down to stop.
