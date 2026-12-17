@@ -58,6 +58,12 @@ def session_text(data):
         raise ValueError("it isn't an Autoclicker session file (unexpected line: " + l[:40] + ")")
     if not any(l.startswith("mode=") for l in lines):
         raise ValueError("it isn't an Autoclicker session file (no mode= line)")
+    mode = next(l[5:].strip() for l in lines if l.startswith("mode="))
+    if mode == "4" and not any(re.match(r"^macro\d*=.", l) for l in lines):
+        raise ValueError("it would do nothing: it's in Macro mode but its macros have no steps. Load the session in Autoclicker, "
+                         "pick the mode it really uses (like Find image), save it and share it again")
+    if mode == "3" and not any(l.startswith("image:") for l in lines):
+        raise ValueError("it would do nothing: it finds pictures but has none in it. Share it again from Autoclicker 1.41 or later")
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
