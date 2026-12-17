@@ -1307,7 +1307,10 @@ namespace AC
         }
 
         /// <summary>Imports an exported file. Returns the new session name. Pictures go to the images folder (existing ones are kept).</summary>
-        public static string Import(string file, string imagesFolder, out int imagesAdded)
+        public static string Import(string file, string imagesFolder, out int imagesAdded) { return Import(file, imagesFolder, out imagesAdded, null); }
+
+        /// <summary>Imports an exported file as this session name (replacing it), or as a new one when <paramref name="asName"/> is null.</summary>
+        public static string Import(string file, string imagesFolder, out int imagesAdded, string asName)
         {
             imagesAdded = 0;
             var all = File.ReadAllLines(file, Encoding.UTF8);
@@ -1339,7 +1342,14 @@ namespace AC
             string baseName = CleanName(System.IO.Path.GetFileNameWithoutExtension(file));
             if (baseName.Length == 0) baseName = "Imported";
             string name = baseName;
-            for (int i = 2; File.Exists(SessionPath(name)); i++) name = baseName + " (" + i + ")";
+            if (!string.IsNullOrEmpty(asName))
+            {
+                name = asName;
+                // an update keeps what you set on it: its game link, star and schedule
+                var keep = MetaLines(SessionPath(name)).Where(l => l.StartsWith("autoApp=") || l.StartsWith("fav=") || l.StartsWith("schedule")).ToList();
+                setup.AddRange(keep);
+            }
+            else for (int i = 2; File.Exists(SessionPath(name)); i++) name = baseName + " (" + i + ")";
             Directory.CreateDirectory(SessionsDir);
             SafeWrite(SessionPath(name), setup);
             return name;
