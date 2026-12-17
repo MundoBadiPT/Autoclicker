@@ -18,7 +18,7 @@ namespace AC
         readonly TableView table;
         readonly InputBox search;
         readonly TextLabel status, details;
-        readonly PillButton btnImport;
+        readonly PillButton btnImport, btnVote;
         readonly ToggleSwitch tglAuto;
         readonly ToolTip tips = new ToolTip();
         List<Gallery.Entry> all = new List<Gallery.Entry>();
@@ -62,11 +62,20 @@ namespace AC
             table.Columns.Add(new TableView.Column { Title = "Game", Weight = 1f, Text = o => ((Gallery.Entry)o).Game.Length > 0 ? ((Gallery.Entry)o).Game : "Any", Key = o => ((Gallery.Entry)o).Game });
             table.Columns.Add(new TableView.Column { Title = "By", Weight = 0.9f, Text = o => ((Gallery.Entry)o).Author, Key = o => ((Gallery.Entry)o).Author });
             table.Columns.Add(new TableView.Column { Title = "Works", Weight = 0.7f, Text = o => Works((Gallery.Entry)o), Key = o => ((Gallery.Entry)o).Runs > 0 ? ((Gallery.Entry)o).Clean * 1000 / ((Gallery.Entry)o).Runs : -1 });
+            table.Columns.Add(new TableView.Column { Title = "Votes", Weight = 1.1f, Text = o => Gallery.VotesText((Gallery.Entry)o),
+                                                     Key = o => (((Gallery.Entry)o).Verified ? 100000 : 0) + ((Gallery.Entry)o).Up - ((Gallery.Entry)o).Down });
             table.Columns.Add(new TableView.Column { Title = "Updated", Weight = 0.8f, Text = o => ((Gallery.Entry)o).Updated, Key = o => ((Gallery.Entry)o).Updated });
             table.Columns.Add(new TableView.Column { Title = "", Weight = 0.9f, Text = o => State((Gallery.Entry)o), Key = o => State((Gallery.Entry)o) });
             table.RowClicked = o => Pick((Gallery.Entry)o);
 
-            details = Put(new TextLabel { Text = "Click a macro to see what it does.", TextFont = Theme.F(11.5f), Color = Theme.Muted, Wrap = true, VAlign = StringAlignment.Near }, 24, 370, W - 48, 150);
+            details = Put(new TextLabel { Text = "Click a macro to see what it does.", TextFont = Theme.F(11.5f), Color = Theme.Muted, Wrap = true, VAlign = StringAlignment.Near }, 24, 370, W - 48 - 112, 150);
+            btnVote = Put(new PillButton { Text = "Vote", Icon = "star", FontPx = 12f, Locked = true }, W - 24 - 104, 370, 104, 32);
+            tips.SetToolTip(btnVote, "Opens this macro's page on GitHub: give it a thumbs up if it worked for you, or a thumbs down if it didn't");
+            btnVote.Pressed += (s, e) =>
+            {
+                if (picked == null || picked.Issue <= 0) return;
+                try { System.Diagnostics.Process.Start(Gallery.IssueUrl + picked.Issue); } catch { }
+            };
 
             tglAuto = Put(new ToggleSwitch { Checked = Gallery.AutoUpdate }, 24, H - 90, 44, 24);
             var lab = Put(new TextLabel { Text = "Update mine by themselves", TextFont = Theme.F(11.5f), IsLink = true }, 74, H - 94, 200, 32);
@@ -148,6 +157,8 @@ namespace AC
         {
             picked = e;
             pickedFile = null;
+            btnVote.Locked = e.Issue <= 0;
+            btnVote.Invalidate();
             btnImport.Locked = true;
             btnImport.Text = State(e).StartsWith("Update") ? "Update" : State(e) == "Imported" ? "Import again" : "Import";
             btnImport.Invalidate();
@@ -190,8 +201,12 @@ namespace AC
 
         static string Head(Gallery.Entry e)
         {
+            string votes = "";
+            if (e.Verified) votes += "\n\u2713 Verified" + (e.VerifiedBy.Length > 0 ? " by " + e.VerifiedBy : "");
+            if (e.Up + e.Down > 0) votes += "\nCommunity: " + e.Up + (e.Up == 1 ? " says" : " say") + " it worked, " + e.Down + (e.Down == 1 ? " says" : " say") + " it didn't.";
+            else if (e.Issue > 0) votes += "\nNo votes yet. Tried it? Press Vote.";
             return e.Name + (e.Game.Length > 0 ? "  \u00b7  " + e.Game : "") + (e.Author.Length > 0 ? "  \u00b7  by " + e.Author : "") + "  \u00b7  version " + e.Version
-                 + (e.Description.Length > 0 ? "\n" + e.Description : "");
+                 + (e.Description.Length > 0 ? "\n" + e.Description : "") + votes;
         }
 
         /// <summary>A plain summary of a shared session's macros: their steps, and every key they press.</summary>
