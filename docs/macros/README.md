@@ -17,6 +17,6 @@ app (Sessions > Gallery, 1.41 and up), which reads `index.json` straight from Gi
 | `about` | One or two sentences on what it does |
 | `tags` | Words people may search for |
 | `added` | The day it was added (YYYY-MM-DD) |
-| `version` | Starts at 1. **Raise it when you fix the file**: the app then offers the update (or updates by itself) |
+| `version` | Starts at 1. **Raise it when you fix the file**: the app then offers the update (or updates by itself). An update that presses new keys or types new text never updates by itself: people see what changes and OK it in the Gallery |
 | `updated` | Optional: the day of the last fix |
 | `window` | Optional: the game's program name (like `RobloxPlayerBeta`). When it's open and someone has no macro for it, the app suggests this one |

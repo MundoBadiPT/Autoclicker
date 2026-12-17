@@ -208,6 +208,90 @@ namespace AC
             catch { return ""; }
         }
 
+        /// <summary>
+        /// What an update changes in the session it updates: macros and steps added or removed, keys it now presses.
+        /// <paramref name="risky"/>: it presses keys or types text the old version didn't, so it needs your OK.
+        /// </summary>
+        public static string Changes(string oldFile, string newFile, out bool risky)
+        {
+            var a = Settings.LoadFrom(oldFile);
+            var b = Settings.LoadFrom(newFile);
+            var lines = new List<string>();
+            for (int i = 0; i < Settings.SlotCount; i++)
+            {
+                var da = Steps(a, i);
+                var db = Steps(b, i);
+                if (da.Count == 0 && db.Count == 0) continue;
+                string name = b.SlotNames[i].Length > 0 ? b.SlotNames[i] : a.SlotNames[i];
+                if (da.Count == 0) { lines.Add("New macro: " + name + ", " + Plural(db.Count, "step")); continue; }
+                if (db.Count == 0) { lines.Add("Removed macro: " + a.SlotNames[i]); continue; }
+                var added = Minus(db, da);
+                var removed = Minus(da, db);
+                if (added.Count == 0 && removed.Count == 0)
+                {
+                    if (!da.SequenceEqual(db)) lines.Add(name + ": same steps in a new order");
+                    continue;
+                }
+                var parts = new List<string>();
+                if (added.Count > 0) parts.Add(Plural(added.Count, "step") + " added");
+                if (removed.Count > 0) parts.Add(Plural(removed.Count, "step") + " removed");
+                lines.Add(name + ": " + string.Join(", ", parts));
+                foreach (var st in added.Take(4)) lines.Add("  + " + st);
+                if (added.Count > 4) lines.Add("  + ... and " + (added.Count - 4) + " more");
+                foreach (var st in removed.Take(4)) lines.Add("  - " + st);
+                if (removed.Count > 4) lines.Add("  - ... and " + (removed.Count - 4) + " more");
+            }
+            var ka = Presses(a);
+            var kb = Presses(b);
+            var fresh = kb.Except(ka, StringComparer.OrdinalIgnoreCase).ToList();
+            var gone = ka.Except(kb, StringComparer.OrdinalIgnoreCase).ToList();
+            risky = fresh.Count > 0;
+            if (fresh.Count > 0) lines.Add("Now also presses: " + string.Join(", ", fresh.Take(12)));
+            if (gone.Count > 0) lines.Add("No longer presses: " + string.Join(", ", gone.Take(12)));
+            if (lines.Count == 0) lines.Add("The same steps and keys. Only settings or pictures changed.");
+            return string.Join("\n", lines);
+        }
+
+        static List<string> Steps(Settings s, int slot)
+        {
+            return s.Slots[slot].Select(st => StepText.Describe(st, k => s.SlotNames[Math.Max(0, Math.Min(Settings.SlotCount - 1, k))])).ToList();
+        }
+
+        /// <summary>The items of <paramref name="a"/> left after taking out one of each item in <paramref name="b"/>.</summary>
+        static List<string> Minus(List<string> a, List<string> b)
+        {
+            var left = b.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+            var res = new List<string>();
+            foreach (var x in a)
+            {
+                int n;
+                if (left.TryGetValue(x, out n) && n > 0) left[x] = n - 1;
+                else res.Add(x);
+            }
+            return res;
+        }
+
+        /// <summary>Every key a session's macros and pictures press, and every text they type.</summary>
+        public static HashSet<string> Presses(Settings s)
+        {
+            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < Settings.SlotCount; i++)
+                foreach (var st in s.Slots[i])
+                {
+                    if (st.NeedsKey) keys.Add(MacroStep.KeyText(st.Vk, st.Mods));
+                    else if (st.Kind == StepKind.Type)
+                    {
+                        string t = (st.Text ?? "").Replace("\r", " ").Replace("\n", " ");
+                        keys.Add("typing \"" + (t.Length > 30 ? t.Substring(0, 30) + "..." : t) + "\"");
+                    }
+                }
+            foreach (var o in s.ImgOpts.Values)
+                if (o.Action == 5 && o.Vk != 0) keys.Add(MacroStep.KeyText(o.Vk, 0));
+            return keys;
+        }
+
+        static string Plural(int n, string one) { return n + " " + one + (n == 1 ? "" : "s"); }
+
         /// <summary>The folder a gallery macro's pictures go in (Images\Gallery\its id).</summary>
         public static string PictureGroup(Entry e) { return "Gallery\\" + e.Id; }
     }
