@@ -19,5 +19,17 @@
     "tags": ["clicker", "safe speed"],
     "added": "2026-12-14",
     "version": 1
+  },
+  {
+    "name": "Snipe for Animals Macro",
+    "game": "Snipe for Animals",
+    "author": "MundoBadiPT",
+    "file": "snipe-for-animals-macro.acsession",
+    "about": "Finds the 2x Click button and auto clicks it for you",
+    "tags": [],
+    "added": "2026-12-17",
+    "version": 1,
+    "window": "RobloxPlayerBeta",
+    "issue": 78
   }
 ]
