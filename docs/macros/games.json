@@ -1,0 +1,17 @@
+{
+  "any-roblox-game": {
+    "about": "Macros that work in most Roblox games.",
+    "tips": [
+      "Roblox kicks players who are idle for about 20 minutes: Anti-AFK keeps you in.",
+      "Background clicks (\"Click without moving my mouse\") may not work in Roblox. Press Test on the Click tab to check before you rely on them."
+    ],
+    "rules": "Each Roblox game has its own rules. Some don't allow macros, especially in competitive modes. Read the game's rules before you leave a macro running."
+  },
+  "any-clicker-game": {
+    "about": "Clickers for idle and clicker games.",
+    "tips": [
+      "Keep the speed human (8 to 12 clicks per second) if the game watches for auto clickers.",
+      "Short breaks (Click tab > Humanize > Take short breaks) look more like a person."
+    ]
+  }
+}

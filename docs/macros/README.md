@@ -21,6 +21,16 @@ Every hour, **Count Gallery votes** (`.github/workflows/gallery-votes.yml`) writ
   from any of them. Edit that file to choose who can verify.
 - The macro's author's own vote doesn't count in the totals.
 
+## Game pages
+`game.html` lists every game that has macros, and `game.html?g=<game>` shows one game: its macros (verified and best
+voted first), setup tips, a rules note and a "Share a macro for this game" button. `<game>` is the game's name in
+lower case with dashes (`Any Roblox game` is `any-roblox-game`). Add tips and a rules note for a game in
+`games.json`, under that same name:
+
+```json
+"any-roblox-game": { "about": "One line about the game.", "tips": ["A setup tip."], "rules": "What its rules say about macros." }
+```
+
 ## Add a macro by hand
 1. Check the `.acsession` file from the "Share a macro" issue (open it in Autoclicker, read every step).
 2. Put it here with a short name made of letters, numbers and dashes, like `sell-loop.acsession`.
