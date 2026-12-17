@@ -1937,6 +1937,77 @@ namespace AC
             if (bgHwnd != IntPtr.Zero) Log.Info("Clicking in the background (Beta): input goes to the game window, the mouse stays free");
         }
 
+        /// <summary>
+        /// Beta "Test": clicks once at <paramref name="p"/> in the window with window messages, and watches the window
+        /// around that spot. 0 it changed after the click, 1 no change, 2 it keeps changing by itself (can't tell),
+        /// 3 the window can't be seen. Takes about 2 seconds: call it off the window's thread.
+        /// </summary>
+        public static int BgTestClick(IntPtr hwnd, Point p)
+        {
+            if (IsRunning) return 3;
+            BgStart(hwnd);
+            var shots = new List<Bitmap>();
+            try
+            {
+                if (bgHwnd == IntPtr.Zero) return 3;
+                var area = new Rectangle(p.X - 120, p.Y - 120, 240, 240);
+                Func<Bitmap> shot = () =>
+                {
+                    var b = new Bitmap(area.Width, area.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+                    using (var g = Graphics.FromImage(b)) ImageFinder.Grab(g, area);
+                    shots.Add(b);
+                    return b;
+                };
+                var before = shot();
+                Thread.Sleep(500);
+                if (Changed(before, shot()) > TestMoved) return 2;   // animated here: a change wouldn't mean anything
+                BgMoveTo(p.X, p.Y);
+                Thread.Sleep(40);
+                BgButton(0x0201, 0x0001, true, 0);
+                Thread.Sleep(60);
+                BgButton(0x0202, 0x0001, false, 0);
+                double most = 0;
+                foreach (int ms in new[] { 150, 250, 500 })
+                {
+                    Thread.Sleep(ms);
+                    most = Math.Max(most, Changed(before, shot()));
+                }
+                return most > TestMoved ? 0 : 1;
+            }
+            catch (Exception ex) { Log.Error(ex, "background click test"); return 3; }
+            finally
+            {
+                BgStop();
+                foreach (var b in shots) b.Dispose();
+            }
+        }
+
+        /// <summary>Part of the pixels that must change for the test to count it as a change.</summary>
+        const double TestMoved = 0.004;
+
+        /// <summary>The part of the pixels (0 to 1) that clearly differ between two pictures of the same size.</summary>
+        static unsafe double Changed(Bitmap a, Bitmap b)
+        {
+            var r = new Rectangle(0, 0, a.Width, a.Height);
+            var da = a.LockBits(r, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+            var db = b.LockBits(r, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+            try
+            {
+                int n = 0;
+                for (int y = 0; y < a.Height; y++)
+                {
+                    int* pa = (int*)((byte*)da.Scan0 + y * da.Stride), pb = (int*)((byte*)db.Scan0 + y * db.Stride);
+                    for (int x = 0; x < a.Width; x++)
+                    {
+                        int u = pa[x], v = pb[x];
+                        if (Math.Abs((u & 0xFF) - (v & 0xFF)) > 24 || Math.Abs(((u >> 8) & 0xFF) - ((v >> 8) & 0xFF)) > 24 || Math.Abs(((u >> 16) & 0xFF) - ((v >> 16) & 0xFF)) > 24) n++;
+                    }
+                }
+                return n / (double)(a.Width * a.Height);
+            }
+            finally { a.UnlockBits(da); b.UnlockBits(db); }
+        }
+
         static void BgStop()
         {
             if (bgHwnd == IntPtr.Zero) return;
