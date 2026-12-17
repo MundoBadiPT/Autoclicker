@@ -59,7 +59,7 @@ jobs:
           NUM: ${{ github.event.issue.number }}
           SUMMARY: ${{ runner.temp }}/summary.md
         run: |
-          printf '%s\n\nIt shows up in the app (Sessions > Gallery) and on the website'"'"'s Shared macros page in a few minutes. Edit this issue to update it.\n' "$(cat "$SUMMARY")" > "$RUNNER_TEMP/comment.md"
+          printf '%s\n\nIt shows up in the app (Sessions > Gallery) and on the website'"'"'s Shared macros page in a few minutes. Edit this issue to update it.\n\n**Vote here:** tried it? React to this issue with 👍 if it worked for you, or 👎 if it didn'"'"'t.\n' "$(cat "$SUMMARY")" > "$RUNNER_TEMP/comment.md"
           gh issue comment "$NUM" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
           gh issue close "$NUM" --repo "$GITHUB_REPOSITORY" --reason completed
 

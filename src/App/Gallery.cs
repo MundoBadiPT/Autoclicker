@@ -18,6 +18,8 @@ namespace AC
     static class Gallery
     {
         public const string Base = "https://raw.githubusercontent.com/MundoBadiPT/Autoclicker/main/docs/macros/";
+        /// <summary>A macro's issue: where people vote on it (thumbs up / down).</summary>
+        public const string IssueUrl = "https://github.com/MundoBadiPT/Autoclicker/issues/";
         public const string SubmitUrl = "https://github.com/MundoBadiPT/Autoclicker/issues/new?template=share-macro.yml";
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -28,6 +30,10 @@ namespace AC
             public int Version = 1, Steps, Pictures;
             public string[] Tags = new string[0];
             public int Runs, Clean;   // "health": "18/20", how often it worked for its author (from Macro health)
+            public int Issue;         // its issue on GitHub, where people vote
+            public int Up, Down;      // votes (votes.json): worked for me / didn't
+            public bool Verified;     // a thumbs up from someone the gallery's owner trusts (and no thumbs down from one)
+            public string VerifiedBy = "";
         }
 
         /// <summary>A gallery macro you imported: which session it became, and what its macros were then.</summary>
@@ -48,6 +54,8 @@ namespace AC
             if (!fresh && cached != null && DateTime.UtcNow - cachedAt < TimeSpan.FromMinutes(10)) return cached;
             string json = Encoding.UTF8.GetString(Fetch(Base + "index.json", 1024 * 1024));
             var list = Parse(json);
+            try { AddVotes(list, Encoding.UTF8.GetString(Fetch(Base + "votes.json", 1024 * 1024))); }
+            catch (Exception ex) { Log.Info("Gallery votes: " + ex.Message); }   // no votes yet: the list still works
             cached = list;
             cachedAt = DateTime.UtcNow;
             return list;
@@ -56,7 +64,7 @@ namespace AC
         /// <summary>The last list downloaded in this run of the app (null: none yet).</summary>
         public static List<Entry> Cached { get { return cached; } }
 
-        static List<Entry> Parse(string json)
+        internal static List<Entry> Parse(string json)
         {
             var list = new List<Entry>();
             // a list of macros (or { "macros": [...] })
@@ -76,6 +84,7 @@ namespace AC
                 };
                 if (e.Description.Length == 0) e.Description = Str(d, "description");
                 if (e.Updated.Length == 0) e.Updated = Str(d, "added");
+                e.Issue = Int(d, "issue");
                 int[] h = HealthPair(Str(d, "health"));
                 if (h != null) { e.Clean = h[0]; e.Runs = h[1]; }
                 if (e.Id.Length == 0 && e.File.Length > 0) e.Id = System.IO.Path.GetFileNameWithoutExtension(e.File);   // the file name is its id
@@ -86,6 +95,34 @@ namespace AC
                 list.Add(e);
             }
             return list;
+        }
+
+        /// <summary>Adds votes.json (by macro id: up, down, verified, verifiedBy) to the list.</summary>
+        internal static void AddVotes(List<Entry> list, string json)
+        {
+            var all = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
+            if (all == null) return;
+            foreach (var e in list)
+            {
+                object o;
+                var d = all.TryGetValue(e.Id, out o) ? o as Dictionary<string, object> : null;
+                if (d == null) continue;
+                e.Up = Math.Max(0, Int(d, "up"));
+                e.Down = Math.Max(0, Int(d, "down"));
+                object v;
+                e.Verified = d.TryGetValue("verified", out v) && v is bool && (bool)v;
+                if (d.TryGetValue("verifiedBy", out v) && v is object[]) e.VerifiedBy = string.Join(", ", ((object[])v).Select(x => Convert.ToString(x, Inv)).Where(SafeName));
+                if (e.Issue <= 0) e.Issue = Int(d, "issue");
+            }
+        }
+
+        /// <summary>"Verified · 12 up, 1 down", or "" with no votes.</summary>
+        public static string VotesText(Entry e)
+        {
+            var parts = new List<string>();
+            if (e.Verified) parts.Add("\u2713 Verified");
+            if (e.Up + e.Down > 0) parts.Add(e.Up + " \u25B2  " + e.Down + " \u25BC");
+            return string.Join("  \u00b7  ", parts);
         }
 
         // ---- reliability: how often a macro worked, from Macro health ----

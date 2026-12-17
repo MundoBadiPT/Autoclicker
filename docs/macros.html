@@ -52,6 +52,9 @@
          text-decoration: none; color: #fff; background: linear-gradient(90deg, var(--a1), var(--a2)); border: 0; cursor: pointer; font-family: inherit; }
   .btn.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); font-weight: 500; }
   .btn svg { width: 16px; height: 16px; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; font-size: 13px; }
+  .badge { border: 1px solid var(--border); border-radius: 999px; padding: 1px 10px; color: var(--muted); }
+  .badge.ok { color: var(--good); border-color: rgba(61, 220, 151, .45); }
   .empty { color: var(--muted); padding: 30px 0; text-align: center; grid-column: 1 / -1; }
   section { padding: 44px 0; }
   h2 { font-size: 26px; margin: 0 0 8px; }
@@ -114,12 +117,13 @@
 <section id="share">
   <div class="wrap">
     <h2>Share yours</h2>
-    <p class="sub">Made something useful? Send it in and it can show up here.</p>
+    <p class="sub">Made something useful? Send it in and it can show up here and in the app's Gallery.</p>
     <ol class="steps">
       <li>In Autoclicker, save your setup as a session (<b>Sessions &gt; Save</b>).</li>
-      <li>On that session, press <b>...</b> then <b>Export</b>. You get one <code>.acsession</code> file with its pictures inside.</li>
-      <li><a href="https://github.com/MundoBadiPT/Autoclicker/issues/new?template=share-macro.yml">Open a "Share a macro" request</a> on GitHub, say what it does and for which game, and drop the file in.</li>
+      <li>Press <b>Sessions &gt; Gallery &gt; Share yours</b>. It saves the file (pictures and how often it worked for you included) and opens the form. Or, on that session, press <b>...</b> then <b>Export</b>.</li>
+      <li><a href="https://github.com/MundoBadiPT/Autoclicker/issues/new?template=share-macro.yml">Open a "Share a macro" request</a> on GitHub, say what it does and for which game, and drop the file in. Once it's checked, it's added by itself.</li>
     </ol>
+    <p class="sub" style="margin-top:14px">Tried one? Press <b>Vote</b> on it and give it a thumbs up or down. <b>Verified</b> means someone the Autoclicker team trusts tried it and it worked.</p>
     <p class="sub" style="margin-top:14px">Just one macro? <b>Macro &gt; Share &gt; Copy macro code</b> gives a line of text you can paste anywhere, like Discord. Your friend pastes it with <b>Share &gt; Paste</b>.</p>
   </div>
 </section>
@@ -129,7 +133,7 @@
 </footer>
 
 <script>
-  var all = [], game = "";
+  var all = [], game = "", votes = {};
   var listEl = document.getElementById("list"), qEl = document.getElementById("q"), gamesEl = document.getElementById("games");
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -145,6 +149,17 @@
     c.appendChild(el("h3", null, m.name));
     c.appendChild(el("div", "meta", (m.game || "Any game") + (m.author ? " · by " + m.author : "")));
     c.appendChild(el("p", null, m.about || ""));
+    var v = votes[(m.file || "").replace(/\.acsession$/, "")] || {};
+    var b = el("div", "badges");
+    if (v.verified) {
+      var ok = el("span", "badge ok", "\u2713 Verified");
+      if (v.verifiedBy && v.verifiedBy.length) ok.title = "Verified by " + v.verifiedBy.join(", ");
+      b.appendChild(ok);
+    }
+    var h = /^(\d+)\/(\d+)$/.exec(m.health || "");
+    if (h && +h[2] > 0) { var w = el("span", "badge", "Works " + Math.round(100 * h[1] / h[2]) + "%"); w.title = "Worked in " + h[1] + " of " + h[2] + " runs for its author"; b.appendChild(w); }
+    if ((v.up || 0) + (v.down || 0) > 0) b.appendChild(el("span", "badge", "\u25B2 " + (v.up || 0) + "  \u25BC " + (v.down || 0)));
+    if (b.childNodes.length) c.appendChild(b);
     if (m.tags && m.tags.length) {
       var t = el("div", "tags");
       m.tags.forEach(function (x) { t.appendChild(el("span", null, x)); });
@@ -158,6 +173,15 @@
     dl.setAttribute("download", m.file);
     row.appendChild(open);
     row.appendChild(dl);
+    var issue = m.issue || v.issue;
+    if (issue) {
+      var vote = el("a", "btn ghost", "Vote");
+      vote.href = "https://github.com/MundoBadiPT/Autoclicker/issues/" + (+issue);
+      vote.title = "Thumbs up if it worked for you, thumbs down if it didn't";
+      vote.target = "_blank";
+      vote.rel = "noopener";
+      row.appendChild(vote);
+    }
     c.appendChild(row);
     return c;
   }
@@ -196,6 +220,15 @@
       all.sort(function (a, b) { return (b.added || "").localeCompare(a.added || ""); });
       chips();
       render();
+      return fetch("macros/votes.json", { cache: "no-cache" }).then(function (r) { return r.ok ? r.json() : {}; })
+        .then(function (v) {
+          votes = v || {};
+          // verified first, then the best voted, then the newest
+          function score(m) { var x = votes[m.file.replace(/\.acsession$/, "")] || {}; return (x.verified ? 100000 : 0) + (x.up || 0) - (x.down || 0); }
+          all.sort(function (a, b) { return score(b) - score(a) || (b.added || "").localeCompare(a.added || ""); });
+          render();
+        })
+        .catch(function () {});
     })
     .catch(function () { listEl.innerHTML = ""; listEl.appendChild(el("div", "empty", "Couldn't load the list. Try again later.")); });
 </script>
