@@ -1,0 +1,31 @@
+# Release history
+
+The highlights of recent versions. Every version's full notes are on the [releases page](https://github.com/MundoBadiPT/Autoclicker/releases).
+
+## Windows
+
+| Version | Highlights |
+| --- | --- |
+| **1.49** | Gallery macros fit any screen: pictures resize to the game at the start of a run |
+| **1.48** | Gallery **"Worked for me" votes** and **✓ Verified** macros |
+| **1.47** | Sharing checks your session first, approved macros reach the Gallery by themselves |
+| **1.46** | Background click **Test** tries a real click: "Works here", "No change" or "Can't tell" |
+| **1.45** | **See them:** check the button pictures your recording saved |
+| **1.44** | Gallery **Works** column: reliability score from the author's runs |
+| **1.43** | Safer Gallery updates: see what changes, new keys need your OK |
+| **1.42** | 🧪 **Click without moving my mouse** (background clicks) |
+| **1.41** | The **Gallery**: shared macros in the app, macros that update themselves |
+| **1.40** | **Record by meaning:** recorded clicks find their button |
+| **1.39** | **Macro health**, **smart waits**, **pictures that fix themselves** |
+| **1.38** | Sequence tab upgrade (keys, drags, groups, options) and 18 Beta graph upgrades |
+| **1.37** | Rescue when stuck, macros that start by themselves |
+| **1.36** | **Quick search (Ctrl+K)**, 30 macros per session |
+| **1.35** | 🧪 **Beta tab:** your macro as blocks joined by wires |
+| **1.34** | When idle block |
+| **1.30** | If / Else if / Else, loops and variables |
+
+## Android
+
+| Version | Highlights |
+| --- | --- |
+| **1.0** | First Android version: Click, Sequence and Macro modes, tap recording, floating panel, Volume Down to stop, 18 themes |
