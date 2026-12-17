@@ -126,6 +126,18 @@ namespace AC
                 // the pictures it needs: its macros' pictures (and Find image's, for a Find image session)
                 var ses = Settings.LoadFrom(Settings.SessionPath(currentSession));
                 var imgs = ses.Mode == 3 ? targets : targets.Where(t => ses.Slots.Any(sl => sl.Any(st => st.Pictures().Contains(t.Name)))).ToList();
+                // a session that would do nothing for others: say why instead of sharing it
+                string empty = ses.Mode == 4 && ses.Slots.All(sl => sl.Count == 0)
+                    ? "\"" + currentSession + "\" is set to Macro mode, but its macros have no steps, so it would do nothing for others."
+                    : ses.Mode == 3 && !imgs.Any(t => ses.IsImgOn(t.Name))
+                    ? "\"" + currentSession + "\" finds pictures, but none of its pictures are turned on, so it would do nothing for others."
+                    : null;
+                if (empty != null)
+                {
+                    MessageBox.Show(owner, empty + "\n\nLoad it, pick the mode it really uses (for example Find image), press Save on the Sessions tab, then share it again.",
+                                    AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
                 Settings.Export(Settings.SessionPath(currentSession), dest, imgs);
                 // how often each macro worked for you (Macro health), so people can see it's reliable
                 var scores = new List<string>();
