@@ -73,6 +73,10 @@ namespace AC
             btnImport.FontPx = 11f;
             btnImport.Pressed += (s, e) => ImportSession();
             tips.SetToolTip(btnImport, "Add a session someone shared with you (.acsession file)");
+            btnGallery = sesListCard.Add(new PillButton { Text = "Gallery", Icon = "star" }, 226, 6, 72, 24);
+            btnGallery.FontPx = 11f;
+            btnGallery.Pressed += (s, e) => ShowGallery();
+            tips.SetToolTip(btnGallery, "Macros shared by other players: see what each one does, import it, share yours");
             btnStarters = sesListCard.Add(new PillButton { Text = "Starters", Icon = "plus" }, 382, 6, 74, 24);
             btnStarters.FontPx = 11f;
             btnStarters.Pressed += (s, e) => ShowStarters(btnStarters);
@@ -104,7 +108,7 @@ namespace AC
         void LockSessions(bool run)
         {
             foreach (var r in sessionList.Rows) ((SkControl)r).Locked = run;
-            foreach (var b in new SkControl[] { btnSesSaveNew, btnSesUndo, btnImport, btnStarters, tglSesAuto }) b.Locked = run;
+            foreach (var b in new SkControl[] { btnSesSaveNew, btnSesUndo, btnImport, btnGallery, btnStarters, tglSesAuto }) b.Locked = run;
             btnSesSave.Locked = run || !sesDirty;
             if (sdScroll != null && sdScroll.Visible && run != btnSdLoad.Locked) RefreshSessionDetails();
             if (btnBin != null)

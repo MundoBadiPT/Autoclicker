@@ -45,6 +45,7 @@ namespace AC
             try { CheckBattery(running); } catch (Exception ex) { Log.Error(ex, "battery check"); }
             try { CheckStuck(running); } catch (Exception ex) { Log.Error(ex, "stuck watchdog"); }
             try { CheckTriggers(running); } catch (Exception ex) { Log.Error(ex, "triggers"); }
+            try { GalleryTick(running); } catch (Exception ex) { Log.Error(ex, "gallery"); }
             string miss = ClickEngine.LastMiss;
             if (miss != null)
             {
