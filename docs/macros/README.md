@@ -3,7 +3,17 @@
 The files here feed two places: the **Shared macros** page on the website (`macros.html`) and the **Gallery** in the
 app (Sessions > Gallery, 1.41 and up), which reads `index.json` straight from GitHub.
 
-## Add a macro
+## Shared from the app (automatic)
+Macros shared with the app's "Share yours" button arrive as "Share a macro" issues. The **Add shared macros to the
+Gallery** workflow (`.github/workflows/gallery.yml`) adds them here for you: the file, its `index.json` entry (with
+`health`, `window` and the issue number filled in), then it comments and closes the issue.
+- **Yours** (the repository owner's): added as soon as you open the issue. Edit the issue to update it.
+- **Someone else's:** check the file first (open it in Autoclicker, read every step), then add the
+  **gallery: approved** label. To take a new version later, check it again, then remove and add the label again.
+  The author's own edits are never published by themselves.
+- If something is wrong (no file, not a session file), the workflow says so on the issue and changes nothing.
+
+## Add a macro by hand
 1. Check the `.acsession` file from the "Share a macro" issue (open it in Autoclicker, read every step).
 2. Put it here with a short name made of letters, numbers and dashes, like `sell-loop.acsession`.
 3. Add an entry to `index.json`:
