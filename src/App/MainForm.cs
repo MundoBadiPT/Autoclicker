@@ -2651,8 +2651,8 @@ namespace AC
             btnDebug.Pressed += (s, e) => StartDebug();
             tips.SetToolTip(btnDebug, "Debug: play it step by step. Next runs one step and shows what it did and your variables");
             btnTiming = card.Add(new PillButton { Icon = "chart" }, 292, 4, 34, 26);
-            btnTiming.Pressed += (s, e) => ShowTiming();
-            tips.SetToolTip(btnTiming, "Timing: how long each step took in the last run, slowest first");
+            btnTiming.Pressed += (s, e) => ShowHealth();
+            tips.SetToolTip(btnTiming, "Health: how often its runs go clean, the steps that fail most, waits that can be shorter, and step timing");
             btnVars = card.Add(new PillButton { Text = "Vars", Icon = "list" }, 326, 4, 70, 26);
             btnVars.Pressed += (s, e) => ShowVars();
             tips.SetToolTip(btnVars, "Variables: start values, live values while it plays, built-in values and the last decisions");
@@ -5718,6 +5718,7 @@ namespace AC
                 if (!runIsTest && (n > 0 || fnd > 0 || ClickEngine.RunMs > 1000))
                 {
                     var rr = new RunRecord { When = runStarted, Session = currentSession ?? "", What = runWhat, Ms = ClickEngine.RunMs, Actions = n, Finds = fnd, Ended = EndText(lastEnd) };
+                    if (runMacro) AddHealth(rr, ClickEngine.LastHealth);
                     History.Add(rr);
                     if (histAll != null) histAll.Add(rr);
                     RefreshHistory();

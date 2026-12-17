@@ -267,7 +267,7 @@ namespace AC
                     "Find: steps by key, note, picture or kind (Ctrl+F).",
                     "Text: the macro as text, one step per line (Ctrl+T).",
                     "Debug: one step at a time, with your variables.",
-                    "Timing: how long each step took last run.",
+                    "Health: how often runs go clean, steps that fail, shorter waits and step timing.",
                     "Share: copy it as a code, or paste a friend's.",
                 },
                 Area = () => Spot(btnUndo, btnRedo, btnFind, btnTextView, btnDebug, btnTiming, btnShare),

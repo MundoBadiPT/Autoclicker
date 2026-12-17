@@ -52,6 +52,12 @@ namespace AC
                 lastMissWhat = miss;
                 Flash("Didn't find \"" + miss + "\" in time. Saved what it saw: Image tab, the picture's menu, What it saw", 5000);
             }
+            string drifted = ClickEngine.LastDrift;
+            if (drifted != null && miss == null)
+            {
+                ClickEngine.LastDrift = null;
+                Flash("\"" + drifted + "\" looks a bit different lately. Its menu on the Image tab can give it the new look.", 5000);
+            }
             if (heat != null && pages[TabStats].Visible && (running || heatStale)) { heat.SetSpots(ClickEngine.ClickSpots()); heatStale = running; }
         }
         string lastMissWhat;

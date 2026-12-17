@@ -30,6 +30,8 @@ namespace AC
         bool dragBar;
         int dragY, dragScroll;
         public event EventHandler Sorted;
+        /// <summary>A row was clicked (null: rows can't be clicked).</summary>
+        public Action<object> RowClicked;
 
         int RowH { get { return Theme.S(30); } }
         int HeadH { get { return Theme.S(30); } }
@@ -132,7 +134,7 @@ namespace AC
             int h = e.Y >= HeadH && e.X < Width - BarW - Theme.S(4) ? (e.Y - HeadH + scroll) / RowH : -1;
             if (h >= rows.Count) h = -1;
             int hh = HeadAt(e.Location);
-            Cursor = hh >= 0 ? Cursors.Hand : Cursors.Default;
+            Cursor = hh >= 0 || (h >= 0 && RowClicked != null) ? Cursors.Hand : Cursors.Default;
             if (h != hover || hh != hoverHead) { hover = h; hoverHead = hh; Invalidate(); }
         }
 
@@ -158,7 +160,10 @@ namespace AC
                 SortBy(col, col == sortCol ? !sortDesc : true);
                 scroll = 0;
                 var h = Sorted; if (h != null) h(this, EventArgs.Empty);
+                return;
             }
+            int row = e.Y >= HeadH && e.X < Width - BarW - Theme.S(4) ? (e.Y - HeadH + scroll) / RowH : -1;
+            if (row >= 0 && row < rows.Count && RowClicked != null) RowClicked(rows[row]);
         }
 
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragBar = false; Capture = false; }

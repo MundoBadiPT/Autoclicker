@@ -393,6 +393,8 @@ namespace AC
             endReason = (int)EndReason.User;
             runSw.Reset();
             current = -1;
+            lastHealth = null;
+            lock (driftLock) drift.Clear();
             paused = false;
             pauseAway = job.PauseAway;
             awayNow = false;
@@ -664,6 +666,7 @@ namespace AC
                         catch { Thread.Sleep(400); continue; } // screen locked, UAC prompt, etc.
                         int ms = (int)sw.ElapsedMilliseconds;
                         lock (statLock) { lastScanMs = ms; lastFound = found ? which.Name : null; if (found) lastPos = hit; }
+                        if (found) NoteFind(finder, which, levelOf(which));
 
                         if (found)
                         {
@@ -926,6 +929,91 @@ namespace AC
         /// <summary>The last macro run's per-step times (null before the first macro run). A "Run macro" step includes the macro it plays.</summary>
         public static StepTiming[] LastTiming { get { return lastTiming; } }
 
+        /// <summary>How healthy a macro run was: the step it ended on, which steps failed, and how soon pictures were ready during waits.</summary>
+        public class RunHealth
+        {
+            public int EndStep = -1;     // the main macro's step it was on when it ended (-1: none)
+            public int[] Fails;          // per main macro step: how often it failed (picture not found in time, went wrong)
+            public List<WaitSample> Waits = new List<WaitSample>();
+        }
+
+        /// <summary>
+        /// Smart waits: a Wait step followed by a step that looks for a picture. While the wait runs, Autoclicker peeks
+        /// for that picture now and then, to learn how soon it is really ready. Times are in the step's own ms (speed undone).
+        /// </summary>
+        public class WaitSample
+        {
+            public int Index;            // the Wait step (step number - 1)
+            public int WaitMs;           // its length when it ran
+            public int Samples, Never;   // waits measured, and how many ended before the picture showed up
+            public long ReadySum;        // added up: ms until the picture was there
+            public int ReadyMax;
+        }
+
+        static volatile RunHealth lastHealth;
+        /// <summary>The last macro run's health (null for other runs, tests and before the first run).</summary>
+        public static RunHealth LastHealth { get { return lastHealth; } }
+
+        /// <summary>A Wait step this long or longer learns how soon the next step's picture is ready.</summary>
+        public const int LearnWaitMs = 600;
+
+        /// <summary>
+        /// A Wait step whose next step waits for (or checks) a picture: waits as usual, but peeks for that picture about
+        /// every 200 ms to learn when it showed up. False if the step isn't one of those (it then runs as usual).
+        /// </summary>
+        static bool LearnWait(MacroStep[] steps, int idx, ClickJob job, Dictionary<int, WaitSample> waits, Action releaseHeld, Action pressHeld)
+        {
+            var st = steps[idx];
+            if (stepFinder == null || job.StepImages == null || st.Ms < LearnWaitMs || st.Ms2 > st.Ms) return false;   // random waits are on purpose
+            int j = idx + 1;
+            while (j < steps.Length && steps[j].Off) j++;
+            if (j >= steps.Length) return false;
+            var next = steps[j];
+            if (!next.NeedsImage || next.Button != 0 || string.IsNullOrEmpty(next.Text) || !job.StepImages.ContainsKey(next.Text)) return false;
+            bool whole;
+            int ready = SleepWatch(Scaled(job, Vary(st.Ms)), () => { Point c; return ImageOnScreen(next, job, out c); }, releaseHeld, pressHeld, out whole);
+            if (!whole && ready < 0) return true;   // the run stopped during the wait: nothing learned
+            double sp = job.MacroSpeed > 0.05 ? job.MacroSpeed : 1;
+            WaitSample w;
+            if (!waits.TryGetValue(idx, out w)) waits[idx] = w = new WaitSample { Index = idx, WaitMs = st.Ms };
+            w.Samples++;
+            if (ready < 0) { w.Never++; stepNote = "waited; the next step's picture wasn't there yet"; }
+            else
+            {
+                int r = (int)Math.Round(ready * sp);
+                w.ReadySum += r;
+                w.ReadyMax = Math.Max(w.ReadyMax, r);
+                stepNote = "waited; the next step's picture was ready after " + (r < 1000 ? r + " ms" : (r / 1000.0).ToString("0.#", System.Globalization.CultureInfo.CurrentCulture) + " s");
+            }
+            return true;
+        }
+
+        /// <summary>Like SleepI, and calls <paramref name="ready"/> about every 200 ms until it is true. Gives the ms waited
+        /// until then (-1: never). <paramref name="whole"/> is true when the whole wait ran.</summary>
+        static int SleepWatch(int ms, Func<bool> ready, Action beforePause, Action afterPause, out bool whole)
+        {
+            int left = ms, done = 0, at = -1, nextCheck = 0;
+            var t = Stopwatch.StartNew();
+            whole = false;
+            while (left > 0 && running)
+            {
+                if (FailsafeHit() || GameClosedHit() || FrozenHit() || (hasDeadline && Environment.TickCount - deadline >= 0) || IdleCut()) return at;
+                if (Held()) { PauseGate(beforePause, afterPause); t.Restart(); continue; }
+                if (at < 0 && done >= nextCheck)
+                {
+                    bool vis = false;
+                    try { vis = ready(); } catch { }
+                    if (vis) at = done; else nextCheck = done + 200;
+                }
+                else Thread.Sleep(Math.Min(left, 25));
+                int el = (int)t.ElapsedMilliseconds;
+                left -= el; done += el;
+                t.Restart();
+            }
+            whole = left <= 0;
+            return at;
+        }
+
         // ---- step by step (debug): the run waits before each step until Next is pressed
 
         static volatile bool debugOn, debugWaiting;
@@ -1034,6 +1122,8 @@ namespace AC
             var tRuns = new int[n];
             var tTotal = new long[n];
             var tMax = new long[n];
+            var hFails = new int[n];                           // health: failed steps of the main macro
+            var hWaits = new Dictionary<int, WaitSample>();    // health: what the waits learned
             try
             {
                 if (job.FocusHwnd != IntPtr.Zero)
@@ -1194,6 +1284,11 @@ namespace AC
                                 jump = Math.Max(1, Math.Min(st.Target, n)) - 1;                       // reached: go to a step
                             }
                         }
+                        else if (st.Kind == StepKind.Wait && timeTop && !debugOn && LearnWait(steps, idx, job, hWaits, releaseHeld, pressHeld))
+                        {
+                            Interlocked.Increment(ref clicks);
+                            instant = 0;
+                        }
                         else
                         {
                             RunStep(st, job, held, releaseHeld, pressHeld);
@@ -1214,6 +1309,7 @@ namespace AC
                         Thread.Sleep(50);
                     }
                     if (debugOn && Mine) debugLast = StepName(idx, frames.Count) + ": " + Outcome(st, jump, (runSw.ElapsedTicks - t0) * 1000.0 / Stopwatch.Frequency, counters[idx]);
+                    if (stepFailed && timeAt >= 0 && timeAt < hFails.Length) hFails[timeAt]++;
                     if (timeAt >= 0 && timeAt < tRuns.Length)
                     {
                         long dt = runSw.ElapsedTicks - t0;
@@ -1277,6 +1373,7 @@ namespace AC
                     double f = 1000.0 / Stopwatch.Frequency;
                     lastTiming = Enumerable.Range(0, mainSteps.Length).Where(i => tRuns[i] > 0)
                         .Select(i => new StepTiming { Index = i, Step = mainSteps[i], Runs = tRuns[i], TotalMs = tTotal[i] * f, MaxMs = tMax[i] * f }).ToArray();
+                    lastHealth = new RunHealth { EndStep = current, Fails = hFails, Waits = hWaits.Values.OrderBy(w => w.Index).ToList() };
                 }
                 macroRelease = null;
                 macroPress = null;
@@ -1376,8 +1473,11 @@ namespace AC
             Template t;
             if (stepFinder == null || job.StepImages == null || !job.StepImages.TryGetValue(st.Text ?? "", out t)) return false;
             Template which;
-            try { return stepFinder.Find(new[] { t }, job.StepArea, job.MatchLevel, Exclude, out center, out which); }
+            bool ok;
+            try { ok = stepFinder.Find(new[] { t }, job.StepArea, job.MatchLevel, Exclude, out center, out which); }
             catch { return false; }
+            if (ok) NoteFind(stepFinder, t, job.MatchLevel);
+            return ok;
         }
 
         static bool IfTrue(MacroStep st, ClickJob job)
@@ -1457,6 +1557,7 @@ namespace AC
                 catch { found = false; c = Point.Empty; }
                 if (found && which != null)
                 {
+                    NoteFind(stepFinder, which, job.MatchLevel);
                     Interlocked.Increment(ref finds);
                     if (st.Count == 1)
                     {
@@ -2028,6 +2129,53 @@ namespace AC
                 return true;
             }
             catch (Exception ex) { Log.Info("Miss snapshot: " + ex.Message); return false; }
+        }
+
+        // ---- drifting pictures: found, but only just (or only at another size), again and again ----
+        static readonly object driftLock = new object();
+        static readonly Dictionary<string, int> drift = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);   // picture: weak finds in a row (-1: saved this run)
+        /// <summary>Weak finds in a row before its new look is saved.</summary>
+        public const int DriftAfter = 3;
+        public static string DriftDir { get { return System.IO.Path.Combine(Settings.Folder, "Drift"); } }
+        /// <summary>Where a picture's new look is kept until you use it or keep the old one.</summary>
+        public static string DriftFile(string name)
+        {
+            string safe = new string((name ?? "picture").Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch).ToArray());
+            return System.IO.Path.Combine(DriftDir, safe + ".png");
+        }
+        /// <summary>Set when a picture's new look was saved (the window reads and clears it).</summary>
+        public static volatile string LastDrift;
+
+        /// <summary>
+        /// After a find: was it a weak one (it used more than half of the differences its match level allows, or was
+        /// only found at another size)? A few weak finds in a row save how the picture looks now, for its menu to offer.
+        /// </summary>
+        static void NoteFind(ImageFinder f, Template t, int level)
+        {
+            if (f == null || t == null || t.IsColor) return;
+            int lv = Math.Max(0, Math.Min(2, level));
+            bool weak = Math.Abs(f.LastSize - 1f) > 0.001f || f.LastScore <= 100 - (int)Math.Ceiling(ImageFinder.Miss[lv] * 50);
+            lock (driftLock)
+            {
+                int c;
+                drift.TryGetValue(t.Name, out c);
+                if (c < 0) return;                       // already saved in this run
+                if (!weak) { if (c > 0) drift[t.Name] = 0; return; }
+                if (++c < DriftAfter) { drift[t.Name] = c; return; }
+                drift[t.Name] = -1;
+            }
+            try
+            {
+                using (var b = f.FreshLook())
+                {
+                    if (b == null) return;
+                    System.IO.Directory.CreateDirectory(DriftDir);
+                    b.Save(DriftFile(t.Name), System.Drawing.Imaging.ImageFormat.Png);
+                }
+                LastDrift = t.Name;
+                Log.Info("Picture drifting: \"" + t.Name + "\" was found only just " + DriftAfter + " times in a row (" + f.LastScore + "%, size " + f.LastSize.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "). Saved its new look.");
+            }
+            catch (Exception ex) { Log.Info("Drift snapshot: " + ex.Message); }
         }
 
         // ---- Screenshot step ----
