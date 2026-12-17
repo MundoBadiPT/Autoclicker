@@ -51,6 +51,34 @@ namespace AC
             {
                 int w = (int)Math.Round(W * k), h = (int)Math.Round(H * k);
                 if (w < 4 || h < 4 || (w == W && h == H)) continue;
+                var t = ResizedTo(w, h);
+                if (t != null) list.Add(t);
+            }
+            return sizes = list.ToArray();
+        }
+
+        /// <summary>How much this copy was resized for the run (1 = as captured): see <see cref="Scaled"/>.</summary>
+        public float RunScale = 1f;
+
+        /// <summary>
+        /// A copy resized by <paramref name="k"/> for one run, when the game is drawn at another size than when the picture
+        /// was captured (another screen, a bigger window). Null if it gets too small.
+        /// </summary>
+        public Template Scaled(float k)
+        {
+            if (IsColor || Math.Abs(k - 1) < 0.01f) return this;
+            int w = (int)Math.Round(W * k), h = (int)Math.Round(H * k);
+            if (w < 4 || h < 4) return null;
+            var t = ResizedTo(w, h);
+            if (t == null) return null;
+            t.AnySize = AnySize; t.Group = Group; t.Thumb = Thumb; t.Big = Big; t.Stamp = Stamp; t.Len = Len;
+            t.RunScale = RunScale * k;
+            return t;
+        }
+
+        Template ResizedTo(int w, int h)
+        {
+            {
                 var t = new Template { Name = Name, Path = Path, W = w, H = h, Px = new int[w * h] };
                 // resized the way games and Windows scale things (smooth), so edges blend like on screen
                 using (var src = new Bitmap(W, H, PixelFormat.Format32bppArgb))
@@ -75,9 +103,8 @@ namespace AC
                 IgnoreEdges(t);
                 t.Prepare();
                 t.IsColor = false;
-                if (t.Anchors != null && t.Anchors.Length > 0) list.Add(t);
+                return t.Anchors != null && t.Anchors.Length > 0 ? t : null;
             }
-            return sizes = list.ToArray();
         }
         public int Color;
         public Bitmap Thumb;      // for lists and pickers
