@@ -1,0 +1,1 @@
+[Website](https://mundobadipt.github.io/Autoclicker/) · [Download](https://github.com/MundoBadiPT/Autoclicker/releases/latest) · [Shared macros](https://mundobadipt.github.io/Autoclicker/macros.html) · [Report a bug](https://github.com/MundoBadiPT/Autoclicker/issues/new/choose) · MIT license
