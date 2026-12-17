@@ -1428,7 +1428,15 @@ namespace AC
                 case StepKind.Click:
                     if (st.At)
                     {
-                        var p = Jitter(Follow(st.X, st.Y));
+                        var spot = Follow(st.X, st.Y);
+                        if (!string.IsNullOrEmpty(st.Text))
+                        {
+                            // a click recorded by meaning: click its button where it is now, else its spot
+                            var at = FindClickPicture(st, job, spot);
+                            if (at.HasValue) { spot = at.Value; foundAt = at.Value; stepNote = "found its button at " + spot.X + ", " + spot.Y; }
+                            else stepNote = "didn't see its button, clicked its spot";
+                        }
+                        var p = Jitter(spot);
                         if (!CursorAt(p.X, p.Y))
                         {
                             EnsureActive(p);
@@ -1464,6 +1472,44 @@ namespace AC
         {
             double sp = job.MacroSpeed > 0.05 ? job.MacroSpeed : 1;
             return (int)Math.Round(ms / sp);
+        }
+
+        /// <summary>Around a click's spot: this far left and right, and up and down, its button is looked for.</summary>
+        public const int ClickLookW = 300, ClickLookH = 250;
+
+        /// <summary>
+        /// A Click step with a picture (recorded by meaning): where its button is now, looked for around its spot for
+        /// up to 0.3 s. The copy closest to the spot wins. Null: not seen (the step then clicks its spot).
+        /// </summary>
+        static Point? FindClickPicture(MacroStep st, ClickJob job, Point spot)
+        {
+            Template t;
+            if (stepFinder == null || job.StepImages == null || !job.StepImages.TryGetValue(st.Text ?? "", out t) || t.IsColor) return null;
+            var area = Rectangle.Intersect(new Rectangle(spot.X - ClickLookW, spot.Y - ClickLookH, ClickLookW * 2, ClickLookH * 2), System.Windows.Forms.SystemInformation.VirtualScreen);
+            if (area.Width < t.W || area.Height < t.H) return null;
+            var sw = Stopwatch.StartNew();
+            while (running)
+            {
+                Point c; Template which;
+                bool ok;
+                try { ok = stepFinder.Find(new[] { t }, area, job.MatchLevel, Exclude, out c, out which); }
+                catch { ok = false; c = Point.Empty; }
+                if (ok)
+                {
+                    NoteFind(stepFinder, t, job.MatchLevel);
+                    try
+                    {
+                        var all = stepFinder.FindAllInLast(t, area, job.MatchLevel, Exclude, Rectangle.Empty);
+                        foreach (var q in all)
+                            if ((q.X - spot.X) * (long)(q.X - spot.X) + (q.Y - spot.Y) * (long)(q.Y - spot.Y) < (c.X - spot.X) * (long)(c.X - spot.X) + (c.Y - spot.Y) * (long)(c.Y - spot.Y)) c = q;
+                    }
+                    catch { }
+                    return c;
+                }
+                if (sw.ElapsedMilliseconds >= 300) break;
+                SleepI(60);
+            }
+            return null;
         }
 
         /// <summary>Is the step's picture on screen right now? Gives where its center is.</summary>

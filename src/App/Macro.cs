@@ -12,6 +12,7 @@ namespace AC
         {
             public int Vk; public bool Down; public int T;
             public bool Mouse; public int X, Y, Wheel;
+            public int Look;   // a mouse press: what was under it (1 and up, see the recording's looks), 0 = none
             bool SameInput(Ev o) { return o.Mouse == Mouse && o.Vk == Vk && o.Wheel == 0; }
             public bool Matches(Ev o) { return Wheel == 0 && SameInput(o); }
         }
@@ -115,7 +116,7 @@ namespace AC
                     used[kpart[k]] = true;
                     int dur = u.T - e.T;
                     if (Math.Abs(u.X - e.X) <= 6 && Math.Abs(u.Y - e.Y) <= 6)
-                        steps.Add(new MacroStep { Kind = StepKind.Click, At = true, X = e.X, Y = e.Y, Button = e.Vk, Ms = dur >= 300 ? Round10(dur) : 0 });
+                        steps.Add(new MacroStep { Kind = StepKind.Click, At = true, X = e.X, Y = e.Y, Button = e.Vk, Ms = dur >= 300 ? Round10(dur) : 0, RecLook = e.Look });
                     else
                         steps.Add(new MacroStep { Kind = StepKind.Drag, At = true, X = e.X, Y = e.Y, X2 = u.X, Y2 = u.Y, Button = e.Vk,
                                                   Ms = Round10(Math.Max(80, Math.Min(5000, dur))) });

@@ -187,6 +187,8 @@ namespace AC
         /// <summary>It can be turned off on its own (not an Else / End row of a block).</summary>
         public bool HasSwitch { get { return Kind != StepKind.Branch && Kind != StepKind.End; } }
         public string Note = "";  // short label shown on the step
+        /// <summary>While a recording is turned into steps: the look under this click (1 and up), 0 = none. Not saved.</summary>
+        public int RecLook;
         public string Goto = "";  // Repeat / If / Counter: the note of the step to go to (follows it when steps move)
         // Wait for image: Text = image name, Button 0 appears / 1 disappears, Count 1 = click it when found, Ms = time limit
         // If: Button 0 image is on screen / 1 image isn't / 2 pixel is color / 3 pixel isn't, Target = go to step, image in Text or pixel in X,Y,Color
@@ -236,10 +238,15 @@ namespace AC
             if (Kind == StepKind.FindAny) return Branches().Select(b => b.Name);
             if (Logic.HasCond(this)) return Logic.CondPictures(Text);
             if (Kind == StepKind.Branch && Button == (int)BranchType.Case && X == 1) return string.IsNullOrEmpty(Text) ? new string[0] : new[] { Text };
+            if (ClicksPicture) return new[] { Text };
             return new string[0];
         }
 
-        public bool UsesPictures { get { return NeedsImage || Kind == StepKind.FindAny || ((Logic.HasCond(this) || Kind == StepKind.Branch) && Pictures().Any()); } }
+        /// <summary>A Click recorded by meaning: it clicks its picture (Text) near its spot, or the spot when it isn't seen.
+        /// Older versions just click the spot.</summary>
+        public bool ClicksPicture { get { return Kind == StepKind.Click && At && !string.IsNullOrEmpty(Text); } }
+
+        public bool UsesPictures { get { return NeedsImage || Kind == StepKind.FindAny || ClicksPicture || ((Logic.HasCond(this) || Kind == StepKind.Branch) && Pictures().Any()); } }
 
         /// <summary>Steps that go to another step: Repeat, If, Counter.</summary>
         public bool IsJump { get { return Kind == StepKind.Repeat || Kind == StepKind.If || Kind == StepKind.Counter; } }

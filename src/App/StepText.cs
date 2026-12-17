@@ -22,7 +22,7 @@ namespace AC
                 case StepKind.Up: what = "let go of " + MacroStep.KeyText(st.Vk, st.Mods); break;
                 case StepKind.Type: what = "type \"" + (st.Text ?? "") + "\""; break;
                 case StepKind.Wait: what = "wait " + (st.Ms2 > st.Ms ? st.Ms + " to " + st.Ms2 : st.Ms.ToString()) + " ms"; break;
-                case StepKind.Click: what = new[] { "left", "right", "middle" }[Math.Max(0, Math.Min(2, st.Button))] + " click" + (st.At ? " at " + st.X + ", " + st.Y : " where the mouse is"); break;
+                case StepKind.Click: what = new[] { "left", "right", "middle" }[Math.Max(0, Math.Min(2, st.Button))] + " click" + (st.ClicksPicture ? " on \"" + st.Text + "\" (near " + st.X + ", " + st.Y + ")" : st.At ? " at " + st.X + ", " + st.Y : " where the mouse is"); break;
                 case StepKind.Move: what = st.At ? "move the mouse to " + st.X + ", " + st.Y : "move the mouse (no spot yet)"; break;
                 case StepKind.Scroll: what = "scroll " + (st.Button == 1 ? "up " : "down ") + st.Count; break;
                 case StepKind.Drag: what = st.At ? "drag from " + st.X + ", " + st.Y + " to " + st.X2 + ", " + st.Y2 : "drag (no spots yet)"; break;

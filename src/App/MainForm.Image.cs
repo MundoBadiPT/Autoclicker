@@ -712,7 +712,7 @@ namespace AC
             foreach (var slot in cfg.Slots)
                 foreach (var st in slot)
                 {
-                    if (st.NeedsImage && st.Text == oldName) st.Text = newName;
+                    if ((st.NeedsImage || st.ClicksPicture) && st.Text == oldName) st.Text = newName;
                     else if (st.Kind == StepKind.FindAny && !string.IsNullOrEmpty(st.Text))
                         st.Text = string.Join("\n", st.Text.Split('\n').Select(line =>
                         {

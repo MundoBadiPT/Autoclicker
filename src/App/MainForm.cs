@@ -2984,6 +2984,7 @@ namespace AC
             if (k == StepKind.Hold) { if (s.Ms < 50) s.Ms = 1000; s.Ms2 = 0; }
             if (k == StepKind.Wait && s.Ms <= 0) s.Ms = 500;
             if (k == StepKind.Click || k == StepKind.Move || k == StepKind.Drag || k == StepKind.WaitColor) { if (k != StepKind.Click) s.At = false; s.Ms = 0; }
+            if (k == StepKind.Click) s.Text = "";   // a Click's text is the button it looks for
             if (k == StepKind.Scroll) { s.Count = Math.Max(1, s.Count == 0 ? 3 : s.Count); s.Button = 0; }
             if (k == StepKind.WaitColor) s.Button = 0;
             if (k == StepKind.Repeat) { s.Target = Math.Max(1, Math.Min(i, s.Target == 0 ? 1 : s.Target)); s.Count = Math.Max(2, s.Count); }
@@ -4847,6 +4848,7 @@ namespace AC
                 if (!p.HasValue) return;
                 st.X = p.Value.X; st.Y = p.Value.Y;
                 st.At = true;
+                if (st.Kind == StepKind.Click) st.Text = "";   // a new spot: it no longer looks for the button it was recorded on
                 if (color) st.Color = Math.Max(0, col);
                 Marker.Ping(p.Value, n);
             }
@@ -4952,6 +4954,7 @@ namespace AC
             recording = true;
             recPoints = points;
             rec = new List<MacroRecorder.Ev>();
+            ClearRecLooks();
             if (cfg.RecordMouse || points)
             {
                 mhook = new MouseHook();
@@ -4959,7 +4962,9 @@ namespace AC
                 {
                     int t = Environment.TickCount;
                     bool ours = OwnWindowAt(new Point(x, y));
-                    BeginInvoke(new Action(() => RecMouse(b, down, 0, x, y, t, ours)));
+                    // record by meaning: what's under the mouse, taken before the press shows on screen
+                    Bitmap look = down && b <= 1 && !ours && !recPoints ? GrabLook(x, y) : null;
+                    BeginInvoke(new Action(() => RecMouse(b, down, 0, x, y, t, ours, look)));
                 };
                 mhook.Wheel += (d, x, y) =>
                 {
@@ -4994,11 +4999,13 @@ namespace AC
             rec.Add(new MacroRecorder.Ev { Vk = vk, Down = down, T = t });
         }
 
-        void RecMouse(int b, bool down, int wheel, int x, int y, int t, bool ours)
+        void RecMouse(int b, bool down, int wheel, int x, int y, int t, bool ours, Bitmap look = null)
         {
-            if (!recording || ours) return;   // clicks on Autoclicker itself (like its Stop button) aren't recorded
-            if (rec.Count >= 4000) { StopRecording(); return; }
-            rec.Add(new MacroRecorder.Ev { Mouse = true, Vk = b, Down = down, Wheel = wheel, X = x, Y = y, T = t });
+            if (!recording || ours || rec == null) { if (look != null) look.Dispose(); return; }   // clicks on Autoclicker itself (like its Stop button) aren't recorded
+            if (rec.Count >= 4000) { if (look != null) look.Dispose(); StopRecording(); return; }
+            int li = 0;
+            if (look != null) { recLooks.Add(look); li = recLooks.Count; }
+            rec.Add(new MacroRecorder.Ev { Mouse = true, Vk = b, Down = down, Wheel = wheel, X = x, Y = y, T = t, Look = li });
         }
 
         static bool OwnWindowAt(Point p)
@@ -5026,6 +5033,7 @@ namespace AC
             rec = null;
             int room = 500 - cfg.Steps.Count;
             if (steps.Count > room) steps = steps.Take(Math.Max(0, room)).ToList();
+            int buttons = SaveRecordedButtons(steps);
             int recFrom = cfg.Steps.Count;
             if (steps.Count > 0 && cfg.Steps.Count > 0)
             {
@@ -5040,7 +5048,8 @@ namespace AC
             if (steps.Count > 0) stepList.ScrollToEnd();
             cfg.Save();
             Flash(steps.Count == 0 ? "Nothing recorded. Switch to your game window, then play."
-                                   : "Recorded " + steps.Count + (steps.Count == 1 ? " step" : " steps"));
+                                   : "Recorded " + steps.Count + (steps.Count == 1 ? " step" : " steps")
+                                     + (buttons > 0 ? ". " + buttons + (buttons == 1 ? " click finds its button" : " clicks find their button") + ", so they still work if it moves" : ""));
             Log.Info("Recorded " + steps.Count + " macro steps");
             AfterRecording(recFrom, cfg.Steps.Count - recFrom);
             if (!Visible) ShowFromTray();
@@ -5275,7 +5284,7 @@ namespace AC
             {
                 RefreshTargets();
                 int noImg = macroSteps.FindIndex(st => !st.Off && st.UsesPictures && string.IsNullOrEmpty(st.Text));
-                int lost = macroSteps.FindIndex(st => !st.Off && st.Pictures().Any(p => !targets.Any(t => t.Name == p)));
+                int lost = macroSteps.FindIndex(st => !st.Off && !st.ClicksPicture && st.Pictures().Any(p => !targets.Any(t => t.Name == p)));   // a click whose button is gone clicks its spot
                 string imgProblem = noImg >= 0 ? "Step " + (noImg + 1) + " needs a picture"
                                   : lost >= 0 ? "Step " + (lost + 1) + ": the picture \"" + macroSteps[lost].Pictures().First(p => !targets.Any(t => t.Name == p)) + "\" isn't in your Images folder" : null;
                 if (imgProblem != null && testStep == null)
