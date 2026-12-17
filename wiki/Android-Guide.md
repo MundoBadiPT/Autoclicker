@@ -1,14 +1,15 @@
 # Android guide
 
-Autoclicker for Android (version 1.0) brings the Windows app's ideas to your phone: **Click**, **Sequence** and **Macro** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
+Autoclicker for Android (version 1.1) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
 
-## The four tabs
+## The five tabs
 
 | Tab | What it's for |
 | --- | --- |
 | **Click** | Tap one spot over and over |
 | **Sequence** | Tap a list of spots in order |
 | **Macro** | Record or build steps: taps, holds, swipes, waits and buttons |
+| **Picture** | Tap a button wherever it shows up on screen (Android 11+) |
 | **Settings** | Countdown, floating panel, theme, vibration, Volume Down |
 
 ## Click mode
@@ -34,6 +35,18 @@ Autoclicker for Android (version 1.0) brings the Windows app's ideas to your pho
 5. **Keep many macros:** pick one from the list at the top, **Rename** or **Copy** it.
 6. **Share:** **Copy as text** puts the whole macro on the clipboard. Someone else taps **Paste macro** to add it.
 
+## Picture mode
+
+Needs **Android 11 or newer**. Capture a button once, and Autoclicker taps it wherever it shows up.
+
+1. Open your game on the screen with the button, then in the **Picture** tab tap **▣ Capture a picture** (or **▣ Capture** on the floating panel).
+2. The screen freezes. Drag a box around the button and tap **Save**. Keep the box small and only around the part that never changes. **Retake in 3 s** gives you time to change the game screen first.
+3. Add more pictures if you like. The top one is checked first; use **↑ Up** and **↓ Down** to change the order, or switch one **Off**.
+4. Set **Wait after a tap**, **Look again every** (how often it checks while nothing is found) and **How exact** (**Loose** still finds a button that glows, **Exact** avoids look-alikes).
+5. **Stop after:** never, a number of taps, or **Not seen**: stop when no picture showed up for a number of seconds.
+
+Pictures captured on another screen size are resized to fit, so they keep working after you rotate or change phones. If a run says Android won't let Autoclicker see the screen, turn Autoclicker off and on again in **Settings > Accessibility** once.
+
 ## The floating panel
 
 The panel sits over your game so you never need to switch apps.
@@ -41,8 +54,8 @@ The panel sits over your game so you never need to switch apps.
 | Button | What it does |
 | --- | --- |
 | **▶ / ■** | Start right away / stop |
-| **● Click, ⋯ Sequence, ≡ Macro** | Pick the mode |
-| **◎ Spots** | Add or move spots on screen |
+| **● Click, ⋯ Sequence, ≡ Macro, ▣ Picture** | Pick the mode |
+| **◎ Spots** / **▣ Capture** | Add or move spots on screen, or capture a picture in Picture mode |
 | **⌂ App** | Open Autoclicker |
 | **– Hide** | Fold the panel away |
 | **✕ Close** | Close the panel |
@@ -64,4 +77,4 @@ The Android app doesn't update itself yet. To update, open the [APK link](https:
 
 ## Privacy
 
-No ads and no internet use. Everything is saved on your phone. Taps go through Android's accessibility service and nothing else is read or sent.
+No ads and no internet use. Everything is saved on your phone. Taps go through Android's accessibility service. Only Picture mode looks at the screen: screenshots are checked on your phone and never saved or sent. Only the small boxes you capture are kept.

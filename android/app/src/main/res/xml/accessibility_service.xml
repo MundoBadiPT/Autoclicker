@@ -6,6 +6,7 @@
     android:canPerformGestures="true"
     android:canRequestFilterKeyEvents="true"
     android:canRetrieveWindowContent="false"
+    android:canTakeScreenshot="true"
     android:notificationTimeout="200"
     android:description="@string/service_description"
     android:summary="@string/service_summary" />

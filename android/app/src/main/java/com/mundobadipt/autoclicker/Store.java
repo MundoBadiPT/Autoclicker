@@ -3,6 +3,8 @@ package com.mundobadipt.autoclicker;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.io.File;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -12,7 +14,7 @@ import java.util.List;
 /** Everything the app remembers: settings, the Sequence spots and the macros. Saved as JSON in SharedPreferences. */
 final class Store {
     // Start modes, like the Windows app's tabs.
-    static final int MODE_CLICK = 0, MODE_SEQUENCE = 1, MODE_MACRO = 2;
+    static final int MODE_CLICK = 0, MODE_SEQUENCE = 1, MODE_MACRO = 2, MODE_PICTURE = 3;
 
     // Click tab
     int mode = MODE_CLICK;
@@ -36,6 +38,14 @@ final class Store {
     final List<Macro> macros = new ArrayList<>();
     int macroIndex = 0;
 
+    // Picture tab: taps a picture wherever it shows up on the screen (Android 11 and newer)
+    final List<Pic> pics = new ArrayList<>();
+    int picWait = 1000;          // ms after a tap before looking again
+    int picScan = 600;           // ms between looks when nothing was found
+    int picExact = 1;            // 0 loose, 1 normal, 2 exact (see Finder)
+    int picStop = 0;             // 0 never, 1 after N taps, 2 when no picture was seen for N seconds
+    int picStopCount = 100, picLostSecs = 30;
+
     // Settings
     int theme = 0;
     int startDelay = 3;          // seconds before a run starts from the app
@@ -54,6 +64,21 @@ final class Store {
         Spot() {}
         Spot(int x, int y) { this.x = x; this.y = y; }
     }
+
+    /** A captured picture. The image is a PNG in files/pictures; capW and capH are the screenshot size it came from. */
+    static final class Pic {
+        String name = "Picture", file = "";
+        int capW, capH;
+        boolean off;
+    }
+
+    static File picDir(Context c) {
+        File d = new File(c.getFilesDir(), "pictures");
+        if (!d.isDirectory()) d.mkdirs();
+        return d;
+    }
+
+    static File picFile(Context c, Pic p) { return new File(picDir(c), p.file); }
 
     // Step kinds. New kinds go at the end (saved by number).
     static final int TAP = 0, DOUBLE = 1, HOLD = 2, SWIPE = 3, WAIT = 4, BACK = 5, HOME = 6, RECENTS = 7, NOTIFS = 8;
@@ -141,6 +166,17 @@ final class Store {
         vibrate = o.optBoolean("vibrate", vibrate); backToApp = o.optBoolean("backToApp", backToApp);
         panelSize = o.optInt("panelSize", panelSize); panelX = o.optInt("panelX", -1); panelY = o.optInt("panelY", -1);
         totalTaps = o.optLong("totalTaps", 0); seenIntro = o.optBoolean("seenIntro", false);
+        picWait = o.optInt("picWait", picWait); picScan = o.optInt("picScan", picScan); picExact = o.optInt("picExact", picExact);
+        picStop = o.optInt("picStop", picStop); picStopCount = o.optInt("picStopCount", picStopCount); picLostSecs = o.optInt("picLostSecs", picLostSecs);
+        if (mode < MODE_CLICK || mode > MODE_PICTURE) mode = MODE_CLICK;
+        JSONArray pa = o.optJSONArray("pics");
+        if (pa != null) for (int i = 0; i < pa.length(); i++) {
+            JSONObject po = pa.getJSONObject(i);
+            Pic p = new Pic();
+            p.name = po.optString("name", "Picture " + (i + 1)); p.file = po.optString("file", "");
+            p.capW = po.optInt("capW"); p.capH = po.optInt("capH"); p.off = po.optBoolean("off");
+            if (!p.file.isEmpty()) pics.add(p);
+        }
         JSONArray a = o.optJSONArray("spots");
         if (a != null) for (int i = 0; i < a.length(); i++) {
             JSONObject p = a.getJSONObject(i);
@@ -175,7 +211,12 @@ final class Store {
          .put("seqRounds", seqRounds).put("seqGap", seqGap).put("macroIndex", macroIndex)
          .put("theme", theme).put("startDelay", startDelay).put("volumeStop", volumeStop).put("showSpots", showSpots)
          .put("vibrate", vibrate).put("backToApp", backToApp).put("panelSize", panelSize).put("panelX", panelX).put("panelY", panelY)
-         .put("totalTaps", totalTaps).put("seenIntro", seenIntro);
+         .put("totalTaps", totalTaps).put("seenIntro", seenIntro)
+         .put("picWait", picWait).put("picScan", picScan).put("picExact", picExact).put("picStop", picStop)
+         .put("picStopCount", picStopCount).put("picLostSecs", picLostSecs);
+        JSONArray pa = new JSONArray();
+        for (Pic p : pics) pa.put(new JSONObject().put("name", p.name).put("file", p.file).put("capW", p.capW).put("capH", p.capH).put("off", p.off));
+        o.put("pics", pa);
         JSONArray a = new JSONArray();
         for (Spot sp : spots) a.put(new JSONObject().put("x", sp.x).put("y", sp.y).put("wait", sp.wait).put("times", sp.times).put("off", sp.off));
         o.put("spots", a);

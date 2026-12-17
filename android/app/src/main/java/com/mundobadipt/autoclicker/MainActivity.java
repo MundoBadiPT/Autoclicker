@@ -5,6 +5,8 @@ import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
@@ -19,6 +21,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.ScrollView;
@@ -27,28 +30,29 @@ import android.widget.Toast;
 
 import java.util.List;
 
-/** The app screen: Click, Sequence, Macro and Settings tabs, with the Start button at the bottom (near your thumb). */
+/** The app screen: Click, Sequence, Macro, Picture and Settings tabs, with the Start button at the bottom (near your thumb). */
 public final class MainActivity extends Activity implements Engine.Listener {
-    static final int TAB_CLICK = 0, TAB_SEQUENCE = 1, TAB_MACRO = 2, TAB_SETTINGS = 3;
-    private static final String[] TAB_NAMES = { "Click", "Sequence", "Macro", "Settings" };
-    private static final String[] TAB_ICONS = { "●", "⋯", "≡", "⚙" };
+    static final int TAB_CLICK = 0, TAB_SEQUENCE = 1, TAB_MACRO = 2, TAB_PICTURE = 3, TAB_SETTINGS = 4;
+    private static final String[] TAB_NAMES = { "Click", "Sequence", "Macro", "Picture", "Settings" };
+    private static final String[] TAB_ICONS = { "●", "⋯", "≡", "▣", "⚙" };
 
     private Store s;
     private int tab = TAB_CLICK;
-    private final int[] scrollY = new int[4];
+    private final int[] scrollY = new int[TAB_NAMES.length];
     private int openSpot = -1, openStep = -1;
 
     private LinearLayout root;
     private ScrollView scroll;
     private LinearLayout page;
     private TextView startBtn, serviceChip;
-    private final TextView[] tabViews = new TextView[4];
+    private final TextView[] tabViews = new TextView[TAB_NAMES.length];
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         s = Store.get(this);
         tab = s.mode;
         if (getIntent() != null) tab = getIntent().getIntExtra("tab", tab);
+        if (tab < 0 || tab >= TAB_NAMES.length) tab = TAB_CLICK;
         build();
     }
 
@@ -56,7 +60,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         super.onNewIntent(i);
         setIntent(i);
         int t = i.getIntExtra("tab", -1);
-        if (t >= 0) { saveScroll(); tab = t; }
+        if (t >= 0 && t < TAB_NAMES.length) { saveScroll(); tab = t; }
     }
 
     @Override protected void onResume() {
@@ -132,16 +136,17 @@ public final class MainActivity extends Activity implements Engine.Listener {
         LinearLayout tabs = Ui.row(this);
         LinearLayout.LayoutParams tp = Ui.fill();
         tp.topMargin = Ui.dp(8);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < TAB_NAMES.length; i++) {
             final int t = i;
-            TextView tv = Ui.text(this, TAB_ICONS[i] + "\n" + TAB_NAMES[i], 12, Ui.pal.muted, true);
+            TextView tv = Ui.text(this, TAB_ICONS[i] + "\n" + TAB_NAMES[i], 11, Ui.pal.muted, true);
+            tv.setMaxLines(2);
             tv.setGravity(Gravity.CENTER);
             tv.setMinHeight(Ui.dp(60));
             tv.setLineSpacing(Ui.dp(2), 1f);
             tv.setOnClickListener(Ui.haptic(v -> pickTab(t)));
             tabViews[i] = tv;
             LinearLayout.LayoutParams p = Ui.weight(1);
-            if (i > 0) p.leftMargin = Ui.dp(4);
+            if (i > 0) p.leftMargin = Ui.dp(3);
             tabs.addView(tv, p);
         }
         bottom.addView(tabs, tp);
@@ -167,7 +172,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
     private void showPage() {
         page.removeAllViews();
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < TAB_NAMES.length; i++) {
             boolean on = i == tab;
             tabViews[i].setTextColor(on ? Color.WHITE : Ui.pal.muted);
             tabViews[i].setBackground(on ? Ui.gradient(Ui.pal.accent(), Ui.pal.accent2(), 0)
@@ -181,6 +186,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         switch (tab) {
             case TAB_SEQUENCE: buildSequence(); break;
             case TAB_MACRO: buildMacro(); break;
+            case TAB_PICTURE: buildPicture(); break;
             case TAB_SETTINGS: buildSettings(); break;
             default: buildClick(); break;
         }
@@ -210,7 +216,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         ClickService svc = ClickService.instance;
         if (svc == null) {
             Toast.makeText(this, "First turn on Autoclicker in Accessibility (see the card at the top).", Toast.LENGTH_LONG).show();
-            tab = Math.min(tab, TAB_MACRO);
+            if (tab == TAB_SETTINGS) tab = s.mode;
             showPage();
             scroll.post(() -> scroll.smoothScrollTo(0, 0));
             return;
@@ -233,6 +239,11 @@ public final class MainActivity extends Activity implements Engine.Listener {
             for (Store.Step st : s.macro().steps) if (!st.off) return null;
             return "This macro has no steps yet. Add some or record your taps.";
         }
+        if (mode == Store.MODE_PICTURE) {
+            if (Build.VERSION.SDK_INT < 30) return "Picture mode needs Android 11 or newer.";
+            for (Store.Pic p : s.pics) if (!p.off) return null;
+            return "Capture a picture first: tap \"Capture a picture\".";
+        }
         return null;
     }
 
@@ -241,7 +252,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
     private View setupCard() {
         LinearLayout c = Ui.cardBox(this, "Turn on Autoclicker");
         c.setBackground(Ui.shape(Ui.alpha(Ui.pal.accent(), 0.16f), Ui.pal.accent(), 18));
-        c.addView(Ui.hint(this, "Android only lets an app tap for you through Accessibility. Autoclicker only taps and swipes; it doesn't read your screen."));
+        c.addView(Ui.hint(this, "Android only lets an app tap for you through Accessibility. It taps and swipes for you, and only looks at the screen in Picture mode (screenshots never leave your phone)."));
         c.addView(step("1", "Tap Open Accessibility, find Autoclicker (often under \"Downloaded apps\" or \"Installed apps\") and turn it on."));
         c.addView(step("2", "If Android says \"Restricted setting\": tap Open app info, then ⋮ at the top right, then \"Allow restricted settings\". Then do step 1 again."));
         LinearLayout r = Ui.buttonRow(this, Ui.accentButton(this, "Open Accessibility", v -> openAccessibility()),
@@ -736,13 +747,125 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
         LinearLayout about = Ui.cardBox(this, "About");
         about.addView(Ui.hint(this, "Autoclicker for Android " + version() + ". Taps so far: " + s.totalTaps + "."));
-        about.addView(Ui.hint(this, "No ads, no internet use. Your spots and macros stay on this phone."));
+        about.addView(Ui.hint(this, "No ads, no internet use. Your spots, macros and pictures stay on this phone."));
         about.addView(Ui.buttonRow(this,
                 Ui.button(this, "Accessibility", v -> openAccessibility()),
                 Ui.button(this, "GitHub page", v -> {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/MundoBadiPT/Autoclicker"))); } catch (Exception ignored) { }
                 })), Ui.gapTop(10));
         add(about);
+    }
+
+    // ---------- Picture tab ----------
+
+    private int openPic = -1;
+
+    private void buildPicture() {
+        if (Build.VERSION.SDK_INT < 30) {
+            LinearLayout c = Ui.cardBox(this, "Picture mode");
+            c.addView(Ui.hint(this, "Picture mode needs Android 11 or newer: older Android doesn't let apps like this see the screen. Click, Sequence and Macro work fine here."));
+            add(c);
+            return;
+        }
+        LinearLayout c = Ui.cardBox(this, "Pictures (" + s.pics.size() + ")");
+        c.addView(Ui.hint(this, "Capture a button, an icon or anything else. While running, Autoclicker looks at the screen and taps the first picture it finds, wherever it shows up. The top picture is checked first."));
+        c.addView(Ui.accentButton(this, "▣  Capture a picture", v -> {
+            if (goPick()) ClickService.instance.capturePicture(s.backToApp);
+        }), Ui.gapTop(10));
+        for (int i = 0; i < s.pics.size(); i++) c.addView(picRow(i), Ui.gapTop(8));
+        add(c);
+
+        LinearLayout w = Ui.cardBox(this, "When found");
+        w.addView(Ui.caption(this, "Wait after a tap"));
+        w.addView(new Ui.NumField(this, s.picWait, 400, 3600000, 100, "ms", v -> s.picWait = v));
+        w.addView(Ui.caption(this, "Look again every"));
+        w.addView(new Ui.NumField(this, s.picScan, 400, 600000, 100, "ms", v -> s.picScan = v));
+        w.addView(Ui.hint(this, "How often it checks the screen while nothing is found. Slower saves battery."));
+        w.addView(Ui.caption(this, "How exact"));
+        w.addView(Ui.seg(this, new String[] { "Loose", "Normal", "Exact" }, s.picExact, v -> s.picExact = v));
+        w.addView(Ui.hint(this, "Loose still finds a picture that glows or changes a little. Exact avoids taps on look-alikes. Press time and random wait come from the Click tab."));
+        add(w);
+
+        LinearLayout stop = Ui.cardBox(this, "Stop after");
+        final LinearLayout body = Ui.column(this);
+        stop.addView(Ui.seg(this, new String[] { "Never", "Taps", "Not seen" }, s.picStop, v -> { s.picStop = v; fillPicStop(body); }), Ui.gapTop(10));
+        stop.addView(body);
+        fillPicStop(body);
+        add(stop);
+    }
+
+    private void fillPicStop(LinearLayout b) {
+        b.removeAllViews();
+        if (s.picStop == 1) {
+            b.addView(Ui.caption(this, "Number of taps"));
+            b.addView(new Ui.NumField(this, s.picStopCount, 1, 10000000, 1, null, v -> s.picStopCount = v));
+        } else if (s.picStop == 2) {
+            b.addView(Ui.caption(this, "No picture for"));
+            b.addView(new Ui.NumField(this, s.picLostSecs, 1, 86400, 1, "s", v -> s.picLostSecs = v));
+            b.addView(Ui.hint(this, "Stops when none of the pictures showed up for this long, like when a level is over."));
+        } else {
+            b.addView(Ui.hint(this, "Runs until you stop it: the ■ button on the floating panel, Volume Down, or Stop here."));
+        }
+    }
+
+    private View picRow(final int i) {
+        final Store.Pic p = s.pics.get(i);
+        LinearLayout box = Ui.column(this);
+        box.setBackground(Ui.shape(Ui.pal.chip, Ui.pal.line, 0));
+        LinearLayout head = Ui.row(this);
+        head.setMinimumHeight(Ui.dp(64));
+        head.setPadding(Ui.dp(8), Ui.dp(6), Ui.dp(6), Ui.dp(6));
+        ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        img.setBackground(Ui.shape(Ui.alpha(Color.BLACK, 0.25f), Ui.pal.line, 8));
+        int[] size = new int[2];
+        Bitmap thumb = thumb(p, size);
+        if (thumb != null) img.setImageBitmap(thumb);
+        img.setAlpha(p.off ? 0.4f : 1f);
+        head.addView(img, new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(52)));
+        LinearLayout texts = Ui.column(this);
+        texts.setPadding(Ui.dp(10), 0, 0, 0);
+        texts.addView(Ui.text(this, (i + 1) + "  " + p.name, 15, p.off ? Ui.pal.faint : Ui.pal.text, true));
+        texts.addView(Ui.text(this, (thumb == null ? "file missing" : size[0] + " × " + size[1] + " px") + (p.off ? " · off" : ""), 12, Ui.pal.faint, false));
+        head.addView(texts, Ui.weight(1));
+        TextView chev = Ui.text(this, openPic == i ? "▲" : "▼", 14, Ui.pal.muted, true);
+        chev.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+        head.addView(chev);
+        head.setBackground(Ui.pressable(new ColorDrawable(0), Ui.shape(Ui.pal.chipHover, 0, 0)));
+        head.setOnClickListener(Ui.haptic(v -> { openPic = openPic == i ? -1 : i; keepScrollAndShow(); }));
+        box.addView(head);
+        if (openPic == i) {
+            LinearLayout ed = Ui.column(this);
+            ed.setPadding(Ui.dp(10), 0, Ui.dp(10), Ui.dp(10));
+            ed.addView(Ui.switchRow(this, "On", "Off pictures are not looked for.", !p.off, v -> { p.off = !v; keepScrollAndShow(); }));
+            ed.addView(Ui.buttonRow(this,
+                    Ui.button(this, "Rename", v -> ask("Rename picture", p.name, t -> { p.name = t; keepScrollAndShow(); })),
+                    Ui.button(this, "↑ Up", v -> { moveItem(s.pics, i, -1); openPic = Math.max(0, i - 1); keepScrollAndShow(); }),
+                    Ui.button(this, "↓ Down", v -> { moveItem(s.pics, i, 1); openPic = Math.min(s.pics.size() - 1, i + 1); keepScrollAndShow(); })), Ui.gapTop(8));
+            ed.addView(Ui.dangerButton(this, "Delete", v -> confirm("Delete \"" + p.name + "\"?", "The captured picture is deleted from this phone.", "Delete", () -> {
+                s.pics.remove(p);
+                Store.picFile(this, p).delete();
+                openPic = -1;
+                keepScrollAndShow();
+            })), Ui.gapTop(8));
+            box.addView(ed);
+        }
+        return box;
+    }
+
+    /** A small copy of a picture for its row, and its real size in size[0], size[1]. Null if the file is gone. */
+    private Bitmap thumb(Store.Pic p, int[] size) {
+        String path = Store.picFile(this, p).getPath();
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(path, o);
+        if (o.outWidth <= 0) return null;
+        size[0] = o.outWidth; size[1] = o.outHeight;
+        int want = Ui.dp(52), sample = 1;
+        while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= want) sample *= 2;
+        o = new BitmapFactory.Options();
+        o.inSampleSize = sample;
+        return BitmapFactory.decodeFile(path, o);
     }
 
     private View themeTile(final int i) {

@@ -6,7 +6,7 @@ Free, open source ([MIT](https://github.com/MundoBadiPT/Autoclicker/blob/main/LI
 
 | | Windows | Android |
 | --- | --- | --- |
-| **Latest version** | 1.49 | 1.0 |
+| **Latest version** | 1.49 | 1.1 |
 | **Download** | [Autoclicker-Setup.exe](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Setup.exe) | [Autoclicker-Android.apk](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk) |
 | **Needs** | Windows 10 or 11 | Android 7.0 or newer |
 | **Start here** | [Getting started on Windows](Getting-Started-Windows) | [Getting started on Android](Getting-Started-Android) |
@@ -23,7 +23,7 @@ Free, open source ([MIT](https://github.com/MundoBadiPT/Autoclicker/blob/main/LI
 4. **Keep macros working.** Macro health, smart waits and pictures that fix themselves. [[Macro health|Macro-Health]]
 5. **Click in the background.** Keep using your PC while the game gets the clicks. [[Background clicks|Background-Clicks]]
 6. **Use macros from other players.** The Gallery has shared macros, with votes, Verified badges and automatic updates. [[The Gallery|Gallery]]
-7. **Tap for you on Android.** Click, Sequence and Macro modes with a floating panel over your games. [[Android guide|Android-Guide]]
+7. **Tap for you on Android.** Click, Sequence, Macro and Picture modes with a floating panel over your games. [[Android guide|Android-Guide]]
 
 ## Popular pages
 

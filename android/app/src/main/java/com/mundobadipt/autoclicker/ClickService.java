@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
@@ -26,6 +27,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -47,7 +51,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
     // floating panel
     private LinearLayout panel;
     private WindowManager.LayoutParams panelLp;
-    private TextView playBtn, statusText, modeBtn;
+    private TextView playBtn, statusText, modeBtn, spotsBtn;
     private TextView bubble;
     private WindowManager.LayoutParams bubbleLp;
     // spots shown while running
@@ -55,6 +59,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
     // picker and recorder
     private PickerView picker;
     private RecorderView recorder;
+    private CropView cropper;
 
     private int countdown = -1;
     private long lastUiTick;
@@ -155,6 +160,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
         remove(spotsView); spotsView = null;
         remove(picker); picker = null;
         remove(recorder); recorder = null;
+        remove(cropper); cropper = null;
     }
 
     // ---------- runs ----------
@@ -265,12 +271,12 @@ public final class ClickService extends AccessibilityService implements Engine.L
 
         modeBtn = panelButton("", v -> {
             if (engine.running || countdown >= 0) return;
-            store.mode = (store.mode + 1) % 3;
+            store.mode = (store.mode + 1) % 4;
             store.save(this);
             updatePanel();
             tellUi();
         }, bw, bh);
-        panelButton("◎\nSpots", v -> editSpotsFromPanel(), bw, bh);
+        spotsBtn = panelButton("◎\nSpots", v -> editSpotsFromPanel(), bw, bh);
         panelButton("⌂\nApp", v -> openApp(-1), bw, bh);
         panelButton("–\nHide", v -> collapse(), bw, bh);
         panelButton("✕\nClose", v -> { stopRun(); remove(panel); panel = null; }, bw, bh);
@@ -312,9 +318,10 @@ public final class ClickService extends AccessibilityService implements Engine.L
             Ui.styleStart(playBtn, busy);
         }
         if (modeBtn != null) {
-            modeBtn.setText(new String[] { "●\nClick", "⋯\nSequence", "≡\nMacro" }[store.mode] );
+            modeBtn.setText(new String[] { "●\nClick", "⋯\nSequence", "≡\nMacro", "▣\nPicture" }[store.mode]);
             modeBtn.setAlpha(busy ? 0.5f : 1f);
         }
+        if (spotsBtn != null) spotsBtn.setText(store.mode == Store.MODE_PICTURE ? "▣\nCapture" : "◎\nSpots");
         if (statusText != null && countdown < 0) {
             if (engine.running) statusText.setText(engine.status);
             else statusText.setText(engine.lastResult.isEmpty() ? "Ready" : engine.lastResult);
@@ -376,6 +383,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
     /** The screen points this run taps (for drawing them and keeping the panel away). */
     private List<int[]> runSpots() {
         List<int[]> pts = new ArrayList<>();
+        if (store.mode == Store.MODE_PICTURE) return pts;   // found on screen while running
         if (store.mode == Store.MODE_CLICK) pts.add(clickSpot(store));
         else if (store.mode == Store.MODE_SEQUENCE) { for (Store.Spot p : store.spots) if (!p.off) pts.add(new int[] { p.x, p.y }); }
         else for (Store.Step st : store.macro().steps) {
@@ -400,6 +408,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
     private void editSpotsFromPanel() {
         if (engine.running || countdown >= 0) stopRun();
         if (store.mode == Store.MODE_MACRO) { openApp(Store.MODE_MACRO); return; }
+        if (store.mode == Store.MODE_PICTURE) { capturePicture(false); return; }
         pickClickOrSequence(store.mode, false);
     }
 
@@ -454,6 +463,83 @@ public final class ClickService extends AccessibilityService implements Engine.L
             else if (store.backToApp) openApp(-1);
         });
         add(picker, overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, true));
+    }
+
+    // ---------- capturing a picture (Picture mode) ----------
+
+    /** Takes a screenshot, lets you box the thing to find, and saves it as a new picture. */
+    void capturePicture(boolean returnToApp) {
+        if (Build.VERSION.SDK_INT < 30) {
+            Toast.makeText(this, "Picture mode needs Android 11 or newer.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Ui.init(this);
+        stopRun();
+        remove(cropper); cropper = null;
+        setFloatingVisible(false);
+        // wait for the app (or the panel) to get out of the way first
+        h.postDelayed(() -> Looker.shoot(this, (bmp, err) -> {
+            if (bmp == null) {
+                setFloatingVisible(true);
+                Toast.makeText(this, err == ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS
+                        ? "Android won't let Autoclicker see the screen yet. Turn Autoclicker off and on again in Accessibility settings."
+                        : "Couldn't take a screenshot. Try again.", Toast.LENGTH_LONG).show();
+                if (returnToApp) openApp(Store.MODE_PICTURE);
+                return;
+            }
+            Point sc = screen();
+            cropper = new CropView(this, bmp, sc.x, sc.y, (box, retake) -> {
+                remove(cropper);
+                cropper = null;
+                if (retake) {
+                    bmp.recycle();
+                    Toast.makeText(this, "Taking a new screenshot in 3 s…", Toast.LENGTH_SHORT).show();
+                    h.postDelayed(() -> capturePicture(returnToApp), 2500);
+                    return;
+                }
+                setFloatingVisible(true);
+                if (box != null) {
+                    String name = savePicture(bmp, box);
+                    Toast.makeText(this, name != null ? "Saved " + name : "Couldn't save the picture.", Toast.LENGTH_SHORT).show();
+                }
+                bmp.recycle();
+                if (returnToApp || (box == null && store.backToApp)) openApp(Store.MODE_PICTURE);
+            });
+            add(cropper, overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, true));
+        }), 500);
+    }
+
+    private void setFloatingVisible(boolean on) {
+        int v = on ? View.VISIBLE : View.GONE;
+        if (panel != null) panel.setVisibility(v);
+        if (bubble != null) bubble.setVisibility(v);
+    }
+
+    /** Saves the boxed part of the screenshot as a PNG and adds it to the Picture tab. Returns its name, or null. */
+    private String savePicture(Bitmap shot, android.graphics.Rect box) {
+        Bitmap part = null;
+        File f = new File(Store.picDir(this), "pic-" + System.currentTimeMillis() + ".png");
+        try (OutputStream out = new FileOutputStream(f)) {
+            part = Bitmap.createBitmap(shot, box.left, box.top, box.width(), box.height());
+            if (!part.compress(Bitmap.CompressFormat.PNG, 100, out)) return null;
+        } catch (Exception e) {
+            f.delete();
+            return null;
+        } finally {
+            if (part != null && part != shot) part.recycle();
+        }
+        Store.Pic p = new Store.Pic();
+        int n = store.pics.size() + 1;
+        p.name = "Picture " + n;
+        p.file = f.getName();
+        p.capW = shot.getWidth();
+        p.capH = shot.getHeight();
+        store.pics.add(p);
+        store.mode = Store.MODE_PICTURE;
+        store.save(this);
+        updatePanel();
+        tellUi();
+        return p.name;
     }
 
     // ---------- recorder ----------
