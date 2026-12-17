@@ -412,6 +412,9 @@ namespace AC
         public int LastScore;
         /// <summary>After a find: the size it was found at (1 = as captured; "Any size" pictures can be 0.8 to 1.25).</summary>
         public float LastSize = 1f;
+        /// <summary>After a find: the picture at the size it was found, and its top left corner in the last screen shot.</summary>
+        Template lastSized;
+        Point lastCorner;
 
         // tolerance per color channel, and how many pixels may differ
         public static readonly int[] Tol = { 12, 28, 46 };
@@ -498,6 +501,8 @@ namespace AC
                     {
                         LastScore = t.IsColor ? 100 : Score(scr, stride, p.X - sized.W / 2, p.Y - sized.H / 2, sized, tol);
                         LastSize = sized == t ? 1f : sized.W / (float)t.W;
+                        lastSized = t.IsColor ? null : sized;
+                        lastCorner = new Point(p.X - sized.W / 2, p.Y - sized.H / 2);
                         center = new Point(p.X + area.X, p.Y + area.Y);
                         which = t;
                         return true;
@@ -506,6 +511,31 @@ namespace AC
                 return false;
             }
             finally { buf.UnlockBits(data); }
+        }
+
+        /// <summary>
+        /// The picture found last, as it looks on screen right now: its see-through pixels stay see-through, the rest
+        /// take the screen's colors. Call it right after a find (the next find takes a new screen shot). Null for a color.
+        /// </summary>
+        public unsafe Bitmap FreshLook()
+        {
+            var t = lastSized;
+            if (t == null || buf == null || t.W <= 0 || t.H <= 0) return null;
+            if (lastCorner.X < 0 || lastCorner.Y < 0 || lastCorner.X + t.W > buf.Width || lastCorner.Y + t.H > buf.Height) return null;
+            var bmp = new Bitmap(t.W, t.H, PixelFormat.Format32bppArgb);
+            var src = buf.LockBits(new Rectangle(lastCorner.X, lastCorner.Y, t.W, t.H), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+            var dst = bmp.LockBits(new Rectangle(0, 0, t.W, t.H), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                for (int y = 0; y < t.H; y++)
+                {
+                    int* s = (int*)((byte*)src.Scan0 + y * src.Stride);
+                    int* d = (int*)((byte*)dst.Scan0 + y * dst.Stride);
+                    for (int x = 0; x < t.W; x++) d[x] = t.Opaque[y * t.W + x] ? (s[x] | unchecked((int)0xFF000000)) : 0;
+                }
+            }
+            finally { buf.UnlockBits(src); bmp.UnlockBits(dst); }
+            return bmp;
         }
 
         public static bool SameColor(int a, int b, int tol) { return Near(a, b, tol); }

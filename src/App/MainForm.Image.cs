@@ -640,6 +640,7 @@ namespace AC
             AddItem(m, "Where is it used?", () => ShowPictureUses(t, c, at));
             int misses = MissesForm.List().Count(f => MissesForm.WhatOf(f.FullName).Split(new[] { ", " }, StringSplitOptions.None).Any(n => string.Equals(n, t.Name, StringComparison.OrdinalIgnoreCase)));
             if (misses > 0) AddItem(m, "What it saw when it missed (" + misses + ")", () => ShowMisses(t.Name));
+            AddDriftItems(m, t);
             m.Items.Add(new ToolStripSeparator());
             AddItem(m, hidden ? "Unhide (back to Pictures)" : "Hide (keep the file)", () => { MoveTarget(t, hidden ? "" : Template.HiddenGroup); Flash(hidden ? "\"" + t.Name + "\" is back" : "\"" + t.Name + "\" hidden. Find it under Hidden."); });
             var move = new ToolStripMenuItem("Move to folder") { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };

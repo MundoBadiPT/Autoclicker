@@ -16,6 +16,41 @@ namespace AC
         public long Ms;             // active time
         public long Actions, Finds;
         public string Ended = "";   // why it stopped
+        // macro health (1.39 and up; older runs don't have it)
+        public bool HasHealth;      // the run saved the three below
+        public int EndStep;         // step number it was on when it ended (0 = none)
+        public string Fails = "";   // steps that failed: "4x2 7x1" (step 4 twice, step 7 once)
+        public string Waits = "";   // smart waits: "3:3000:2:0:820:1100" (step:wait ms:times:never ready:average:longest ready ms), space between
+
+        /// <summary>Failed steps: step number (1 = first) and how often.</summary>
+        public Dictionary<int, int> FailCounts()
+        {
+            var d = new Dictionary<int, int>();
+            foreach (var part in (Fails ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var ab = part.Split('x');
+                int a, b;
+                if (ab.Length == 2 && int.TryParse(ab[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out a) && int.TryParse(ab[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out b) && a > 0 && b > 0)
+                    d[a] = (d.ContainsKey(a) ? d[a] : 0) + b;
+            }
+            return d;
+        }
+
+        /// <summary>Smart wait samples: step number, wait ms, times, never ready, average and longest ready ms.</summary>
+        public List<int[]> WaitSamples()
+        {
+            var list = new List<int[]>();
+            foreach (var part in (Waits ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var f = part.Split(':');
+                if (f.Length != 6) continue;
+                var v = new int[6];
+                bool ok = true;
+                for (int i = 0; i < 6 && ok; i++) ok = int.TryParse(f[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out v[i]);
+                if (ok && v[0] > 0) list.Add(v);
+            }
+            return list;
+        }
     }
 
     /// <summary>
@@ -104,9 +139,12 @@ namespace AC
 
         static string Line(RunRecord r)
         {
-            return string.Join(",", new[] {
+            var line = string.Join(",", new[] {
                 r.When.ToString("yyyy-MM-ddTHH:mm:ss", Inv), Csv(r.Session), Csv(r.What),
                 r.Ms.ToString(Inv), r.Actions.ToString(Inv), r.Finds.ToString(Inv), Csv(r.Ended) });
+            // older versions read the first 7 fields only
+            if (r.HasHealth) line += "," + r.EndStep.ToString(Inv) + "," + Csv(r.Fails) + "," + Csv(r.Waits);
+            return line;
         }
 
         static RunRecord Parse(string line)
@@ -118,7 +156,15 @@ namespace AC
             long.TryParse(f[3], NumberStyles.Integer, Inv, out ms);
             long.TryParse(f[4], NumberStyles.Integer, Inv, out act);
             long.TryParse(f[5], NumberStyles.Integer, Inv, out fnd);
-            return new RunRecord { When = when, Session = f[1], What = f[2], Ms = ms, Actions = act, Finds = fnd, Ended = f[6] };
+            var r = new RunRecord { When = when, Session = f[1], What = f[2], Ms = ms, Actions = act, Finds = fnd, Ended = f[6] };
+            if (f.Count >= 10)
+            {
+                int es;
+                r.HasHealth = true;
+                int.TryParse(f[7], NumberStyles.Integer, Inv, out es);
+                r.EndStep = es; r.Fails = f[8]; r.Waits = f[9];
+            }
+            return r;
         }
 
         static string Csv(string s, bool forSpreadsheet = false)
