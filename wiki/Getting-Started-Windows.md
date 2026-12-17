@@ -1,0 +1,54 @@
+# Getting started on Windows
+
+**Time needed:** about 2 minutes. **Needs:** Windows 10 or 11 (the .NET Framework 4.8 it uses is already part of Windows).
+
+## 1. Install
+
+1. Download **[Autoclicker-Setup.exe](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Setup.exe)** from the [latest release](https://github.com/MundoBadiPT/Autoclicker/releases/latest).
+2. Open it. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. (This shows up for new apps that aren't signed with a paid certificate yet. See [Is it safe?](FAQ#is-it-safe).)
+3. Click **Install**. It installs just for you, so no admin rights are needed.
+4. Autoclicker opens. Press **?** (or **F1**) for a quick tutorial.
+
+> 💾 **No install wanted?** Download **Autoclicker-Portable.exe** from the same release. It keeps everything in an "Autoclicker Data" folder next to it, so it runs from a USB stick.
+
+## 2. Your first click run
+
+1. On the **Click** tab, pick a mode. **Follow mouse** is the simplest: it clicks wherever your mouse is.
+2. Set the speed, for example **10 clicks per second**. (For Roblox, stay at 20 or less.)
+3. Move the mouse over your game and press **F6**. Press **F6** again to stop.
+
+That's it. Now try the other tabs.
+
+## 3. The tabs
+
+| Tab | Shortcut | What it's for |
+| --- | --- | --- |
+| **Click** | Ctrl+1 | Mode, speed, timers, Humanize, game window |
+| **Sequence** | Ctrl+2 | A list of spots (and keys, drags, scrolls) played in order. [[Sequences]] |
+| **Image** | Ctrl+3 | Pictures to find on screen. [Picture finding](Picture-Finding) |
+| **Macro** | Ctrl+4 | Keyboard and mouse macros. [[Macros]] |
+| **Sessions** | Ctrl+5 | Saved setups, the Gallery, backups. [Sessions and backups](Sessions-And-Backups) |
+| **Settings** (⚙) | Ctrl+6 | Hotkeys, themes, updates, Report a bug |
+| **Stats** | Ctrl+7 | How much you've clicked and run |
+| **Beta** | Ctrl+8 | Your macro as a graph. [Beta graph](Beta-Graph) |
+
+## 4. Hotkeys you'll use most
+
+1. **F6:** start or stop
+2. **F9:** pause or resume
+3. **F7:** set the fixed spot to where the mouse is
+4. **F8:** add a sequence point where the mouse is
+5. **Ctrl+K:** search everything (settings, macros, sessions, themes, actions)
+6. **Emergency stop:** push the mouse into the top-left corner of your main screen
+
+All hotkeys can be changed in Settings. Full list: [[Keyboard shortcuts|Keyboard-Shortcuts]].
+
+## 5. Uninstall
+
+Windows **Settings > Apps > Autoclicker > Uninstall**. Your sessions stay in `%APPDATA%\Autoclicker` in case you come back.
+
+## Next steps
+
+1. [[Record your first macro|Macros]]
+2. [[Grab a ready-made macro from the Gallery|Gallery]]
+3. [[Learn how updates work|Updates]]

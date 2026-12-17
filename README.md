@@ -2,7 +2,7 @@
 
 A small, good-looking autoclicker and keyboard macro tool for Windows, made with games like Roblox in mind.
 
-**Website:** https://mundobadipt.github.io/Autoclicker/
+**Website:** https://mundobadipt.github.io/Autoclicker/ · **Guide:** [the Wiki](../../wiki)
 
 ## Download
 
@@ -64,6 +64,10 @@ sudo apt install mono-mcs mono-devel binutils-mingw-w64-x86-64
 ```
 
 Output: `out/Autoclicker.exe` and `out/Autoclicker Setup.exe`.
+
+## Editing the Wiki
+
+The Wiki's pages live in [wiki/](wiki). Change them there and push to `main`: the **Publish the Wiki** workflow copies them to the [Wiki](../../wiki).
 
 ## Publishing an update
 

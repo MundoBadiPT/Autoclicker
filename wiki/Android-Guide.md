@@ -1,0 +1,67 @@
+# Android guide
+
+Autoclicker for Android (version 1.0) brings the Windows app's ideas to your phone: **Click**, **Sequence** and **Macro** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
+
+## The four tabs
+
+| Tab | What it's for |
+| --- | --- |
+| **Click** | Tap one spot over and over |
+| **Sequence** | Tap a list of spots in order |
+| **Macro** | Record or build steps: taps, holds, swipes, waits and buttons |
+| **Settings** | Countdown, floating panel, theme, vibration, Volume Down |
+
+## Click mode
+
+1. **Where to tap:** tap **◎ Pick spot on screen**, then tap the spot. Drag to fine-tune. (Not picked yet? It taps the middle of the screen.)
+2. **Tap every:** the wait between taps, in ms, seconds or minutes. **Random extra wait** adds up to that many ms to each wait.
+3. **Tap type:** **Tap**, **Double tap** or **Hold**. **Press time** is how long each tap touches the screen (some games need 30 ms or more).
+4. **Random spread:** each tap lands up to this many pixels from the spot, so it looks more human.
+5. **Stop after:** **Never**, a number of **Taps**, or a **Time**.
+
+## Sequence mode
+
+1. Tap **◎ Add or move spots on screen**, then tap to add spots in order. Drag a spot to move it.
+2. Open a spot to set its **Wait after this tap** and **Times in a row**, move it **Up** or **Down**, or turn it off (off spots are skipped).
+3. Set **Rounds** (**Forever** or a number) and the **Pause between rounds**.
+
+## Macro mode
+
+1. **Record:** tap **● Record my taps** and play normally. It records each tap, hold and swipe with its real timing. Press **Volume Down** to stop recording.
+2. **Build by hand:** tap **Add a step** and pick one: **Tap**, **Double tap**, **Hold**, **Swipe**, **Wait**, **Back**, **Home**, **Recent apps** or **Notifications**.
+3. **Edit:** open a step to change its spot (or draw the swipe again), times, **Times in a row**, order, or **Duplicate** it.
+4. **Repeat:** **Once**, a **Set number** of times or **Forever**, with a **Pause between runs**.
+5. **Keep many macros:** pick one from the list at the top, **Rename** or **Copy** it.
+6. **Share:** **Copy as text** puts the whole macro on the clipboard. Someone else taps **Paste macro** to add it.
+
+## The floating panel
+
+The panel sits over your game so you never need to switch apps.
+
+| Button | What it does |
+| --- | --- |
+| **▶ / ■** | Start right away / stop |
+| **● Click, ⋯ Sequence, ≡ Macro** | Pick the mode |
+| **◎ Spots** | Add or move spots on screen |
+| **⌂ App** | Open Autoclicker |
+| **– Hide** | Fold the panel away |
+| **✕ Close** | Close the panel |
+| **⠿** | Drag to move the panel |
+
+Set its size (**Small**, **Normal**, **Big**) in Settings. The panel and spot picker are accessibility overlays, so no "draw over other apps" permission is needed.
+
+## Settings
+
+1. **Countdown before a run:** time to get to your game after **Start here**. The panel's ▶ starts right away.
+2. **Show spots while running:** small circles where it taps. They never block taps.
+3. **Vibrate on start and stop.**
+4. **Volume Down stops** a run or a recording.
+5. **Theme:** the same 18 themes as the Windows app.
+
+## Updating
+
+The Android app doesn't update itself yet. To update, open the [APK link](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk) again and install it over the old one. Your spots and macros are kept.
+
+## Privacy
+
+No ads and no internet use. Everything is saved on your phone. Taps go through Android's accessibility service and nothing else is read or sent.
