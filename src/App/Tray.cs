@@ -250,13 +250,44 @@ namespace AC
         {
             get
             {
+                if (StoreApp.IsStore) return StoreTaskOn;
                 try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue(Name) != null; }
+                catch { return false; }
+            }
+        }
+
+        /// <summary>Id of the startup task in the Store package's manifest (store/AppxManifest.xml).</summary>
+        const string StoreTaskId = "AutoclickerStartup";
+
+        /// <summary>
+        /// The Store copy starts with Windows through its package's startup task, which only the person can turn on
+        /// (Settings > Apps > Startup). Windows keeps its state here: 2 = on, 4 = on by policy, anything else = off.
+        /// </summary>
+        static bool StoreTaskOn
+        {
+            get
+            {
+                try
+                {
+                    string key = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\"
+                        + StoreApp.FamilyName + "\\" + StoreTaskId;
+                    using (var k = Registry.CurrentUser.OpenSubKey(key))
+                    {
+                        object v = k == null ? null : k.GetValue("State");
+                        return v is int && ((int)v == 2 || (int)v == 4);
+                    }
+                }
                 catch { return false; }
             }
         }
 
         public static void Set(bool on)
         {
+            if (StoreApp.IsStore)
+            {
+                if (on != StoreTaskOn) StoreApp.OpenStartupSettings();   // only Windows can switch a Store app's startup task
+                return;
+            }
             try
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(RunKey))

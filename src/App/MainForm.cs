@@ -384,7 +384,7 @@ namespace AC
             startHidden = startInTray;
             Backdrop.Track(this);   // repaint glass controls when they move (Windows copies their old pixels)
             cfg = Settings.Load();
-            if (AppInfo.PortableDir == null) ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links (a portable copy leaves no trace)
+            if (AppInfo.PortableDir == null && !StoreApp.IsStore) ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links (a portable copy leaves no trace)
             HandleCreated += (s, e) => BeginInvoke(new Action(ProcessImports));
             // The background update check task is set up a few minutes after start, not the moment the installer
             // opens the app: a new program adding a scheduled task right away looks like malware to antivirus apps.
@@ -1250,7 +1250,7 @@ namespace AC
             tglBackground = bg.Add(new ToggleSwitch(), 412, 42, 44, 24);
             bg.Add(new InfoLabel { Title = "Hide window while clicking", Sub = "Tucks into the tray when clicking starts." }, 16, 78, 380, 40);
             tglHide = bg.Add(new ToggleSwitch(), 412, 86, 44, 24);
-            bg.Add(new InfoLabel { Title = "Start with Windows", Sub = "Opens quietly in the tray when you sign in." }, 16, 122, 380, 40);
+            bg.Add(new InfoLabel { Title = "Start with Windows", Sub = StoreApp.IsStore ? "Opens Windows Settings > Startup to switch it." : "Opens quietly in the tray when you sign in." }, 16, 122, 380, 40);
             tglStartup = bg.Add(new ToggleSwitch(), 412, 130, 44, 24);
 
             var win = At(pg, new Card { Title = "WINDOW" }, 0, 456, 472, 86, Theme.Bg);
@@ -1351,7 +1351,7 @@ namespace AC
 
             BuildPortableCard(pg, 2018 + slotRows);
             var upd = At(pg, new Card { Title = "UPDATES & HELP" }, 0, 2116 + slotRows, 472, 244, Theme.Bg);
-            upd.Add(new InfoLabel { Title = "Check for updates", Sub = "Always asks first. Never stops a run." }, 16, 34, 200, 40);
+            var updInfo = upd.Add(new InfoLabel { Title = "Check for updates", Sub = "Always asks first. Never stops a run." }, 16, 34, 200, 40);
             segUpdateEvery = upd.Add(new Segmented("30 min", "1 hour", "1 day", "Never") { FontPx = 11.5f }, 216, 38, 240, 32);
             segUpdateEvery.Changed += (s, e) =>
             {
@@ -1393,6 +1393,13 @@ namespace AC
                 SyncBgCheck();
             };
             if (AppInfo.PortableDir != null) bgCheckInfo.Visible = tglBgCheck.Visible = false;   // a portable copy leaves no trace
+            if (StoreApp.IsStore)   // the Microsoft Store does the updates
+            {
+                bgCheckInfo.Visible = tglBgCheck.Visible = segUpdateEvery.Visible = false;
+                updInfo.Sub = "The Microsoft Store keeps it up to date.";
+                btnCheckNow.Text = "Store updates";
+                tips.SetToolTip(btnCheckNow, "Opens Downloads and updates in the Microsoft Store");
+            }
             upd.Add(new TextLabel
             {
                 Text = "Privacy: " + AppInfo.Name + " only goes online to check GitHub for updates, and when you press Report a bug. It never sends your keys, clicks or screen anywhere.",
@@ -5281,7 +5288,7 @@ namespace AC
             lblVersion.Text = t;
             lblVersion.Color = pendingUpdate != null ? Theme.Accent2 : Theme.Muted;
             lblVersion.Invalidate();
-            btnCheckNow.Text = pendingUpdate != null ? "Update" : "Check now";
+            btnCheckNow.Text = pendingUpdate != null ? "Update" : StoreApp.IsStore ? "Store updates" : "Check now";
             btnCheckNow.Primary = pendingUpdate != null;
             btnCheckNow.Invalidate();
         }
@@ -5298,6 +5305,11 @@ namespace AC
         void CheckForUpdate(bool manual)
         {
             if (checkingUpdate || updateOpen) return;
+            if (StoreApp.IsStore)   // the Microsoft Store updates this copy by itself
+            {
+                if (manual) StoreApp.OpenUpdates();
+                return;
+            }
             checkingUpdate = true;
             cfg.LastUpdateCheck = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
             cfg.Save();

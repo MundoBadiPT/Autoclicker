@@ -1,5 +1,8 @@
 # Code signing (optional)
 
+> **Want no warning at all, right away and for free?** Publish in the Microsoft Store: see [STORE.md](STORE.md).
+> A certificate (below) only makes the warning fade over time, as downloads build reputation.
+
 Unsigned downloads make Windows show "Windows protected your PC" (SmartScreen), and some antivirus apps are
 stricter with them. The release workflow can sign `Autoclicker.exe`, the portable exe and the installer,
 but only when signing secrets are set. Without them it builds unsigned, exactly as before.
