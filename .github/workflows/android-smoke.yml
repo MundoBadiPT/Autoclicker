@@ -3,8 +3,6 @@ name: Android smoke test
 # Builds the APK from this commit, starts it on an emulator, opens every tab, turns the
 # accessibility service on, and prints any crash from the log.
 on:
-  push:
-    branches: ['test/android-smoke']
   pull_request:
     paths: ['android/**']
   workflow_dispatch:
