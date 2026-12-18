@@ -19,6 +19,7 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, made with
 
 - Turn it on in **Settings > Accessibility**: Android only lets apps tap for you that way. On Android 13+, if it says "Restricted setting", open **App info**, tap **⋮** and **Allow restricted settings** first.
 - Click, Sequence and Macro modes (with tap recording), a floating panel over your games, and Volume Down to stop.
+- **Updates itself** (from 1.2): checks GitHub for a new version and installs it after you confirm.
 - **Picture mode** (Android 11+): capture a button once, and it taps it wherever it shows up on screen. Screenshots are checked on the phone and never saved or sent.
 - Source and build notes: [android/](android).
 

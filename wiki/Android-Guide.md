@@ -1,6 +1,6 @@
 # Android guide
 
-Autoclicker for Android (version 1.1) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
+Autoclicker for Android (version 1.2) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
 
 ## The five tabs
 
@@ -73,8 +73,12 @@ Set its size (**Small**, **Normal**, **Big**) in Settings. The panel and spot pi
 
 ## Updating
 
-The Android app doesn't update itself yet. To update, open the [APK link](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk) again and install it over the old one. Your spots and macros are kept.
+1. About twice a day, when you open the app, it checks GitHub for a new version. If there is one, a card shows up at the top: **Update ready**.
+2. Tap **Update now**. The first time, Android asks you to allow **Install unknown apps** for Autoclicker: turn it on and go back, then tap **Update now** again.
+3. Android shows its own **Update this app?** screen. Tap **Update**. Your spots, macros and pictures are kept.
+
+**Later** hides the card until next time, **Skip** ignores that version. Turn the checks off, or tap **Check now**, in **Settings > Updates**. This works from version 1.2: on 1.0 or 1.1, install 1.2 by hand once (open the [APK link](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk) and install it over the old app).
 
 ## Privacy
 
-No ads and no internet use. Everything is saved on your phone. Taps go through Android's accessibility service. Only Picture mode looks at the screen: screenshots are checked on your phone and never saved or sent. Only the small boxes you capture are kept.
+No ads and no internet use. Everything is saved on your phone. Taps go through Android's accessibility service. The only internet use is checking GitHub for updates (turn it off in Settings > Updates). Only Picture mode looks at the screen: screenshots are checked on your phone and never saved or sent. Only the small boxes you capture are kept.

@@ -57,6 +57,9 @@ final class Store {
     int panelX = -1, panelY = -1;
     long totalTaps = 0;
     boolean seenIntro = false;
+    boolean autoUpdate = true;   // check GitHub for a new version now and then
+    long lastUpdateCheck = 0;
+    String skipVersion = "";     // "Skip this version" on the update card
 
     static final class Spot {
         int x, y, wait = 100, times = 1;
@@ -166,6 +169,7 @@ final class Store {
         vibrate = o.optBoolean("vibrate", vibrate); backToApp = o.optBoolean("backToApp", backToApp);
         panelSize = o.optInt("panelSize", panelSize); panelX = o.optInt("panelX", -1); panelY = o.optInt("panelY", -1);
         totalTaps = o.optLong("totalTaps", 0); seenIntro = o.optBoolean("seenIntro", false);
+        autoUpdate = o.optBoolean("autoUpdate", true); lastUpdateCheck = o.optLong("lastUpdateCheck", 0); skipVersion = o.optString("skipVersion", "");
         picWait = o.optInt("picWait", picWait); picScan = o.optInt("picScan", picScan); picExact = o.optInt("picExact", picExact);
         picStop = o.optInt("picStop", picStop); picStopCount = o.optInt("picStopCount", picStopCount); picLostSecs = o.optInt("picLostSecs", picLostSecs);
         if (mode < MODE_CLICK || mode > MODE_PICTURE) mode = MODE_CLICK;
@@ -212,6 +216,7 @@ final class Store {
          .put("theme", theme).put("startDelay", startDelay).put("volumeStop", volumeStop).put("showSpots", showSpots)
          .put("vibrate", vibrate).put("backToApp", backToApp).put("panelSize", panelSize).put("panelX", panelX).put("panelY", panelY)
          .put("totalTaps", totalTaps).put("seenIntro", seenIntro)
+         .put("autoUpdate", autoUpdate).put("lastUpdateCheck", lastUpdateCheck).put("skipVersion", skipVersion)
          .put("picWait", picWait).put("picScan", picScan).put("picExact", picExact).put("picStop", picStop)
          .put("picStopCount", picStopCount).put("picLostSecs", picLostSecs);
         JSONArray pa = new JSONArray();
