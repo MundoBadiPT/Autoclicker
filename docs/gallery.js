@@ -1,4 +1,4 @@
-// Shared by macros.html and game.html: loads the Gallery (macros/index.json, votes.json, games.json) and draws cards.
+// Shared by macros.html and game.html: loads the Gallery (macros/index.json, android.json, votes.json, games.json) and draws cards.
 var Gallery = (function () {
   var REPO = "https://github.com/MundoBadiPT/Autoclicker";
   var votes = {}, games = {};
@@ -15,7 +15,7 @@ var Gallery = (function () {
     return "autoclicker://import?url=" + encodeURIComponent(url) + "&name=" + encodeURIComponent(m.name);
   }
 
-  function voteOf(m) { return votes[(m.file || "").replace(/\.acsession$/, "")] || {}; }
+  function voteOf(m) { return votes[(m.file || "").replace(/\.(acsession|acmacro)$/, "")] || {}; }
   function score(m) { var v = voteOf(m); return (v.verified ? 100000 : 0) + (v.up || 0) - (v.down || 0); }
 
   function card(m, gameLink) {
@@ -29,6 +29,7 @@ var Gallery = (function () {
     c.appendChild(el("p", null, m.about || ""));
     var v = voteOf(m);
     var b = el("div", "badges");
+    b.appendChild(el("span", "badge", m.android ? "Android" : "Windows"));
     if (v.verified) {
       var ok = el("span", "badge ok", "\u2713 Verified");
       if (v.verifiedBy && v.verifiedBy.length) ok.title = "Verified by " + v.verifiedBy.join(", ");
@@ -44,13 +45,20 @@ var Gallery = (function () {
       c.appendChild(t);
     }
     var row = el("div", "row");
-    var open = el("a", "btn", "Open in Autoclicker");
-    open.href = openLink(m);
-    var dl = el("a", "btn ghost", "Download");
-    dl.href = "macros/" + m.file;
-    dl.setAttribute("download", m.file);
-    row.appendChild(open);
-    row.appendChild(dl);
+    if (m.android) {
+      c.appendChild(el("p", "sub", "Get it in Autoclicker for Android: Macro tab > Browse Gallery. Spots are fitted to your screen."));
+      var see = el("a", "btn ghost", "See the steps");
+      see.href = "macros/" + m.file;
+      row.appendChild(see);
+    } else {
+      var open = el("a", "btn", "Open in Autoclicker");
+      open.href = openLink(m);
+      var dl = el("a", "btn ghost", "Download");
+      dl.href = "macros/" + m.file;
+      dl.setAttribute("download", m.file);
+      row.appendChild(open);
+      row.appendChild(dl);
+    }
     var issue = m.issue || v.issue;
     if (issue) {
       var vote = el("a", "btn ghost", "Vote");
@@ -68,11 +76,14 @@ var Gallery = (function () {
 
   /** Calls back with the macros (verified and best voted first, then newest), or null when the list can't load. */
   function load(done) {
-    Promise.all([json("macros/index.json"), json("macros/votes.json"), json("macros/games.json")]).then(function (r) {
+    Promise.all([json("macros/index.json"), json("macros/votes.json"), json("macros/games.json"), json("macros/android.json")]).then(function (r) {
       if (!Array.isArray(r[0])) { done(null); return; }
       votes = r[1] || {};
       games = r[2] || {};
       var all = r[0].filter(function (m) { return m && m.name && m.file && /^[\w.-]+\.acsession$/.test(m.file); });
+      (Array.isArray(r[3]) ? r[3] : []).forEach(function (m) {
+        if (m && m.name && m.file && /^[\w.-]+\.acmacro$/.test(m.file)) { m.android = true; all.push(m); }
+      });
       all.sort(function (a, b) { return score(b) - score(a) || (b.added || "").localeCompare(a.added || ""); });
       done(all);
     });

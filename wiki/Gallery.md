@@ -42,4 +42,6 @@ Gallery macros made on another screen size work on yours: their pictures resize 
 
 Press **Share yours** in the Gallery. See [[Share your macro|Sharing-Macros]].
 
+On Android, the Macro tab has its own Gallery of macros shared from phones. See [Android Gallery](Android-Guide#android-gallery).
+
 > ⚠️ Read the preview before you import, and check the game's rules. Every shared macro is checked by hand before it's added, but you are responsible for what you run.

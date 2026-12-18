@@ -24,7 +24,7 @@ concurrency:
 jobs:
   add:
     if: >-
-      contains(github.event.issue.body, '### The .acsession file') &&
+      (contains(github.event.issue.body, '### The .acsession file') || contains(github.event.issue.body, '### The Android macro')) &&
       (github.event.action != 'labeled' || github.event.label.name == 'gallery: approved') &&
       (github.event.sender.login == github.repository_owner || github.event.action == 'labeled')
     runs-on: ubuntu-24.04
@@ -59,7 +59,7 @@ jobs:
           NUM: ${{ github.event.issue.number }}
           SUMMARY: ${{ runner.temp }}/summary.md
         run: |
-          printf '%s\n\nIt shows up in the app (Sessions > Gallery) and on the website'"'"'s Shared macros page in a few minutes. Edit this issue to update it.\n\n**Vote here:** tried it? React to this issue with 👍 if it worked for you, or 👎 if it didn'"'"'t.\n' "$(cat "$SUMMARY")" > "$RUNNER_TEMP/comment.md"
+          printf '%s\n\nIt shows up in the app'"'"'s Gallery in a few minutes. Edit this issue to update it.\n\n**Vote here:** tried it? React to this issue with 👍 if it worked for you, or 👎 if it didn'"'"'t.\n' "$(cat "$SUMMARY")" > "$RUNNER_TEMP/comment.md"
           gh issue comment "$NUM" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
           gh issue close "$NUM" --repo "$GITHUB_REPOSITORY" --reason completed
 

@@ -113,6 +113,7 @@ final class Store {
         final List<Step> steps = new ArrayList<>();
         int repeat = 1;          // 0 forever
         int gap = 0;             // ms between repeats
+        int fromW, fromH;        // screen size it was made on, when read from text (not saved)
         Macro copy() {
             Macro m = new Macro(); m.name = name; m.repeat = repeat; m.gap = gap;
             for (Step s : steps) m.steps.add(s.copy());
@@ -241,9 +242,13 @@ final class Store {
 
     static final String[] KIND_WORDS = { "tap", "double", "hold", "swipe", "wait", "back", "home", "recents", "notifications" };
 
-    static String toText(Macro m) {
+    static String toText(Macro m) { return toText(m, 0, 0); }
+
+    /** The macro as text. With a screen size, adds a "# screen: WxH" line so it can be fitted to other screens. */
+    static String toText(Macro m, int screenW, int screenH) {
         StringBuilder b = new StringBuilder();
         b.append("# Autoclicker macro: ").append(m.name).append('\n');
+        if (screenW > 0 && screenH > 0) b.append("# screen: ").append(screenW).append('x').append(screenH).append('\n');
         b.append("repeat ").append(m.repeat).append(' ').append(m.gap).append('\n');
         for (Step s : m.steps) {
             b.append(s.off ? "-" : "").append(KIND_WORDS[s.kind]);
@@ -259,6 +264,22 @@ final class Store {
         return b.toString();
     }
 
+    /**
+     * Moves the macro's spots to fit this screen when it was made on another screen size (same place relative
+     * to the screen). Returns true if anything moved.
+     */
+    static boolean fit(Macro m, int w, int h) {
+        if (m.fromW <= 0 || m.fromH <= 0 || w <= 0 || h <= 0 || (m.fromW == w && m.fromH == h)) return false;
+        double kx = w / (double) m.fromW, ky = h / (double) m.fromH;
+        for (Step s : m.steps) {
+            if (!s.hasSpot()) continue;
+            s.x = (int) Math.round(s.x * kx); s.y = (int) Math.round(s.y * ky);
+            s.x2 = (int) Math.round(s.x2 * kx); s.y2 = (int) Math.round(s.y2 * ky);
+        }
+        m.fromW = w; m.fromH = h;
+        return true;
+    }
+
     /** Reads macro text. Returns null if no step could be read. */
     static Macro fromText(String text) {
         if (text == null) return null;
@@ -266,6 +287,11 @@ final class Store {
         for (String raw : text.split("\\r?\\n")) {
             String line = raw.trim();
             if (line.startsWith("# Autoclicker macro:")) { m.name = line.substring(20).trim(); continue; }
+            if (line.startsWith("# screen:")) {
+                String[] wh = line.substring(9).trim().split("x");
+                try { m.fromW = Integer.parseInt(wh[0].trim()); m.fromH = Integer.parseInt(wh[1].trim()); } catch (Exception ignored) { m.fromW = m.fromH = 0; }
+                continue;
+            }
             if (line.isEmpty() || line.startsWith("#")) continue;
             String[] w = line.split("\\s+");
             try {

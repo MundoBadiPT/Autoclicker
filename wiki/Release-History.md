@@ -28,6 +28,7 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
+| **1.3** | Android Gallery: get macros shared from phones (fitted to your screen), vote, and share yours |
 | **1.2** | Updates itself: checks GitHub, downloads the new version and installs it after you confirm |
 | **1.1** | Picture mode: capture a button and it taps it wherever it shows up (Android 11+) |
 | **1.0** | First Android version: Click, Sequence and Macro modes, tap recording, floating panel, Volume Down to stop, 18 themes |

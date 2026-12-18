@@ -1,6 +1,6 @@
 # Android guide
 
-Autoclicker for Android (version 1.2) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
+Autoclicker for Android (version 1.3) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
 
 ## The five tabs
 
@@ -33,7 +33,17 @@ Autoclicker for Android (version 1.2) brings the Windows app's ideas to your pho
 3. **Edit:** open a step to change its spot (or draw the swipe again), times, **Times in a row**, order, or **Duplicate** it.
 4. **Repeat:** **Once**, a **Set number** of times or **Forever**, with a **Pause between runs**.
 5. **Keep many macros:** pick one from the list at the top, **Rename** or **Copy** it.
-6. **Share:** **Copy as text** puts the whole macro on the clipboard. Someone else taps **Paste macro** to add it.
+6. **Share:** **Copy as text** puts the whole macro on the clipboard. Someone else taps **Paste macro** to add it, and the spots are moved to fit their screen.
+
+## Android Gallery
+
+Macros other people shared from their phones. Open the **Macro** tab, card **Gallery and sharing**.
+
+1. **Browse Gallery** lists them, ✓ Verified and best voted first. Tap **Get it** to add one as a new macro. The spots are moved to fit your screen, but check them before you start it.
+2. **Vote** opens its GitHub page: thumbs up if it worked for you, thumbs down if it didn't.
+3. **Share to Gallery** opens a GitHub form in your browser with your macro and screen size filled in. Add the game and what it does, then tap **Create** (you need a free GitHub account). It's checked before it shows up.
+
+Android macros also show on the website's [Shared macros](https://mundobadipt.github.io/Autoclicker/macros.html) page with an **Android** badge.
 
 ## Picture mode
 
@@ -81,4 +91,4 @@ Set its size (**Small**, **Normal**, **Big**) in Settings. The panel and spot pi
 
 ## Privacy
 
-No ads and no internet use. Everything is saved on your phone. Taps go through Android's accessibility service. The only internet use is checking GitHub for updates (turn it off in Settings > Updates). Only Picture mode looks at the screen: screenshots are checked on your phone and never saved or sent. Only the small boxes you capture are kept.
+No ads. Everything is saved on your phone. Taps go through Android's accessibility service. It only goes online to check GitHub for updates (turn it off in Settings > Updates) and when you open the Gallery. Only Picture mode looks at the screen: screenshots are checked on your phone and never saved or sent. Only the small boxes you capture are kept.

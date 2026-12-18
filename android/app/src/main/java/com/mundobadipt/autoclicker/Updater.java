@@ -211,7 +211,7 @@ final class Updater {
         throw new Exception("too many redirects");
     }
 
-    private static byte[] get(String url, int max) throws Exception {
+    static byte[] get(String url, int max) throws Exception {
         HttpURLConnection con = open(url);
         try (InputStream in = con.getInputStream()) {
             ByteArrayOutputStream b = new ByteArrayOutputStream();
