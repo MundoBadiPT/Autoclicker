@@ -7,22 +7,22 @@ download reputation yet. Even a paid certificate starts with no reputation. Apps
 Every run of **Build and release** makes a Store package (`Autoclicker-<version>.msix`) in its
 **Autoclicker-Store** artifact, built from `store/AppxManifest.xml`.
 
-## One-time setup (about 15 minutes, plus Microsoft's identity check)
+## One-time setup (done 2026-12-18)
 
 1. Sign up at [storedeveloper.microsoft.com](https://storedeveloper.microsoft.com) as an **individual** developer
    (free). Microsoft checks your ID; this can take a day or two.
 2. In [Partner Center](https://partner.microsoft.com/dashboard/apps-and-games/overview) > **Apps and games > New product > MSIX or PWA app**,
    reserve the name **Autoclicker by MundoBadi** (or another free name).
-3. Open the new app > **Product management > Product identity**. Copy three values.
-4. In GitHub: **Settings > Secrets and variables > Actions > Variables tab > New repository variable**, add:
+3. Open the new app > **Product management > Product identity**. Those values are already in `release.yml`:
 
-   | Variable | Copy from Product identity |
+   | Manifest field | Value |
    |---|---|
-   | `STORE_IDENTITY_NAME` | Package/Identity/Name, e.g. `12345MundoBadi.Autoclicker` |
-   | `STORE_PUBLISHER` | Package/Identity/Publisher, e.g. `CN=1A2B3C4D-...` |
-   | `STORE_PUBLISHER_NAME` | Package/Properties/PublisherDisplayName |
+   | Package/Identity/Name | `MundoBadi.AutoclickerbyMundoBadi` |
+   | Package/Identity/Publisher | `CN=4DCCBE40-B4D2-4DD8-A24F-4893544C9917` |
+   | Package/Properties/PublisherDisplayName | `MundoBadi` |
 
-   These are not secrets: they are printed in every Store package.
+   If they ever change, set the repository variables `STORE_IDENTITY_NAME`, `STORE_PUBLISHER` and `STORE_PUBLISHER_NAME`
+   (Settings > Secrets and variables > Actions > Variables); they override the values in the workflow. They aren't secrets.
 
 ## Every release
 
