@@ -68,6 +68,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         ClickService.ui = this;
         showPage();
         refreshStart();
+        checkForUpdate(false);
     }
 
     @Override protected void onPause() {
@@ -183,6 +184,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         serviceChip.setTextColor(on ? (Ui.pal.light ? 0xFF047857 : 0xFF6EE7B7) : (Ui.pal.light ? 0xFFC81E3C : 0xFFFF8FA3));
         serviceChip.setBackground(Ui.shape(Ui.pal.chip, Ui.pal.line, 0));
         if (!on) add(setupCard());
+        if (update != null && !updateHidden && (updateForced || !update.version.equals(s.skipVersion))) add(updateCard());
         switch (tab) {
             case TAB_SEQUENCE: buildSequence(); break;
             case TAB_MACRO: buildMacro(); break;
@@ -745,15 +747,90 @@ public final class MainActivity extends Activity implements Engine.Listener {
         }), Ui.gapTop(12));
         add(pan);
 
+        LinearLayout up = Ui.cardBox(this, "Updates");
+        up.addView(Ui.switchRow(this, "Check for updates", "Looks for a new version on GitHub about twice a day when you open the app, and asks before installing.", s.autoUpdate, v -> s.autoUpdate = v));
+        updateStatus = Ui.hint(this, updateMsg.isEmpty() ? "You have version " + version() + "." : updateMsg);
+        up.addView(updateStatus);
+        up.addView(Ui.button(this, "Check now", v -> {
+            updateStatus.setText("Checking…");
+            checkForUpdate(true);
+        }), Ui.gapTop(8));
+        add(up);
+
         LinearLayout about = Ui.cardBox(this, "About");
         about.addView(Ui.hint(this, "Autoclicker for Android " + version() + ". Taps so far: " + s.totalTaps + "."));
-        about.addView(Ui.hint(this, "No ads, no internet use. Your spots, macros and pictures stay on this phone."));
+        about.addView(Ui.hint(this, "No ads. The only internet use is checking GitHub for updates (you can turn it off above). Your spots, macros and pictures stay on this phone."));
         about.addView(Ui.buttonRow(this,
                 Ui.button(this, "Accessibility", v -> openAccessibility()),
                 Ui.button(this, "GitHub page", v -> {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/MundoBadiPT/Autoclicker"))); } catch (Exception ignored) { }
                 })), Ui.gapTop(10));
         add(about);
+    }
+
+    // ---------- updates ----------
+
+    private Updater.Info update;          // a newer version, when one was found
+    private boolean updateHidden, updateForced, updateChecking;
+    private String updateMsg = "";
+    private TextView updateStatus, updateBtn;
+
+    /** Looks for a newer version: on its own at most every 12 hours, or right away from "Check now". */
+    private void checkForUpdate(boolean now) {
+        long t = System.currentTimeMillis();
+        if (updateChecking) return;
+        if (!now && (!s.autoUpdate || Math.abs(t - s.lastUpdateCheck) < Updater.CHECK_EVERY_MS)) return;
+        updateChecking = true;
+        Updater.check(this, version(), (newer, err) -> {
+            updateChecking = false;
+            if (isFinishing()) return;
+            if (err == null) { s.lastUpdateCheck = t; s.save(this); }
+            if (err == null) update = newer;
+            if (now && newer != null) { updateHidden = false; updateForced = true; }
+            updateMsg = err != null ? err : newer == null ? "You have the newest version (" + version() + ")." : "Version " + newer.version + " is ready: see the card at the top.";
+            if (updateStatus != null) updateStatus.setText(updateMsg);
+            if (newer != null && (now || !newer.version.equals(s.skipVersion))) {
+                saveScroll();
+                showPage();
+                if (now) scroll.post(() -> scroll.smoothScrollTo(0, 0));
+            }
+        });
+    }
+
+    private View updateCard() {
+        final Updater.Info u = update;
+        LinearLayout c = Ui.cardBox(this, "Update ready: version " + u.version);
+        c.setBackground(Ui.shape(Ui.alpha(Ui.pal.accent(), 0.16f), Ui.pal.accent(), 18));
+        c.addView(Ui.hint(this, "You have " + version() + ". Your spots, macros and pictures are kept."
+                + (u.size > 0 ? String.format(java.util.Locale.US, " Download: %.1f MB.", u.size / 1048576.0) : "")));
+        if (!u.notes.isEmpty()) {
+            TextView notes = Ui.text(this, u.notes, 13, Ui.pal.text, false);
+            notes.setPadding(0, Ui.dp(8), 0, 0);
+            c.addView(notes);
+        }
+        updateBtn = Ui.accentButton(this, Updater.busy() ? "Downloading…" : "Update now", v -> startUpdate(u));
+        c.addView(Ui.buttonRow(this, updateBtn,
+                Ui.button(this, "Later", v -> { updateHidden = true; keepScrollAndShow(); }),
+                Ui.button(this, "Skip", v -> { s.skipVersion = u.version; updateHidden = true; updateForced = false; keepScrollAndShow(); })), Ui.gapTop(12));
+        return c;
+    }
+
+    private void startUpdate(Updater.Info u) {
+        if (Updater.busy()) return;
+        if (!Updater.canInstall(this)) return;
+        if (updateBtn != null) updateBtn.setText("Downloading…");
+        Updater.download(this, u, p -> { if (updateBtn != null) updateBtn.setText("Downloading " + p + "%"); }, (apk, err) -> {
+            if (err != null) {
+                Toast.makeText(this, err, Toast.LENGTH_LONG).show();
+                if (updateBtn != null) updateBtn.setText("Update now");
+                return;
+            }
+            if (ClickService.instance != null && ClickService.instance.engine.running) ClickService.instance.stopRun();
+            s.save(this);
+            String e = Updater.install(this, apk);
+            if (e != null) Toast.makeText(this, e, Toast.LENGTH_LONG).show();
+            if (updateBtn != null) updateBtn.setText(e == null ? "Installing…" : "Update now");
+        });
     }
 
     // ---------- Picture tab ----------

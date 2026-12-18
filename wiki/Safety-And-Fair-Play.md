@@ -20,7 +20,7 @@ You are responsible for how you use this tool. Autoclicker is provided "as is": 
 
 1. **Windows** only goes online to check GitHub for updates (you choose how often, or never), to load the Gallery, and when you press **Report a bug** (which opens a GitHub issue you can read before posting).
 2. It **never** sends your keys, clicks or screen anywhere.
-3. **Android** has no internet use at all.
+3. **Android** only goes online to check GitHub for updates, and you can turn that off.
 
 ## Check your download is genuine
 

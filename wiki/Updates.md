@@ -14,10 +14,13 @@
 
 Macros you imported from the [[Gallery|Gallery]] can get fixes from their authors. See [Gallery updates](Gallery#macros-that-update-themselves).
 
-## Android: update by hand
+## Android: updates itself too
 
-1. Open the [APK link](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk) on your phone.
-2. Install it over the old app. Your spots and macros are kept.
+1. About twice a day, when you open the app, it checks GitHub for a new version. If there is one, a card shows up at the top: **Update ready**.
+2. Tap **Update now**. The first time, Android asks you to allow **Install unknown apps** for Autoclicker: turn it on and go back, then tap **Update now** again.
+3. Android shows its own **Update this app?** screen. Tap **Update**. Your spots, macros and pictures are kept.
+
+**Later** hides the card until next time, **Skip** ignores that version. Turn the checks off, or tap **Check now**, in **Settings > Updates**. This works from version 1.2: on 1.0 or 1.1, install 1.2 by hand once (open the [APK link](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk) and install it over the old app).
 
 ## What changed?
 

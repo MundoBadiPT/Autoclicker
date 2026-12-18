@@ -30,7 +30,7 @@ It's the only way Android lets an app tap on other apps without root. Autoclicke
 
 ## How do I update?
 
-Windows updates itself and asks first. Android: install the newest APK over the old one. See [[Updates]].
+Both update themselves and ask first (Android from version 1.2). See [[Updates]].
 
 ## Can I run it from a USB stick?
 
