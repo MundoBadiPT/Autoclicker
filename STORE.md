@@ -40,7 +40,8 @@ Every run of **Build and release** makes a Store package (`Autoclicker-<version>
 
 - **Updates** come from the Store. The app's own updater and background update check are off (Store rule).
 - **Start with Windows** uses the package's startup task. Only the person can turn it on (Settings > Apps > Startup);
-  the app's toggle opens that page. It starts the app quietly in the tray (`--background`).
+  the app's toggle opens that page. The Store forbids hidden app entries, so the task starts the normal app with no
+  arguments; started within 2 minutes of the desktop, the Store copy opens in the tray (`StoreApp.StartedBySignIn`).
 - **Data** lives in the package's own AppData copy, so a Store install doesn't share settings with a setup.exe
   install on the same PC. Settings > Backup moves them across (Back up in one, Restore in the other).
 - `.acsession` files and `autoclicker://` links are declared in the manifest instead of the registry.

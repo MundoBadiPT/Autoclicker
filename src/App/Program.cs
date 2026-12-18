@@ -25,7 +25,8 @@ namespace AC
 
             AppInfo.DetectPortable(Application.ExecutablePath);
             StartJitProfile();
-            bool background = args.Any(a => a.Trim('-', '/').Equals("background", StringComparison.OrdinalIgnoreCase));
+            bool background = args.Any(a => a.Trim('-', '/').Equals("background", StringComparison.OrdinalIgnoreCase))
+                || StoreApp.StartedBySignIn(args);   // the Store copy's Start with Windows
             bool restart = args.Any(a => a.Trim('-', '/').Equals("restart", StringComparison.OrdinalIgnoreCase));
             bool showUpdate = args.Any(a => a.Trim('-', '/').Equals("show-update", StringComparison.OrdinalIgnoreCase));
 
