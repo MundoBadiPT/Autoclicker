@@ -92,3 +92,45 @@ jobs:
           elif [ -n "$ATAG" ] && gh release download "$ATAG" -p Autoclicker-Android.apk -D /tmp/apk; then
             gh release upload "$TAG" /tmp/apk/Autoclicker-Android.apk --clobber || echo "Couldn't attach the Android APK"
           else echo "No Android release to attach"; fi
+
+  # Microsoft Store package (MSIX). The Store signs it, so people who install from the Store never see
+  # "Windows protected your PC". Upload the .msix from this job's artifact in Partner Center (see STORE.md).
+  # Until the STORE_* repository variables are set it builds with stand-in names, just to check the package.
+  store:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Autoclicker-Setup
+          path: out
+
+      - name: Build the Store package
+        shell: pwsh
+        env:
+          IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME || 'MundoBadi.Autoclicker' }}
+          PUBLISHER: ${{ vars.STORE_PUBLISHER || 'CN=MundoBadi' }}
+          PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME || 'MundoBadi' }}
+        run: |
+          $ver = [regex]::Match((Get-Content src/Common/AppInfo.cs -Raw), 'Version = "([0-9.]+)"').Groups[1].Value
+          New-Item -ItemType Directory -Force pkg/Assets | Out-Null
+          Copy-Item store/Assets/* pkg/Assets/
+          # the portable exe is the app itself; it must be called Autoclicker.exe here, or it would start in portable mode
+          Copy-Item out/Autoclicker-Portable.exe pkg/Autoclicker.exe
+          (Get-Content store/AppxManifest.xml -Raw).
+            Replace('{{IDENTITY_NAME}}', $env:IDENTITY_NAME).
+            Replace('{{PUBLISHER_NAME}}', [Security.SecurityElement]::Escape($env:PUBLISHER_NAME)).
+            Replace('{{PUBLISHER}}', [Security.SecurityElement]::Escape($env:PUBLISHER)).
+            Replace('{{VERSION}}', $ver) | Set-Content pkg/AppxManifest.xml -Encoding utf8
+          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          New-Item -ItemType Directory -Force store-out | Out-Null
+          & $makeappx.FullName pack /d pkg /p "store-out/Autoclicker-$ver.msix" /o
+          if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
+          Write-Host "Built store-out/Autoclicker-$ver.msix for $env:IDENTITY_NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Autoclicker-Store
+          path: store-out/*.msix

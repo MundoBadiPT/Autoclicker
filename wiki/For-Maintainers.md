@@ -37,5 +37,6 @@ Add tips and a rules note for a game in [`docs/macros/games.json`](https://githu
 
 1. [docs/macros/README.md](https://github.com/MundoBadiPT/Autoclicker/blob/main/docs/macros/README.md): every Gallery field (`version`, `window`, `health`...)
 2. [android/README.md](https://github.com/MundoBadiPT/Autoclicker/blob/main/android/README.md): building the Android app
-3. [SIGNING.md](https://github.com/MundoBadiPT/Autoclicker/blob/main/SIGNING.md): code signing to remove the SmartScreen warning
-4. [README.md](https://github.com/MundoBadiPT/Autoclicker#build-from-source): building the Windows app from source
+3. [SIGNING.md](https://github.com/MundoBadiPT/Autoclicker/blob/main/SIGNING.md): code signing for the GitHub download (the warning fades as reputation builds)
+4. [STORE.md](https://github.com/MundoBadiPT/Autoclicker/blob/main/STORE.md): Microsoft Store release, the way to have no SmartScreen warning at all
+5. [README.md](https://github.com/MundoBadiPT/Autoclicker#build-from-source): building the Windows app from source
