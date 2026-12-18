@@ -9,8 +9,10 @@
   "human-clicker": {
     "down": 0,
     "issue": 87,
-    "up": 0,
-    "verified": false,
-    "verifiedBy": []
+    "up": 1,
+    "verified": true,
+    "verifiedBy": [
+      "MundoBadiPT"
+    ]
   }
 }
