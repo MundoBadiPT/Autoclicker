@@ -1,0 +1,45 @@
+name: Share an Android macro
+description: Send a macro from Autoclicker for Android to the Gallery
+title: "Android macro: "
+labels: ["shared macro"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing! In Autoclicker for Android, open the Macro tab and tap **Share to Gallery**: it fills in this form for you.
+        Please don't share macros that cheat, spam other players or break a game's rules.
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      placeholder: Daily reward, Auto merge, Anti-AFK...
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      placeholder: Clash of Clans, any idle game...
+    validations:
+      required: true
+  - type: textarea
+    id: about
+    attributes:
+      label: What it does
+      description: One or two sentences. Mention anything people need to set up (where to start, game settings).
+    validations:
+      required: true
+  - type: input
+    id: screen
+    attributes:
+      label: Screen size
+      description: Filled in by the app (width x height in pixels), so the spots can be fitted to other phones.
+      placeholder: 1080x2400
+  - type: textarea
+    id: macro
+    attributes:
+      label: The Android macro
+      description: Filled in by the app. Or paste a macro you copied with "Copy as text".
+      render: text
+    validations:
+      required: true

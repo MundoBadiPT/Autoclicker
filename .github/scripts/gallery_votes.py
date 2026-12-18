@@ -80,8 +80,13 @@ def main():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from gallery_add import write_index
         write_index(entries)
+    try:
+        with open(os.path.join(MACROS, "android.json"), encoding="utf-8") as f:
+            android = [e for e in json.load(f) if isinstance(e.get("issue"), int)]
+    except (OSError, ValueError):
+        android = []
     out = {}
-    for e in entries:
+    for e in entries + android:
         fid = os.path.splitext(e.get("file", ""))[0]
         if not re.match(r"^[\w.-]+$", fid):
             continue

@@ -524,9 +524,10 @@ public final class MainActivity extends Activity implements Engine.Listener {
         rep.addView(new Ui.NumField(this, m.gap, 0, 3600000, 10, "ms", v -> m.gap = v));
         add(rep);
 
-        LinearLayout share = Ui.cardBox(this, "Share");
-        share.addView(Ui.hint(this, "Copy this macro as text to send it, or paste one you got as a new macro."));
-        share.addView(Ui.buttonRow(this, Ui.button(this, "Copy as text", v -> copyMacro(m)), Ui.button(this, "Paste macro", v -> pasteMacro())), Ui.gapTop(10));
+        LinearLayout share = Ui.cardBox(this, "Gallery and sharing");
+        share.addView(Ui.hint(this, "Get macros other people shared from their phones, or share yours. Spots are moved to fit your screen."));
+        share.addView(Ui.buttonRow(this, Ui.accentButton(this, "⇩  Browse Gallery", v -> showGallery()), Ui.button(this, "Share to Gallery", v -> shareToGallery(m))), Ui.gapTop(10));
+        share.addView(Ui.buttonRow(this, Ui.button(this, "Copy as text", v -> copyMacro(m)), Ui.button(this, "Paste macro", v -> pasteMacro())), Ui.gapTop(8));
         add(share);
     }
 
@@ -688,7 +689,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
     private void copyMacro(Store.Macro m) {
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         if (cm == null) return;
-        cm.setPrimaryClip(ClipData.newPlainText("Autoclicker macro", Store.toText(m)));
+        cm.setPrimaryClip(ClipData.newPlainText("Autoclicker macro", Store.toText(m, screenSize()[0], screenSize()[1])));
         Toast.makeText(this, "Copied \"" + m.name + "\" as text.", Toast.LENGTH_SHORT).show();
     }
 
@@ -701,11 +702,106 @@ public final class MainActivity extends Activity implements Engine.Listener {
         }
         Store.Macro m = Store.fromText(text);
         if (m == null) { Toast.makeText(this, "The clipboard has no Autoclicker macro.", Toast.LENGTH_LONG).show(); return; }
+        int[] sz = screenSize();
+        boolean fitted = Store.fit(m, sz[0], sz[1]);
         s.macros.add(m);
         s.macroIndex = s.macros.size() - 1;
         openStep = -1;
         keepScrollAndShow();
-        Toast.makeText(this, "Added \"" + m.name + "\" (" + m.steps.size() + " steps).", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Added \"" + m.name + "\" (" + m.steps.size() + " steps" + (fitted ? ", fitted to your screen" : "") + ").", Toast.LENGTH_SHORT).show();
+    }
+
+    /** The full screen size in pixels, the same way the accessibility service measures it. */
+    @SuppressWarnings("deprecation")
+    private int[] screenSize() {
+        if (ClickService.instance != null) { android.graphics.Point p = ClickService.instance.screen(); return new int[] { p.x, p.y }; }
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Rect b = getWindowManager().getMaximumWindowMetrics().getBounds();
+            return new int[] { b.width(), b.height() };
+        }
+        android.graphics.Point p = new android.graphics.Point();
+        getWindowManager().getDefaultDisplay().getRealSize(p);
+        return new int[] { p.x, p.y };
+    }
+
+    // ---------- Gallery ----------
+
+    private void showGallery() {
+        LinearLayout c = Ui.cardBox(this, "Gallery");
+        c.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 18));
+        final TextView state = Ui.hint(this, "Loading…");
+        c.addView(state);
+        final LinearLayout list = Ui.column(this);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(list);
+        c.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (getResources().getDisplayMetrics().heightPixels * 0.55f)));
+        final Dialog d = dialog(c);
+        c.addView(Ui.buttonRow(this, Ui.button(this, "Website", v -> openUrl(Gallery.PAGE)), Ui.button(this, "Close", v -> d.dismiss())), Ui.gapTop(12));
+        d.show();
+        Gallery.load((entries, err) -> {
+            if (!d.isShowing()) return;
+            if (err != null) { state.setText(err); return; }
+            state.setText(entries.isEmpty() ? "No Android macros yet. Be the first: tap Share to Gallery in the Macro tab."
+                    : entries.size() + (entries.size() == 1 ? " macro" : " macros") + " shared from phones. ✓ Verified ones were checked by people the maintainer trusts.");
+            for (Gallery.Entry e : entries) list.addView(galleryRow(e, d), Ui.gapTop(8));
+        });
+    }
+
+    private View galleryRow(final Gallery.Entry e, final Dialog d) {
+        LinearLayout box = Ui.column(this);
+        box.setBackground(Ui.shape(Ui.pal.chip, Ui.pal.line, 0));
+        box.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
+        box.addView(Ui.text(this, e.name, 15, Ui.pal.text, true));
+        String meta = e.game + (e.author.isEmpty() ? "" : " · by " + e.author);
+        String votes = e.votesText();
+        box.addView(Ui.text(this, meta + (votes.isEmpty() ? "" : "\n" + votes), 12, e.verified ? Ui.pal.accent() : Ui.pal.faint, false));
+        if (!e.about.isEmpty()) box.addView(Ui.hint(this, e.about));
+        box.addView(Ui.buttonRow(this,
+                Ui.accentButton(this, "Get it", v -> {
+                    ((TextView) v).setText("Getting…");
+                    int[] sz = screenSize();
+                    Gallery.get(e, sz[0], sz[1], (m, err) -> {
+                        if (err != null) { Toast.makeText(this, err, Toast.LENGTH_LONG).show(); ((TextView) v).setText("Get it"); return; }
+                        s.macros.add(m);
+                        s.macroIndex = s.macros.size() - 1;
+                        openStep = -1;
+                        d.dismiss();
+                        keepScrollAndShow();
+                        Toast.makeText(this, "Added \"" + m.name + "\" (" + m.steps.size() + " steps). Check the spots before you start it.", Toast.LENGTH_LONG).show();
+                    });
+                }),
+                Ui.button(this, "Vote", v -> openUrl(e.issueUrl()))), Ui.gapTop(8));
+        return box;
+    }
+
+    private void shareToGallery(Store.Macro m) {
+        boolean any = false;
+        for (Store.Step st : m.steps) if (!st.off) { any = true; break; }
+        if (!any) { Toast.makeText(this, "This macro has no steps yet. Record or add some first.", Toast.LENGTH_LONG).show(); return; }
+        int[] sz = screenSize();
+        final String text = Store.toText(m, sz[0], sz[1]);
+        final String url = Gallery.shareUrl(m, text, sz[0], sz[1]);
+        final boolean fits = url.contains("&macro=");
+        LinearLayout c = Ui.cardBox(this, "Share \"" + m.name + "\"?");
+        c.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 18));
+        c.addView(Ui.hint(this, "This opens a GitHub form in your browser with the macro filled in" + (fits ? "" : " (it's long: the macro is copied, paste it in the Macro box)")
+                + ". You need a free GitHub account. Add the game and what it does, then tap Create. It's checked before it shows up in the Gallery."));
+        c.addView(Ui.hint(this, "Please don't share macros that cheat, spam other players or break a game's rules."));
+        final Dialog d = dialog(c);
+        c.addView(Ui.buttonRow(this, Ui.button(this, "Cancel", v -> d.dismiss()), Ui.accentButton(this, "Open GitHub", v -> {
+            d.dismiss();
+            if (!fits) {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Autoclicker macro", text));
+            }
+            openUrl(url);
+        })), Ui.gapTop(14));
+        d.show();
+    }
+
+    private void openUrl(String url) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+        catch (Exception e) { Toast.makeText(this, "No browser found to open " + url, Toast.LENGTH_LONG).show(); }
     }
 
     // ---------- Settings tab ----------
@@ -759,7 +855,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
         LinearLayout about = Ui.cardBox(this, "About");
         about.addView(Ui.hint(this, "Autoclicker for Android " + version() + ". Taps so far: " + s.totalTaps + "."));
-        about.addView(Ui.hint(this, "No ads. The only internet use is checking GitHub for updates (you can turn it off above). Your spots, macros and pictures stay on this phone."));
+        about.addView(Ui.hint(this, "No ads. It only goes online to check GitHub for updates (you can turn that off above) and when you open the Gallery. Your spots, macros and pictures stay on this phone."));
         about.addView(Ui.buttonRow(this,
                 Ui.button(this, "Accessibility", v -> openAccessibility()),
                 Ui.button(this, "GitHub page", v -> {

@@ -6,7 +6,7 @@ Free, open source ([MIT](https://github.com/MundoBadiPT/Autoclicker/blob/main/LI
 
 | | Windows | Android |
 | --- | --- | --- |
-| **Latest version** | 1.49 | 1.2 |
+| **Latest version** | 1.49 | 1.3 |
 | **Download** | [Autoclicker-Setup.exe](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Setup.exe) | [Autoclicker-Android.apk](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk) |
 | **Needs** | Windows 10 or 11 | Android 7.0 or newer |
 | **Start here** | [Getting started on Windows](Getting-Started-Windows) | [Getting started on Android](Getting-Started-Android) |

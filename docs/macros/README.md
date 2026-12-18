@@ -49,3 +49,9 @@ lower case with dashes (`Any Roblox game` is `any-roblox-game`). Add tips and a 
 | `updated` | Optional: the day of the last fix |
 | `window` | Optional: the game's program name (like `RobloxPlayerBeta`). When it's open and someone has no macro for it, the app suggests this one |
 | `health` | Optional: how often it worked for its author, like `"18/20"` (clean runs of the last runs). Copy it from the file's `# health:` line (use the main macro's). The app shows it as the Works column |
+
+## Android macros
+
+Macros shared from Autoclicker for Android are listed in `android.json` (kept apart from `index.json`, so the Windows app never sees them). Each file is `android-<name>.acmacro`: the Android app's macro text (`tap x y ms`, `swipe x1 y1 x2 y2 ms`, `wait ms`, `back`... with `# screen: WxH` saying which screen size the spots were made on). Entries have `name`, `game`, `author`, `about`, `file`, `added`, `version`, `screen` and `issue`.
+
+They arrive from the **Share an Android macro** form (the app's **Share to Gallery** fills it in) and the same workflow adds them, with the same rules: the owner's own go in right away, anyone else's need the `gallery: approved` label. Votes work the same way.
