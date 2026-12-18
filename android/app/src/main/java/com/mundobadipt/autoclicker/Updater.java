@@ -49,7 +49,7 @@ final class Updater {
 
     private static void post(Runnable r) {
         synchronized (Updater.class) { if (main == null) main = new Handler(Looper.getMainLooper()); }
-        post(r);
+        main.post(r);
     }
     private static volatile boolean busy;
 
