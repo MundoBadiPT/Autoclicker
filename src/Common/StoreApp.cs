@@ -40,6 +40,27 @@ namespace AC
             isStore = family != null;
         }
 
+        /// <summary>
+        /// The Store copy's startup task can't pass --background, so a Store copy started with no arguments
+        /// within 2 minutes of the desktop (explorer.exe) starting is taken as Start with Windows: it opens in the tray.
+        /// </summary>
+        public static bool StartedBySignIn(string[] args)
+        {
+            if (!IsStore || args.Length > 0) return false;
+            try
+            {
+                DateTime me = Process.GetCurrentProcess().StartTime;
+                foreach (var p in Process.GetProcessesByName("explorer"))
+                {
+                    try { if ((me - p.StartTime).TotalMinutes < 2) return true; }
+                    catch { }
+                    finally { p.Dispose(); }
+                }
+            }
+            catch { }
+            return false;
+        }
+
         /// <summary>Opens the Store's Downloads and updates page.</summary>
         public static void OpenUpdates()
         {
