@@ -134,3 +134,16 @@ jobs:
         with:
           name: Autoclicker-Store
           path: store-out/*.msix
+
+      # Also attach the .msix to the release, so it can be downloaded without signing in to GitHub.
+      # (The app's updater only looks at .exe files, so it ignores it.)
+      - name: Attach the Store package to the release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = [regex]::Match((Get-Content src/Common/AppInfo.cs -Raw), 'Version = "([0-9.]+)"').Groups[1].Value
+          Copy-Item "store-out/Autoclicker-$ver.msix" store-out/Autoclicker-Store.msix
+          gh release upload "v$ver" store-out/Autoclicker-Store.msix --clobber --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { Write-Host "Couldn't attach the Store package (is v$ver released?)"; $global:LASTEXITCODE = 0 }
