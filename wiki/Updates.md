@@ -20,7 +20,7 @@ Macros you imported from the [[Gallery|Gallery]] can get fixes from their author
 2. Tap **Update now**. The first time, Android asks you to allow **Install unknown apps** for Autoclicker: turn it on and go back, then tap **Update now** again.
 3. Android shows its own **Update this app?** screen. Tap **Update**. Your spots, macros and pictures are kept.
 
-**Later** hides the card until next time, **Skip** ignores that version. Turn the checks off, or tap **Check now**, in **Settings > Updates**. This works from version 1.2: on 1.0 or 1.1, install 1.2 by hand once (open the [APK link](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk) and install it over the old app).
+**Later** hides the card until next time, **Skip** ignores that version. Turn the checks off, or tap **Check now**, in **Settings > Updates**. This works from version 1.3.1: on 1.0 to 1.3.0, install the newest version by hand once (open the [APK link](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk) and install it over the old app).
 
 ## What changed?
 

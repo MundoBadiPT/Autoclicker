@@ -47,6 +47,10 @@ Download the newest [Autoclicker-Setup.exe](https://github.com/MundoBadiPT/Autoc
 
 ## Android
 
+### The app closes right after opening
+
+Versions 1.2.0 and 1.3.0 had this bug. Install **1.3.1 or newer** by hand once: open the [APK link](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk) on your phone and install it over the old app. Your spots, macros and pictures are kept, and from then on it updates itself.
+
 ### "Restricted setting" when turning on Accessibility
 
 Open **App info**, tap **⋮**, then **Allow restricted settings**. Then turn Autoclicker on in Accessibility. See [Getting started on Android](Getting-Started-Android#restricted-setting-android-13-and-newer).
