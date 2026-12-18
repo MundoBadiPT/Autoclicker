@@ -134,3 +134,15 @@ jobs:
         with:
           name: Autoclicker-Store
           path: store-out/*.msix
+
+      # store-assets branch only: keep the newest .msix on this branch so it can be fetched without a GitHub sign-in
+      - name: Put the Store package on the store-assets branch
+        if: github.ref == 'refs/heads/store-assets'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp store-out/*.msix store/listing/Autoclicker-Store.msix
+          git add store/listing/Autoclicker-Store.msix
+          git commit -m "Store package for upload"
+          git push origin HEAD:store-assets
