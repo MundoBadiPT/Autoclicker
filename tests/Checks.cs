@@ -7,8 +7,9 @@ using System.Linq;
 namespace AC
 {
     /// <summary>
-    /// Checks of the Beta tab's thinking parts, run on every pull request (tests/run.sh). No window opens and nothing
-    /// is clicked. Give a number and a seed to compare that many random macros between the real engine and the ghost run.
+    /// Checks of the thinking parts of Click, Sequence and the Beta tab, run on every pull request. No window opens and
+    /// nothing is clicked. Give a number and a seed to compare that many random macros between the real engine and the
+    /// ghost run, or "run" for real runs of Click and Sequence mode (they press F24, a key nothing uses).
     /// </summary>
     static partial class Checks
     {
@@ -37,8 +38,12 @@ namespace AC
         static int Main(string[] args)
         {
             if (args.Length == 2) return EngineAgainstGhost(int.Parse(args[0]), int.Parse(args[1]));
+            if (args.Length == 1 && args[0] == "run") return RealRuns();
             foreach (var t in new KeyValuePair<string, Action>[]
             {
+                new KeyValuePair<string, Action>("Click mode's settings", ClickSettings), new KeyValuePair<string, Action>("areas to click in", Areas),
+                new KeyValuePair<string, Action>("rhythms", Rhythms), new KeyValuePair<string, Action>("points as they're saved", SavedPoints),
+                new KeyValuePair<string, Action>("how long a sequence takes", SeqTimes), new KeyValuePair<string, Action>("shapes and tidying up", Shapes),
                 new KeyValuePair<string, Action>("blueprints and typing", Pieces), new KeyValuePair<string, Action>("the run's tape", Tape),
                 new KeyValuePair<string, Action>("ways through the graph", Ways),
                 new KeyValuePair<string, Action>("stress test", Stress), new KeyValuePair<string, Action>("tune-up", Tune),

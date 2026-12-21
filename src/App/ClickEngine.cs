@@ -8,21 +8,17 @@ using System.Threading;
 
 namespace AC
 {
-    /// <summary>One click of a sequence. A point clicked 3 times is 3 of these in a row, with the same Index.</summary>
-    struct PointData { public int X, Y, Button, ExtraMs, Index, Style, HoldMs; }
-
     class ClickJob
     {
         public int Mode;              // 0 follow mouse, 1 fixed spot, 2 sequence, 3 find image, 4 keyboard macro
         public int X, Y, Button;
-        public PointData[] Points = new PointData[0];
+        public ClickExtras Extras;    // Click mode: area, rhythm, key, color
         public bool Double;
         public double IntervalMs = 100;
         public double IntervalMaxMs;  // > IntervalMs: each click waits a random time between the two
         public long MaxClicks;        // modes 0/1 (0 = no limit)
         public long MaxRounds;        // mode 2 (0 = no limit)
         public int SeqGapMs;          // mode 2: pause after each round
-        public bool SeqShuffle;       // mode 2: a new random order of the points every round
         public List<SeqBlock> Seq;    // mode 2: the sequence (groups and points), see ClickEngine.Seq.cs
         public int SeqOrder;          // mode 2: 0 in order, 1 shuffle, 2 ping-pong, 3 reverse
         public double SeqSpeed = 1;   // mode 2: 2 = every wait halved
@@ -351,8 +347,7 @@ namespace AC
             if (wait > 0)
             {
                 throttledAt = Environment.TickCount;
-                if (wait >= 2) Thread.Sleep((int)wait);
-                while (paceSw.Elapsed.TotalMilliseconds < due) Thread.SpinWait(50);
+                while ((wait = due - paceSw.Elapsed.TotalMilliseconds) > 0) Nap.Toward(wait);
             }
             lastPress = paceSw.Elapsed.TotalMilliseconds;
         }
@@ -483,6 +478,8 @@ namespace AC
         static void Loop(ClickJob job)
         {
             timeBeginPeriod(1);
+            Nap.Open();
+            Nap.FullSpeed(true);
             // keep the PC awake: no sleep, screen stays on (this thread's request ends with the run)
             if (job.KeepAwake) try { SetThreadExecutionState(EsContinuous | EsSystem | EsDisplay); } catch { }
             followHwnd = job.FollowHwnd; followFrom = job.FollowRect; followNow = job.FollowRect; followTick = 0;
@@ -514,75 +511,8 @@ namespace AC
                 if (job.Mode == 3) { FindLoop(job); return; }
                 if (job.Mode == 4) { MacroLoop(job); return; }
 
-                if (job.Mode == 2 && job.Seq != null) { SeqLoop(job); return; }
-                double interval = Math.Max(1.0, job.IntervalMs);
-                bool seq = job.Mode == 2 && job.Points.Length > 0;
-                int n = job.Points.Length;
-                // Game-friendly timing that fits inside each click's time slot:
-                // after moving, wait a moment so the game sees the cursor arrive; hold the button briefly.
-                int settle = (int)Math.Min(50, interval * 0.3);
-                int hold = job.HoldClickMs > 0 ? job.HoldClickMs : (int)Math.Min(40, interval * 0.3);
-                int idx = 0;
-                int[] order = Enumerable.Range(0, n).ToArray();
-
-                var sw = Stopwatch.StartNew();
-                double next = 0;
-                while (running && !TimeUp())
-                {
-                    if (PauseGate()) { next = sw.Elapsed.TotalMilliseconds; if (!running) break; }
-                    double extra = 0;
-                    bool heldThis = false;
-                    if (seq)
-                    {
-                        if (idx == 0 && job.SeqShuffle && n > 1) order = ShuffledOrder(job.Points, rng);
-                        var p = job.Points[order[idx]];
-                        var at = Jitter(Follow(p.X, p.Y));
-                        if (!CursorAt(at.X, at.Y))
-                        {
-                            EnsureActive(at);
-                            GlideTo(at.X, at.Y);
-                            if (settle > 0) Thread.Sleep(settle);
-                        }
-                        heldThis = p.Style == 2;
-                        PressN(p.Button, p.Style == 1 || (p.Style == 0 && job.Double), Vary(heldThis ? Math.Max(10, p.HoldMs) : hold));
-                        current = p.Index;
-                        extra = p.ExtraMs;
-                        idx++;
-                        if (idx >= n) { idx = 0; Interlocked.Increment(ref rounds); extra += job.SeqGapMs; }
-                    }
-                    else
-                    {
-                        if (job.Mode == 1)
-                        {
-                            var at = Jitter(Follow(job.X, job.Y));
-                            if (!CursorAt(at.X, at.Y))
-                            {
-                                EnsureActive(at);
-                                GlideTo(at.X, at.Y);
-                                if (settle > 0) Thread.Sleep(settle);
-                            }
-                        }
-                        PressN(job.Button, job.Double, Vary(hold));
-                    }
-
-                    long c = Interlocked.Increment(ref clicks);
-                    if (seq) { if (job.MaxRounds > 0 && idx == 0 && Rounds >= job.MaxRounds) { End(EndReason.Limit); break; } }
-                    else if (job.MaxClicks > 0 && c >= job.MaxClicks) { End(EndReason.Limit); break; }
-                    if (TimeUp()) break;
-
-                    double now = sw.Elapsed.TotalMilliseconds;
-                    if (job.HoldClickMs > 0 || heldThis) next = now + Vary(Gap(job, interval) + extra);   // hold mode: wait after each release
-                    else next += Vary(Gap(job, interval) + extra);
-                    if (now > next + 250) next = now; // fell behind: don't burst to catch up
-
-                    while (running && !TimeUp() && !Held())
-                    {
-                        double remaining = next - sw.Elapsed.TotalMilliseconds;
-                        if (remaining <= 0) break;
-                        if (remaining > 2) Thread.Sleep(Math.Min((int)(remaining - 1), 50));
-                        else Thread.SpinWait(50);
-                    }
-                }
+                if (job.Mode == 2) { if (job.Seq != null) SeqLoop(job); return; }
+                ClickLoop(job);
             }
             catch (Exception ex)
             {
@@ -591,6 +521,8 @@ namespace AC
             }
             finally
             {
+                Nap.Close();
+                if (Mine) Nap.FullSpeed(false);
                 timeEndPeriod(1);
                 BgStop();
                 if (job.KeepAwake) try { SetThreadExecutionState(EsContinuous); } catch { }
@@ -601,25 +533,6 @@ namespace AC
                     paused = false;
                 }
             }
-        }
-
-        /// <summary>The sequence in a random order. A point clicked several times keeps its clicks together.</summary>
-        static int[] ShuffledOrder(PointData[] pts, Random rng)
-        {
-            var groups = new List<int[]>();
-            for (int i = 0; i < pts.Length; )
-            {
-                int j = i;
-                while (j + 1 < pts.Length && pts[j + 1].Index == pts[i].Index) j++;
-                groups.Add(Enumerable.Range(i, j - i + 1).ToArray());
-                i = j + 1;
-            }
-            for (int k = groups.Count - 1; k > 0; k--)
-            {
-                int r = rng.Next(k + 1);
-                var t = groups[k]; groups[k] = groups[r]; groups[r] = t;
-            }
-            return groups.SelectMany(g => g).ToArray();
         }
 
         // Timing for Find image clicks (they are rare, so make them as "human" as possible)
@@ -1850,6 +1763,15 @@ namespace AC
             }
         }
 
+        /// <summary>Runs that start with a key: Autoclicker itself shouldn't get it when you pressed its Start button.</summary>
+        static void FocusForKeys(ClickJob job)
+        {
+            if (job.FocusHwnd == IntPtr.Zero) return;
+            if (job.FocusAlways) { ActivateRoot(job.FocusHwnd, GetForegroundWindow()); awayTarget = job.FocusHwnd; }
+            else FocusIfOurs(job.FocusHwnd);
+            SleepI(60);
+        }
+
         /// <summary>If Autoclicker is the active window, switch back to the given window (e.g. your game) first.</summary>
         static void FocusIfOurs(IntPtr target)
         {
@@ -2361,10 +2283,10 @@ namespace AC
             {
                 // long holds (hold-click mode) stay responsive to Stop / timers
                 var t = Stopwatch.StartNew();
-                while (holdMs > 0 && t.ElapsedMilliseconds < holdMs)
+                double left;
+                while (holdMs > 0 && (left = holdMs - t.Elapsed.TotalMilliseconds) > 0.3)
                 {
-                    int left = holdMs - (int)t.ElapsedMilliseconds;
-                    if (left > 0) Thread.Sleep(Math.Min(left, 25));
+                    Nap.Toward(Math.Min(left, 25));
                     if (!running || paused || awayNow || FailsafeHit() || (hasDeadline && Environment.TickCount - deadline >= 0) || IdleCut()) break;
                 }
             }

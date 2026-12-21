@@ -48,11 +48,17 @@ jobs:
         with:
           name: checks
           path: t
-      - name: Checks of the Beta tab's logic
+      - name: Checks of the logic
         shell: pwsh
         working-directory: t
         run: |
           .\checks.exe
+          exit $LASTEXITCODE
+      - name: Real runs of Click and Sequence mode
+        shell: pwsh
+        working-directory: t
+        run: |
+          .\checks.exe run
           exit $LASTEXITCODE
       - name: The real engine against the ghost run (random macros)
         shell: pwsh

@@ -384,6 +384,7 @@ namespace AC
             startHidden = startInTray;
             Backdrop.Track(this);   // repaint glass controls when they move (Windows copies their old pixels)
             cfg = Settings.Load();
+            SeqModel.Library = FindSeq;
             if (AppInfo.PortableDir == null && !StoreApp.IsStore) ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links (a portable copy leaves no trace)
             HandleCreated += (s, e) => BeginInvoke(new Action(ProcessImports));
             // The background update check task is set up a few minutes after start, not the moment the installer
@@ -469,6 +470,7 @@ namespace AC
                 if (!IsHandleCreated) return;
                 if (recording) { int t = Environment.TickCount; bool ours = OursInFront(); BeginInvoke(new Action(() => RecKey(vk, false, t, ours))); return; }
                 if (stepCap != null) BeginInvoke(new Action(() => StepCapKey(vk, false)));
+                if (vk == cfg.HkStart && cfg.Click.HoldKey) BeginInvoke(new Action(() => CheckHoldKey(true)));
             };
             clearStepsTimer.Tick += (s, e) => DisarmClearSteps();
             resetTimer.Tick += (s, e) => DisarmReset();
@@ -781,18 +783,18 @@ namespace AC
             cardPos = At(pg, new Card { Title = "WHAT TO CLICK" }, 0, 70, 472, 166, Theme.Bg);
             segMode = cardPos.Add(new Segmented("Follow mouse", "Fixed spot", "Sequence", "Find image", "Macro"), 16, 38, 440, 68);
             segMode.Visible = false;
-            segClick = cardPos.Add(new Segmented("Follow mouse", "Fixed spot")
+            segClick = cardPos.Add(new Segmented("Follow mouse", "Fixed spot", "Area")
             {
                 Stacked = true,
                 FontPx = 12f,
-                Icons = new[] { "cursor", "crosshair" },
-                Tooltips = new[] { "Clicks wherever your mouse is", "Clicks one spot you pick" }
+                Icons = new[] { "cursor", "crosshair", "expand" },
+                Tooltips = new[] { "Clicks wherever your mouse is", "Clicks one spot you pick", "Clicks all over a box you draw: random spots, rows or a spiral" }
             }, 16, 38, 440, 68);
-            segClick.Changed += (s, e) => { if (!segClick.NoPick) segMode.SelectedIndex = segClick.SelectedIndex; };
+            segClick.Changed += (s, e) => { if (!segClick.NoPick) PickClickTile(segClick.SelectedIndex); };
             segMode.Changed += (s, e) =>
             {
                 int m = segMode.SelectedIndex;
-                if (m < 2) segClick.SelectedIndex = m;   // also clears NoPick
+                if (m < 2) segClick.SelectedIndex = m == 1 && cfg.Click.AreaOn ? 2 : m;   // also clears NoPick
                 else if (!segClick.NoPick) { segClick.NoPick = true; segClick.Invalidate(); }
             };
             segMode.Changed += (s, e) =>
@@ -820,9 +822,10 @@ namespace AC
                 if (segMode.SelectedIndex == 2) SelectTab(TabSequence);
                 else if (segMode.SelectedIndex == 3) SelectTab(TabImage);
                 else if (segMode.SelectedIndex == 4) SelectTab(TabKeys);
+                else if (AreaMode) PickClickArea();
                 else PickFixed();
             };
-            coordLbl.Pressed += (s, e) => { if (segMode.SelectedIndex == 1) Marker.Ping(new Point(cfg.X, cfg.Y)); };
+            coordLbl.Pressed += (s, e) => { if (AreaMode) PickClickArea(); else if (segMode.SelectedIndex == 1) Marker.Ping(new Point(cfg.X, cfg.Y)); };
             tips.SetToolTip(coordLbl, "Click to show this spot on screen");
 
             // ----- speed: the number, one-tap chips, and an optional random range
@@ -853,9 +856,9 @@ namespace AC
 
             // ----- click style (folds up)
             cardOpt = At(pg, new Card { Title = "CLICK STYLE", Foldable = true, OpenHeight = 152 }, 0, 410, 472, 152, Theme.Bg);
-            cardOpt.Add(new TextLabel { Text = "Mouse button" }, 16, 36, 180, 32);
-            segButton = cardOpt.Add(new Segmented("Left", "Right", "Middle"), 236, 36, 220, 32);
-            cardOpt.Add(new TextLabel { Text = "Double click" }, 16, 76, 180, 28);
+            cardOpt.Add(new TextLabel { Text = "Clicks with" }, 16, 36, 180, 32);
+            segButton = cardOpt.Add(new Segmented("Left", "Right", "Middle", "Key") { FontPx = 11.5f }, 236, 36, 220, 32);
+            lblDouble = cardOpt.Add(new TextLabel { Text = "Double click" }, 16, 76, 180, 28);
             tglDouble = cardOpt.Add(new ToggleSwitch(), 412, 78, 44, 24);
             cardOpt.Add(new TextLabel { Text = "Hold each click (seconds)" }, 16, 110, 210, 32);
             stepHold = cardOpt.Add(new Stepper(), 236, 110, 164, 32);
@@ -866,8 +869,11 @@ namespace AC
             stepHold.StepFn = v => v < 1 ? 0.1 : v < 10 ? 0.5 : 5;
             tglHold.Changed += (s, e) => { UpdateLocks(); UpdateSpeedHint(); };
 
+            // ----- only when a color shows (folds up)
+            cardWhen = At(pg, new Card { Title = "ONLY CLICK WHEN", Foldable = true, OpenHeight = 86 }, 0, 562, 472, 86, Theme.Bg);
+
             // ----- start & stop: every rule in one place (folds up)
-            var timer = cardTimer = At(pg, new Card { Title = "START & STOP", Foldable = true, OpenHeight = 238 }, 0, 574, 472, 238, Theme.Bg);
+            var timer = cardTimer = At(pg, new Card { Title = "START & STOP", Foldable = true, OpenHeight = 278 }, 0, 574, 472, 278, Theme.Bg);
             timer.Add(new TextLabel { Text = "Wait before starting (s)" }, 16, 36, 210, 32);
             stepDelay = timer.Add(new Stepper(), 236, 36, 164, 32);
             lblLimit = timer.Add(new TextLabel { Text = "Stop after (clicks)" }, 16, 76, 200, 32);
@@ -990,6 +996,8 @@ namespace AC
                 UpdateWinInfo();
                 RefreshClickSummary();
             };
+
+            BuildClickExtras();
 
             stepLimit.SetRange(1, 10000000);
             stepLimit.Decimals = 0;
@@ -2086,7 +2094,7 @@ namespace AC
             stepSpeed.Value = cfg.Speed;
             stepSpeedTo.Value = cfg.SpeedTo;
             tglSpeedRange.Checked = cfg.SpeedRangeOn;
-            segButton.SelectedIndex = cfg.Button;
+            ApplyClickExtras();
             tglDouble.Checked = cfg.Double;
             stepLimit.Value = cfg.Limit;
             tglLimit.Checked = cfg.LimitOn;
@@ -2143,7 +2151,8 @@ namespace AC
             stepSpeedTo.Commit();
             cfg.SpeedTo = stepSpeedTo.Value;
             cfg.SpeedRangeOn = tglSpeedRange.Checked;
-            cfg.Button = segButton.SelectedIndex;
+            cfg.Button = segButton.SelectedIndex == 3 ? lastMouseButton : segButton.SelectedIndex;
+            foreach (var st in new[] { stepAreaStep, stepRhythmA, stepRhythmB, stepWatchTol }) st.Commit();
             cfg.Double = tglDouble.Checked;
             cfg.LimitOn = tglLimit.Checked;
             cfg.Limit = stepLimit.Value;
@@ -2236,6 +2245,12 @@ namespace AC
             else if (tglDouble.Checked) txt += " (double clicks)";
             if (tglHold != null && tglHold.Checked)
                 txt = "Holds each click " + Num(stepHold.Value, "0.#") + " s, then waits " + Num(ms, "0.#") + " ms" + (seq ? ", plus each point's extra wait" : "");
+            if (PlainClicks && cfg.Click.Rhythm != 0)
+            {
+                double avg = ClickRhythm.Average(cfg.Click, maxMs > ms ? (ms + maxMs) / 2 : ms);
+                txt = cfg.Click.Rhythm == 2 ? "Starts at " + Num(Math.Min(1000 / ms, cfg.Click.WarmFrom), "0.#") + " a second and reaches " + Num(1000.0 / ms, "0.##") + " after " + Num(cfg.Click.WarmSec, "0") + " s"
+                                            : "About " + Num(avg, "0.#") + " clicks a second on average, up to " + Num(1000.0 / ms, "0.##");
+            }
             double cps = 1000.0 / ms;
             Color hc = Theme.Muted;
             if (segMode.SelectedIndex != 4 && !(tglHold != null && tglHold.Checked))
@@ -2273,11 +2288,13 @@ namespace AC
             put(speedHint, hy, hh);
             float top = 0;
             put(startSummary, top, 58); top += 58 + 12;
-            put(cardPos, top, 166); top += 166 + 12;
-            float sh = hy + hh + 16;
+            float ph = LayoutArea();
+            put(cardPos, top, ph); top += ph + 12;
+            float sh = LayoutRhythm(hy + hh + 16, put);
             put(cardSpeed, top, sh); top += sh + 12;
-            foreach (var c in new[] { cardOpt, cardTimer, cardHuman, cardWin })
+            foreach (var c in new[] { cardOpt, cardWhen, cardTimer, cardHuman, cardWin })
             {
+                if (c == cardWhen) { bool plain = PlainClicks; c.Visible = plain; if (!plain) continue; }
                 put(c, top, c.WantHeight);
                 top += c.WantHeight + 12;
             }
@@ -2348,15 +2365,20 @@ namespace AC
             }
             else
             {
-                string btn = new[] { "left", "right", "middle" }[Math.Max(0, Math.Min(2, segButton.SelectedIndex))];
+                bool key = PlainClicks && segButton.SelectedIndex == 3;
+                if (m == 1 && cfg.Click.AreaOn && !cfg.Click.HasArea) return "Press **Pick area** and drag a box around the place to click in.";
+                if (key && cfg.Click.KeyVk == 0) return "Choose the key to press under **Click style**.";
+                string btn = new[] { "left", "right", "middle" }[Math.Max(0, Math.Min(2, segButton.SelectedIndex == 3 ? lastMouseButton : segButton.SelectedIndex))];
                 string verb = m == 2 ? "click"
+                            : key ? "press " + ClickKeyText() + (tglHold.Checked ? " for " + Num(stepHold.Value, "0.#") + " s" : tglDouble.Checked ? " twice" : "")
                             : tglHold.Checked ? btn + "-click and hold " + Num(stepHold.Value, "0.#") + " s"
                             : tglDouble.Checked ? btn + " double-click" : btn + "-click";
                 int n = cfg.Points.Where((p, k) => !p.IsGroup && SeqModel.Plays(cfg.Points, k)).Count(), tn = targets.Count == 0 ? 0 : ActiveTargetCount();
                 if (m == 2 && SeqModel.PointCount(cfg.Points) == 0) return "Add points in the **Sequence** tab, then press Start.";
                 if (m == 2 && n == 0) return "Every point is off. Turn one on in the **Sequence** tab.";
                 if (m == 3 && tn == 0) return "Capture a picture in the **Image** tab, then press Start.";
-                what = m == 0 ? verb + " wherever your mouse is"
+                what = m == 0 ? (key ? verb : verb + " wherever your mouse is")
+                     : AreaMode ? verb + " in a " + AreaText()
                      : m == 1 ? verb + " at " + cfg.X + ", " + cfg.Y
                      : m == 2 ? verb + " " + n + (n == 1 ? " point" : " points") + (cfg.SeqShuffle ? " in random order" : " in order")
                      : verb + " " + tn + (tn == 1 ? " picture" : " pictures");
@@ -2365,10 +2387,13 @@ namespace AC
                 rate = maxMs > ms ? Num(1000.0 / maxMs, "0.#") + " to " + Num(1000.0 / ms, "0.#") + " per second"
                      : segUnit.SelectedIndex == 0 ? Num(1000.0 / ms, "0.##") + " per second"
                      : "every " + Num(ms, "#,##0") + " ms";
+                if (PlainClicks && cfg.Click.Watch == 2) rate = null;   // the color sets the pace
             }
             var stops = StopRules(true);
             string s = "Start will **" + what + "**" + after + (rate != null ? ", **" + rate + "**" : "");
-            s += stops.Count == 0 ? ", until you press **" + Settings.KeyName(cfg.HkStart) + "**." : ", and stop **" + string.Join(" or ", stops) + "**.";
+            if (PlainClicks) s += RhythmText() + WatchText();
+            if (cfg.Click.HoldKey) s += ", while you hold **" + Settings.KeyName(cfg.HkStart) + "**" + (stops.Count == 0 ? "." : ", or until it stops **" + string.Join(" or ", stops) + "**.");
+            else s += stops.Count == 0 ? ", until you press **" + Settings.KeyName(cfg.HkStart) + "**." : ", and stop **" + string.Join(" or ", stops) + "**.";
             if (stepDelay.Value > 0) s += " It waits **" + Num(stepDelay.Value, "0") + " s** first.";
             return s;
         }
@@ -2380,11 +2405,15 @@ namespace AC
             RefreshMacroSummary();
             int m = segMode.SelectedIndex;
 
-            string btn = new[] { "Left", "Right", "Middle" }[Math.Max(0, Math.Min(2, segButton.SelectedIndex))];
+            bool keyNow = PlainClicks && segButton.SelectedIndex == 3;
+            string btn = keyNow ? (cfg.Click.KeyVk > 0 ? "Presses " + ClickKeyText() : "Choose a key")
+                                : new[] { "Left", "Right", "Middle" }[Math.Max(0, Math.Min(2, segButton.SelectedIndex == 3 ? lastMouseButton : segButton.SelectedIndex))];
+            SetSummary(cardWhen, new[] { "Always", "While the color is there", "Once each time the color appears", "While the color is gone" }[cfg.Click.Watch]);
             SetSummary(cardOpt, m == 2 ? "Set on each point" : m == 4 ? "Set in each step"
-                : btn + "  ·  " + (tglHold.Checked ? "hold " + Num(stepHold.Value, "0.#") + " s" : tglDouble.Checked ? "double click" : "single click"));
+                : btn + "  ·  " + (tglHold.Checked ? "hold " + Num(stepHold.Value, "0.#") + " s" : tglDouble.Checked ? (keyNow ? "twice" : "double click") : keyNow ? "over and over" : "single click"));
 
             var parts = new List<string>();
+            if (cfg.Click.HoldKey) parts.Add("runs while you hold " + Settings.KeyName(cfg.HkStart));
             if (stepDelay.Value > 0) parts.Add("waits " + Num(stepDelay.Value, "0") + " s");
             var stops = StopRules(false);
             if (stops.Count > 0) parts.Add("stops " + (stops[0].StartsWith("at ") || stops[0] == "on a picture" ? "" : "after ") + string.Join(" or ", stops));
@@ -2427,7 +2456,14 @@ namespace AC
         void UpdatePositionUi()
         {
             int m = segMode.SelectedIndex;
-            if (m == 1)
+            if (AreaMode)
+            {
+                coordLbl.Text = AreaText();
+                coordLbl.Color = cfg.Click.HasArea ? Theme.Text : Theme.Muted;
+                coordLbl.TextFont = Theme.F(12.5f, true);
+                coordLbl.IsLink = true;
+            }
+            else if (m == 1)
             {
                 coordLbl.Text = "X " + cfg.X + "    Y " + cfg.Y;
                 coordLbl.Color = Theme.Text;
@@ -2449,7 +2485,7 @@ namespace AC
                 coordLbl.IsLink = false;
             }
             if (clickSlotPicker != null) { clickSlotPicker.Visible = m == 4; coordLbl.Visible = m != 4; }
-            actionBtn.Text = m == 2 ? "Edit points" : m == 3 ? "Edit images" : m == 4 ? "Edit macro" : "Pick spot";
+            actionBtn.Text = m == 2 ? "Edit points" : m == 3 ? "Edit images" : m == 4 ? "Edit macro" : AreaMode ? "Pick area" : "Pick spot";
             actionBtn.Icon = m == 2 ? "list" : m == 3 ? "image" : m == 4 ? "keyboard" : "crosshair";
             actionBtn.Invalidate();
             coordLbl.Invalidate();
@@ -2469,7 +2505,7 @@ namespace AC
             if (modeLbl == null || segMode == null) return;
             int m = segMode.SelectedIndex;
             int n = SeqModel.PointCount(cfg.Points);
-            string mode = m == 3 ? "Find image" : m == 2 ? "Sequence, " + n + (n == 1 ? " point" : " points") : m == 1 ? "Fixed spot" : "Follow mouse";
+            string mode = m == 3 ? "Find image" : m == 2 ? "Sequence, " + n + (n == 1 ? " point" : " points") : AreaMode ? "Area" : m == 1 ? "Fixed spot" : "Follow mouse";
             string speed = segUnit.SelectedIndex == 0 ? Num(stepSpeed.Value, "0.#") + " per second" : "every " + Num(stepSpeed.Value, "#,##0") + " ms";
             int sc = cfg.Steps.Count;
             modeLbl.Text = m == 4 ? "Keyboard macro, " + sc + (sc == 1 ? " step" : " steps") : mode + "  ·  " + speed;
@@ -3963,7 +3999,9 @@ namespace AC
                 return Rectangle.FromLTRB(a.X, a.Y, Math.Max(a.X + 1, b.X), Math.Max(a.Y + 1, b.Y));
             };
             if (cfg.X != -1 || cfg.Y != -1) { var q = m(cfg.X, cfg.Y); cfg.X = q.X; cfg.Y = q.Y; }   // -1, -1 = no fixed spot yet
-            foreach (var p in cfg.Points)
+            cfg.Click.Area = mr(cfg.Click.Area);
+            if (cfg.Click.Watch > 0) { var q = m(cfg.Click.WatchX, cfg.Click.WatchY); cfg.Click.WatchX = q.X; cfg.Click.WatchY = q.Y; }
+            foreach (var p in cfg.Points.Concat(cfg.SeqLib.SelectMany(l => l.Points)))   // the other sequences too: one can play another
             {
                 if (p.IsGroup) continue;
                 var q = m(p.X, p.Y); p.X = q.X; p.Y = q.Y;
@@ -4046,6 +4084,11 @@ namespace AC
         {
             var list = new List<Spot>();
             int mode = segMode.SelectedIndex;
+            if (AreaMode)
+            {
+                var spots = AreaSpots(60);
+                return spots.Select((p, i) => new Spot(p, cfg.Click.AreaPath == 0 ? "" : (i + 1).ToString(), SpotFixed)).ToList();
+            }
             if (mode == 1) list.Add(new Spot(new Point(cfg.X, cfg.Y), "F", SpotFixed));
             if (mode == 2 || mode == 1 || pages[TabSequence].Visible)
             {
@@ -4075,7 +4118,8 @@ namespace AC
         {
             spotsTick = Environment.TickCount;
             bool on = showSpots && Visible && WindowState != FormWindowState.Minimized && !ClickEngine.IsRunning && !recording && (dry == null || !dry.Running) && !picking;
-            if (on) SpotPins.Show(CurrentSpots()); else SpotPins.Hide();
+            if (shapeSpots != null) SpotPins.Show(shapeSpots);
+            else if (on) SpotPins.Show(CurrentSpots()); else SpotPins.Hide();
         }
 
         void ToggleDryRun()
@@ -4112,6 +4156,13 @@ namespace AC
                     Flash("Follow mouse clicks wherever your mouse is, so there's nothing to show");
                     return null;
                 case 1:
+                    if (AreaMode)
+                    {
+                        int ak = 0;
+                        foreach (var p in AreaSpots(30)) { ak++; items.Add(I(p, ak.ToString(), "Click " + ak + " in the area, at " + p.X + ", " + p.Y, 350)); }
+                        if (ak == 0) { Flash("Draw the area first (Pick area)"); return null; }
+                        break;
+                    }
                     for (int k = 0; k < 3; k++) items.Add(I(new Point(cfg.X, cfg.Y), "F", btn + " click at " + cfg.X + ", " + cfg.Y, gap));
                     break;
                 case 2:
@@ -5519,6 +5570,17 @@ namespace AC
                     return;
                 }
             }
+            if (!macro && testStep == null && cfg.Mode < 2)
+            {
+                string wrong = ClickProblem();
+                if (wrong != null)
+                {
+                    Flash(wrong);
+                    if (Visible) SelectTab(TabClick);
+                    else TrayNote("Not ready yet", wrong + ".");
+                    return;
+                }
+            }
             int seqTest = seqTestOverride, seqStart = seqStartOverride;
             seqTestOverride = -1; seqStartOverride = -1;
             if (cfg.Mode == 2 && !macro && seqTest < 0 && SeqModel.PointCount(cfg.Points) > 0 && SeqModel.Blocks(cfg.Points).All(b => b.Items.Count == 0))
@@ -5598,7 +5660,7 @@ namespace AC
                 SeqStart = seqStart,
                 SeqTest = seqTest >= 0,
                 SeqGapMs = cfg.SeqGapMs,
-                SeqShuffle = cfg.SeqShuffle,
+                Extras = cfg.Click.Clone(),
                 Double = cfg.Double,
                 IntervalMs = IntervalMs(),
                 IntervalMaxMs = cfg.Mode == 4 ? 0 : IntervalMaxMs(),
@@ -5660,7 +5722,7 @@ namespace AC
             runMacro = job.Mode == 4;
             runStarted = DateTime.Now;
             runIsTest = testStep != null;
-            runWhat = testStep != null ? "Test step" : macro ? cfg.SlotNames[slot]
+            runWhat = testStep != null ? "Test step" : macro ? cfg.SlotNames[slot] : AreaMode ? "Area"
                     : new[] { "Follow mouse", "Fixed spot", "Sequence", "Find image", "Macro" }[Math.Max(0, Math.Min(4, cfg.Mode))];
             runSlot = testStep != null ? cfg.CurSlot : macro ? slot : -1;
             if (macro && testStep == null) KeepVersions(slot);
@@ -5713,6 +5775,7 @@ namespace AC
             tglSpeedRange.Locked = run || mac;
             stepSpeedTo.Locked = run || mac || !tglSpeedRange.Checked;
             segButton.Locked = run || seq || mac;
+            LockClickExtras(run);
             if (speedChips != null) speedChips.Locked = run || mac;
             if (clickSlotPicker != null) clickSlotPicker.Locked = run;
             if (stepList != null)
@@ -5802,7 +5865,8 @@ namespace AC
             if (run && vk == cfg.HkPause && ClickEngine.Debugging) { ClickEngine.DebugNext(); Tick(); return; }   // step by step: the Pause key runs the next step
             if (vk == cfg.HkStart)
             {
-                if (run) ClickEngine.Stop();
+                if (run) { holdRun = false; ClickEngine.Stop(); }
+                else if (cfg.Click.HoldKey) HoldKeyDown();
                 else StartClicking(0);
             }
             else if (vk == cfg.HkPause)
@@ -5984,7 +6048,7 @@ namespace AC
 
             string count = n.ToString("N0", CultureInfo.CurrentCulture);
             if (countLbl.Text != count) countLbl.Text = count;
-            string cap = MacroUi ? (n == 1 ? "step" : "steps") : (n == 1 ? "click" : "clicks");
+            string cap = MacroUi ? (n == 1 ? "step" : "steps") : cfg.Click.KeyOn && PlainClicks ? (n == 1 ? "press" : "presses") : (n == 1 ? "click" : "clicks");
             if (countCap.Text != cap) countCap.Text = cap;
 
             bool flashing = flashText.Length > 0 && Environment.TickCount - flashUntil < 0;
@@ -6041,7 +6105,10 @@ namespace AC
                     if (fn != null) status = "Found \"" + fn + "\" at " + fp.X + ", " + fp.Y;
                     else { status = "Watching the screen...  (" + fms + " ms per look)"; sc = Theme.Accent2; }
                 }
-                else status = segMode.SelectedIndex == 1 ? "Clicking at " + cfg.X + ", " + cfg.Y : "Clicking under your mouse";
+                else if (ClickEngine.ColorWaiting) { status = "Waiting for the color at " + cfg.Click.WatchX + ", " + cfg.Click.WatchY; sc = Theme.Accent2; }
+                else if (AreaMode) status = "Clicking in the area" + (ClickEngine.Rounds > 0 ? "  \u00b7  pass " + (ClickEngine.Rounds + 1) : "");
+                else status = cfg.Click.HasKey ? "Pressing " + ClickKeyText() + (segMode.SelectedIndex == 1 ? " at " + cfg.X + ", " + cfg.Y : "")
+                            : segMode.SelectedIndex == 1 ? "Clicking at " + cfg.X + ", " + cfg.Y : "Clicking under your mouse";
             }
             else if (recording)
             {
@@ -6078,6 +6145,8 @@ namespace AC
                 lastActive = active;
             }
             UpdateSeqLive(running && seq, wait);
+            UpdateClickLive(running, wait);
+            CheckHoldKey(false);
             TrackSeqUndo();
             int activeStep = running && runMacro && runSlot == cfg.CurSlot && wait == 0 ? ClickEngine.CurrentPoint : -1;
             if (activeStep != lastActiveStep)
