@@ -34,9 +34,17 @@ def cpu_ms():
 
 
 def input_device(has):
+<<<<<<< HEAD
     """The input device that has this, and the text getevent prints about it."""
     for d in sh('getevent -pl').split('add device')[1:]:
         if has in d: return re.search(r'/dev/input/event\d+', d)[0], d
+=======
+    """The input device that has this, and the text getevent prints about it. Newer emulators have one touch
+    device for every screen: the one ending in _1 belongs to the main screen."""
+    found = [d for d in sh('getevent -pl').split('add device')[1:] if has in d]
+    found.sort(key=lambda d: 'multi_touch_1"' not in d)
+    if found: return re.search(r'/dev/input/event\d+', found[0])[0], found[0]
+>>>>>>> origin/main
     print('no input device with ' + has); return None, ''
 
 
@@ -57,11 +65,30 @@ def finger(x, y):
 def focus(): return ' '.join(l for l in sh('dumpsys window').splitlines() if 'mCurrentFocus' in l)
 
 
+<<<<<<< HEAD
 def wait_for(what, ready):
     for _ in range(40):
         if ready(): return
         time.sleep(0.5)
     print('waited too long for ' + what)
+=======
+def uptime(): return int(float(sh('cat /proc/uptime').split()[0]) * 1000)
+
+
+def bound(): return 'Service[label=Autoclicker' in sh('dumpsys accessibility')
+
+
+def wait_for(ready, secs=20):
+    end = time.time() + secs
+    while time.time() < end:
+        if ready(): return True
+        time.sleep(0.5)
+    return False
+
+
+def got_taps():
+    return [tuple(map(int, l.split('tap ')[1].split())) for l in adb('logcat', '-d', '-s', 'TapTarget').splitlines() if ' tap ' in l]
+>>>>>>> origin/main
 
 
 def run(secs, **data):
@@ -76,6 +103,7 @@ def run(secs, **data):
     sh('mkdir -p %s/shared_prefs' % D)
     adb('push', 'prefs.xml', D + '/shared_prefs/autoclicker.xml')
     sh('chown -R %s %s/shared_prefs; restorecon -R %s' % (owner, D, D))
+<<<<<<< HEAD
     sh("settings put secure enabled_accessibility_services '\"\"'")
     time.sleep(1)
     sh('settings put secure enabled_accessibility_services %s/%s.ClickService' % (P, P))
@@ -87,13 +115,32 @@ def run(secs, **data):
     wait_for('Autoclicker', lambda: P in focus())
     time.sleep(1.5)   # until it's drawn
     adb('logcat', '-c')
+=======
+    for _ in range(3):   # Android sometimes needs a second try to start a service that was just stopped
+        sh("settings put secure enabled_accessibility_services '\"\"'")
+        wait_for(lambda: not bound(), 5)
+        time.sleep(1)
+        sh('settings put secure enabled_accessibility_services %s/%s.ClickService' % (P, P))
+        sh('settings put secure accessibility_enabled 1')
+        if wait_for(bound, 10): break
+    sh('am start -W -n com.mundobadipt.target/.Target')
+    wait_for(lambda: 'com.mundobadipt.target' in focus())
+    sh('am start -W -n %s/.MainActivity' % P)
+    wait_for(lambda: P in focus())
+    time.sleep(1.5)   # until it's drawn
+    since = uptime()
+>>>>>>> origin/main
     sh('input tap %d %d' % (W // 2, H - 120 * DPI // 160))   # the Start button
     time.sleep(1.5)
     c = cpu_ms()
     time.sleep(max(0, secs - 1))
     used = (cpu_ms() - c) / max(1, secs - 1) / 10
     time.sleep(2)
+<<<<<<< HEAD
     taps = [tuple(map(int, l.split('tap ')[1].split())) for l in adb('logcat', '-d', '-s', 'TapTarget').splitlines() if ' tap ' in l]
+=======
+    taps = [t for t in got_taps() if t[0] > since]
+>>>>>>> origin/main
     return taps, used
 
 
@@ -130,8 +177,13 @@ if not os.environ.get('ONLY_MEASURE'):
     check(all((t[3] >= 120) == (g == '1') for t, g in zip(taps, got)), 'spot 1 has its own press time: %s' % [t[3] for t in taps])
     # Stopping a fast run, with presses that come from the (emulated) hardware like a real finger's
     def still_taps():
+<<<<<<< HEAD
         time.sleep(1); adb('logcat', '-c'); time.sleep(1.5)
         return adb('logcat', '-d', '-s', 'TapTarget').count(' tap ')
+=======
+        time.sleep(1); since = uptime(); time.sleep(1.5)
+        return len([t for t in got_taps() if t[0] > since])
+>>>>>>> origin/main
     run(1, mode=0, interval=10, pressMs=10)
     check(still_taps() > 20, 'a run without an end goes on')
     volume_down()
