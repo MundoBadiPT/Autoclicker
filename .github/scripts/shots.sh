@@ -2,6 +2,7 @@ P=com.mundobadipt.autoclicker
 adb install -r TapTarget.apk; adb install -r Autoclicker-Android.apk; adb shell am start -W -n $P/.MainActivity; sleep 3
 cat > dbg.py <<'PY'
 import time
+import subprocess
 src=open('.github/scripts/android_taps.py').read().split("print('== taps")[0]; exec(src)
 print('ok  ', input_device('ABS_MT_POSITION_X')); print('ok  ', input_device('KEY_VOLUMEDOWN')[0])
 print('ok  devices', [ (d.split()[1], d.split('name:')[1].split('\n')[0]) for d in sh('getevent -pl').split('add device')[1:]])
@@ -14,3 +15,4 @@ for name,go in [('finger',lambda: finger(44*DPI//160,H//5+64*DPI//160)),('input 
     print('ok  ', [x for x in sh('dumpsys window windows').splitlines() if 'autoclicker' in x and 'Window #' in x][:5])
 PY
 python3 dbg.py
+adb shell dumpsys accessibility | grep -E 'label=|services' | cut -c1-200 | sed 's/^/ok  /'

@@ -54,6 +54,16 @@ def finger(x, y):
     sh(' ; '.join('sendevent %s %s' % (dev, e) for e in down) + ' ; sleep 0.15 ; ' + ' ; '.join('sendevent %s %s' % (dev, e) for e in up))
 
 
+def focus(): return ' '.join(l for l in sh('dumpsys window').splitlines() if 'mCurrentFocus' in l)
+
+
+def wait_for(what, ready):
+    for _ in range(40):
+        if ready(): return
+        time.sleep(0.5)
+    print('waited too long for ' + what)
+
+
 def run(secs, **data):
     """Starts the app with these settings, presses Start over the test app, and returns the taps it got."""
     sh('am force-stop ' + P)
@@ -70,11 +80,12 @@ def run(secs, **data):
     time.sleep(1)
     sh('settings put secure enabled_accessibility_services %s/%s.ClickService' % (P, P))
     sh('settings put secure accessibility_enabled 1')
-    time.sleep(2)
+    wait_for('the service', lambda: 'Service[label=Autoclicker' in sh('dumpsys accessibility'))
     sh('am start -W -n com.mundobadipt.target/.Target')
-    time.sleep(1)
+    wait_for('the test app', lambda: 'com.mundobadipt.target' in focus())
     sh('am start -W -n %s/.MainActivity' % P)
-    time.sleep(3)
+    wait_for('Autoclicker', lambda: P in focus())
+    time.sleep(1.5)   # until it's drawn
     adb('logcat', '-c')
     sh('input tap %d %d' % (W // 2, H - 120 * DPI // 160))   # the Start button
     time.sleep(1.5)
