@@ -677,18 +677,19 @@ namespace AC
             int W = ClientSize.Width, H = ClientSize.Height;
             if (W <= 0 || H <= 0 || List == null || hint == null) return;   // still being built
             int m = S(20), top = S(16), bh = S(44);
-            title.SetBounds(m, top, S(190), S(24));
-            NameLabel.SetBounds(m, top + S(24), S(260), S(20));
             int x = W - m;
             Func<int, Control, int> right = (w, c) => { x -= w; c.SetBounds(x, top, w, bh); x -= S(8); return x; };
-            right(S(100), BtnClose);
+            bool tight = W < S(1100);   // on a small screen the buttons leave room for the title
+            right(S(tight ? 84 : 100), BtnClose);
             right(S(48), BtnMax);
-            right(S(150), BtnAdd);
-            right(S(156), BtnRecord);
-            right(S(96), BtnMore);
-            right(S(120), BtnShow);
+            right(S(tight ? 132 : 150), BtnAdd);
+            right(S(tight ? 138 : 156), BtnRecord);
+            right(S(tight ? 84 : 96), BtnMore);
+            right(S(tight ? 104 : 120), BtnShow);
             right(S(48), BtnRedo);
             right(S(48), BtnUndo);
+            title.SetBounds(m, top, Math.Min(S(190), x - m), S(24));
+            NameLabel.SetBounds(m, top + S(24), Math.Min(S(260), x - m), S(20));
 
             int listW = Math.Max(S(540), (int)(W * 0.40));
             int mapW = W - 2 * m - S(16) - listW;

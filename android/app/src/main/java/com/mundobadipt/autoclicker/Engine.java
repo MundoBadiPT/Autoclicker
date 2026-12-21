@@ -3,6 +3,7 @@ package com.mundobadipt.autoclicker;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
+import android.graphics.Point;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -183,9 +184,6 @@ final class Engine {
 
     private Taps.Source clicks(Store s) {
         Taps.Click c = new Taps.Click();
-        int[] pt = svc.clickSpot(s);
-        c.x = pt[0]; c.y = pt[1];
-        c.maxX = svc.screenW(); c.maxY = svc.screenH();
         c.press = s.tapType == 2 ? s.holdMs : s.tapType == 1 ? s.pressMs * 2 + DOUBLE_GAP_MS : s.pressMs;
         c.interval = s.intervalMs(); c.extra = s.randomMs; c.spread = s.spread;
         c.limit = s.stopMode == 1 ? s.stopCount : 0;
@@ -211,8 +209,21 @@ final class Engine {
             q.spots.add(t);
         }
         q.extra = s.randomMs; q.spread = s.spread; q.rounds = s.seqRounds; q.gap = s.seqGap; q.order = s.seqOrder;
-        q.maxX = svc.screenW(); q.maxY = svc.screenH();
         return q;
+    }
+
+    /** The phone may have been turned: taps stay on the screen, and without a picked spot in the middle of it. */
+    private void fitScreen() {
+        Point size = svc.screen();
+        if (source instanceof Taps.Click) {
+            Taps.Click c = (Taps.Click) source;
+            int[] pt = svc.clickSpot(cfg);
+            c.x = pt[0]; c.y = pt[1];
+            c.maxX = size.x; c.maxY = size.y;
+        } else {
+            Taps.Sequence q = (Taps.Sequence) source;
+            q.maxX = size.x; q.maxY = size.y;
+        }
     }
 
     /** Click and Sequence mode: sends the next pack of taps (often just one). */
@@ -224,6 +235,7 @@ final class Engine {
             left = cfg.stopSecs * 1000L - elapsed();
             if (left <= 0) { stop("Done: " + cfg.stopSecs + " s, " + taps + " taps"); return; }
         }
+        fitScreen();
         Taps.Pack p = Taps.pack(source, ahead, left);
         if (p == null) {
             if (!click) { int n = ((Taps.Sequence) source).round + 1; stop("Done: " + n + (n == 1 ? " round" : " rounds")); }
@@ -263,7 +275,7 @@ final class Engine {
         long ms = elapsed();
         if (ms < 1000 || taps < 5) return "";
         double a = taps * 1000.0 / ms;
-        return a < 1 ? "" : "\n" + (a < 10 ? Math.round(a * 10) / 10.0 : Math.round(a)) + "/s";
+        return a < 1 ? "" : "\n" + (a < 9.95 ? String.valueOf(Math.round(a * 10) / 10.0) : String.valueOf(Math.round(a))) + "/s";
     }
 
     private void stepMacro() {

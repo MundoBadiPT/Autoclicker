@@ -1,12 +1,12 @@
 # Android guide
 
-Autoclicker for Android (version 1.4.0) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
+Autoclicker for Android (version 1.5.0) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
 
 ## The five tabs
 
 | Tab | What it's for |
 | --- | --- |
-| **Click** | Tap one spot over and over |
+| **Click** | Tap one spot, or all over an area |
 | **Sequence** | Tap a list of spots in order |
 | **Macro** | Record or build steps: taps, holds, swipes, waits and buttons |
 | **Picture** | Tap a button wherever it shows up on screen (Android 11+) |
@@ -15,16 +15,17 @@ Autoclicker for Android (version 1.4.0) brings the Windows app's ideas to your p
 ## Click mode
 
 1. **Where to tap:** tap **◎ Pick spot on screen**, then tap the spot. Drag to fine-tune. (Not picked yet? It taps the middle of the screen.)
-2. **Tap every:** the wait between taps, in ms, seconds or minutes. **Random extra wait** adds up to that many ms to each wait.
-3. **Tap type:** **Tap**, **Double tap** or **Hold**. **Press time** is how long each tap touches the screen (some games need 30 ms or more).
+   Or choose **An area**, tap **▢ Pick area on screen** and drag a box. It taps all over it: **Random**, **Row by row** or **Zigzag**. It never taps its own panel.
+2. **Tap every:** the wait between taps, in ms, seconds or minutes. **Random extra wait** adds up to that many ms to each wait. **Take breaks** taps a few times, rests, and goes on.
+3. **Tap type:** **Tap**, **Double tap** or **Hold**. **Press time** is how long each tap touches the screen (some games need 30 ms or more). A shorter press time allows faster taps: the line under **Tap every** shows the real speed.
 4. **Random spread:** each tap lands up to this many pixels from the spot, so it looks more human.
 5. **Stop after:** **Never**, a number of **Taps**, or a **Time**.
 
 ## Sequence mode
 
 1. Tap **◎ Add or move spots on screen**, then tap to add spots in order. Drag a spot to move it.
-2. Open a spot to set its **Wait after this tap** and **Times in a row**, move it **Up** or **Down**, or turn it off (off spots are skipped).
-3. Set **Rounds** (**Forever** or a number) and the **Pause between rounds**.
+2. Open a spot to set its **Wait after this tap** and **Times in a row**, **Once every** so many rounds, and its own **Press time** (500 ms or more holds). Move it **Up** or **Down**, or turn it off (off spots are skipped).
+3. Set **Rounds** (**Forever** or a number), the **Order** (**In order**, **Shuffle** or **There and back**) and the **Pause between rounds**.
 
 ## Macro mode
 
@@ -82,7 +83,7 @@ The panel sits over your game so you never need to switch apps.
 
 | Button | What it does |
 | --- | --- |
-| **▶ / ■** | Start right away / stop |
+| **▶ / ■** | Start right away / stop (as soon as you touch it) |
 | **● Click, ⋯ Sequence, ≡ Macro, ▣ Picture** | Pick the mode |
 | **◎ Spots** / **▣ Capture** | Add or move spots on screen, or capture a picture in Picture mode |
 | **⌂ App** | Open Autoclicker |
