@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Autoclicker</string>
     <string name="service_summary">Taps, swipes, macros and picture finding for you</string>
-    <string name="service_description">Autoclicker uses this to tap and swipe on the screen for you, and to show its floating panel over other apps. In Picture mode it also looks at the screen to find the pictures you captured; screenshots are checked on your phone and never saved or sent. It does not read what you type. While a run is going, pressing Volume Down stops it (you can turn this off in the app).</string>
+    <string name="service_description">Autoclicker uses this to tap and swipe on the screen for you, and to show its floating panel over other apps. In Picture mode, and for macro reactions, it also looks at the screen to find the pictures you captured; screenshots are checked on your phone and never saved or sent. It does not read what you type. While a run is going, pressing Volume Down stops it (you can turn this off in the app).</string>
 </resources>

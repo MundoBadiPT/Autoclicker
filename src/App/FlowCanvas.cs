@@ -1913,6 +1913,20 @@ namespace AC
             close.Pressed += (s, e) => Close();
         }
 
+        // "Stay on top" puts the app's window over everything, this one too: come along while you use it, and make
+        // room when you go to another app (your game must not end up behind the graph)
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            if (Owner != null && Owner.TopMost && !TopMost) { TopMost = true; BringToFront(); }
+        }
+
+        protected override void OnDeactivate(EventArgs e)
+        {
+            base.OnDeactivate(e);
+            if (TopMost && IsHandleCreated) BeginInvoke(new Action(() => { if (!IsDisposed && ActiveForm == null) TopMost = false; }));
+        }
+
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
