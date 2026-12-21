@@ -397,7 +397,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
     private void showSpots(boolean on) {
         remove(spotsView);
         spotsView = null;
-        if (!on || !store.showSpots) return;
+        if (!on || !store.showSpots || engine.watching()) return;   // circles could hide a picture it looks for
         spotsView = new SpotsView(this);
         List<int[]> pts = runSpots();
         for (int i = 0; i < pts.size(); i++) spotsView.points.add(pts.get(i));
@@ -467,8 +467,16 @@ public final class ClickService extends AccessibilityService implements Engine.L
 
     // ---------- capturing a picture (Picture mode) ----------
 
-    /** Takes a screenshot, lets you box the thing to find, and saves it as a new picture. */
-    void capturePicture(boolean returnToApp) {
+    interface PicDone { void done(Store.Pic p); }
+
+    void capturePicture(boolean returnToApp) { capturePicture(returnToApp, null); }
+
+    /**
+     * Takes a screenshot, lets you box the thing to find, and saves it as a new picture. For a reaction (forReaction isn't
+     * null) the picture starts off in the Picture tab, so Picture mode doesn't tap it, and the Macro tab opens after.
+     */
+    void capturePicture(boolean returnToApp, PicDone forReaction) {
+        final int tab = forReaction != null ? Store.MODE_MACRO : Store.MODE_PICTURE;
         if (Build.VERSION.SDK_INT < 30) {
             Toast.makeText(this, "Picture mode needs Android 11 or newer.", Toast.LENGTH_LONG).show();
             return;
@@ -484,7 +492,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
                 Toast.makeText(this, err == ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS
                         ? "Android won't let Autoclicker see the screen yet. Turn Autoclicker off and on again in Accessibility settings."
                         : "Couldn't take a screenshot. Try again.", Toast.LENGTH_LONG).show();
-                if (returnToApp) openApp(Store.MODE_PICTURE);
+                if (returnToApp) openApp(tab);
                 return;
             }
             Point sc = screen();
@@ -494,16 +502,17 @@ public final class ClickService extends AccessibilityService implements Engine.L
                 if (retake) {
                     bmp.recycle();
                     Toast.makeText(this, "Taking a new screenshot in 3 s…", Toast.LENGTH_SHORT).show();
-                    h.postDelayed(() -> capturePicture(returnToApp), 2500);
+                    h.postDelayed(() -> capturePicture(returnToApp, forReaction), 2500);
                     return;
                 }
                 setFloatingVisible(true);
                 if (box != null) {
-                    String name = savePicture(bmp, box);
-                    Toast.makeText(this, name != null ? "Saved " + name : "Couldn't save the picture.", Toast.LENGTH_SHORT).show();
+                    Store.Pic pic = savePicture(bmp, box, forReaction != null);
+                    if (pic != null && forReaction != null) forReaction.done(pic);
+                    Toast.makeText(this, pic != null ? "Saved " + pic.name : "Couldn't save the picture.", Toast.LENGTH_SHORT).show();
                 }
                 bmp.recycle();
-                if (returnToApp || (box == null && store.backToApp)) openApp(Store.MODE_PICTURE);
+                if (returnToApp || (box == null && store.backToApp)) openApp(tab);
             });
             add(cropper, overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, true));
         }), 500);
@@ -515,8 +524,8 @@ public final class ClickService extends AccessibilityService implements Engine.L
         if (bubble != null) bubble.setVisibility(v);
     }
 
-    /** Saves the boxed part of the screenshot as a PNG and adds it to the Picture tab. Returns its name, or null. */
-    private String savePicture(Bitmap shot, android.graphics.Rect box) {
+    /** Saves the boxed part of the screenshot as a PNG and adds it to the Picture tab. Returns it, or null. */
+    private Store.Pic savePicture(Bitmap shot, android.graphics.Rect box, boolean forReaction) {
         Bitmap part = null;
         File f = new File(Store.picDir(this), "pic-" + System.currentTimeMillis() + ".png");
         try (OutputStream out = new FileOutputStream(f)) {
@@ -534,12 +543,13 @@ public final class ClickService extends AccessibilityService implements Engine.L
         p.file = f.getName();
         p.capW = shot.getWidth();
         p.capH = shot.getHeight();
+        p.off = forReaction;
         store.pics.add(p);
-        store.mode = Store.MODE_PICTURE;
+        if (!forReaction) store.mode = Store.MODE_PICTURE;
         store.save(this);
         updatePanel();
         tellUi();
-        return p.name;
+        return p;
     }
 
     // ---------- recorder ----------
