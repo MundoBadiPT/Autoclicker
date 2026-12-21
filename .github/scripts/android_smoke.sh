@@ -64,7 +64,7 @@ adb shell settings put secure accessibility_enabled 1
 sleep 4
 adb shell am start -W -n $P/.MainActivity; sleep 5
 DPI=$(adb shell wm density | grep -o '[0-9]*' | tail -1)
-adb shell input tap $((SW / 2)) $((SH - 138 * DPI / 160))   # the Start button
+adb shell input tap $((SW / 2)) $((SH - 120 * DPI / 160))   # the Start button
 sleep 16
 TAPS=$(adb shell cat $D/shared_prefs/autoclicker.xml | grep -o 'totalTaps&quot;:[0-9]*' | grep -o '[0-9]*$')
 echo "taps by the reaction: ${TAPS:-none}"
