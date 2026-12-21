@@ -110,6 +110,12 @@ namespace AC
             if (FlowShowing && IsHandleCreated) BeginInvoke(new Action(() => { if (flowDirty) RefreshFlow(); }));
         }
 
+        /// <summary>You just opened the Beta tab: its keys (G, K, arrows...) work right away, without clicking the graph first.</summary>
+        void FlowTakeKeys()
+        {
+            if (flowTab != null && cfg.Tab == TabFlow && pages[TabFlow].Visible) flowTab.Canvas.Focus();
+        }
+
         void RefreshFlow()
         {
             if (flowTab == null) return;

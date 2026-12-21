@@ -58,7 +58,7 @@ namespace AC
             add("Action", "Find in the macro", "find search steps macro", "search", () => { SelectTab(TabKeys); OpenFind(); });
             keys("Ctrl+F");
             add("Action", "Find a repeat and loop it", "loop finder repeat pattern shorten macro steps laps", "loop", () => { SelectTab(TabKeys); LoopTheRepeat(); });
-            Action<Action> graph = go => { SelectTab(TabFlow); BeginInvoke(go); };
+            Action<Action> graph = go => { SelectTab(TabFlow); FlowTakeKeys(); BeginInvoke(go); };
             add("Action", "Ghost run (play the macro without clicking)", "beta graph simulate simulation test try preview dry", "play", () => graph(() => FlowGhostRun(0)));
             add("Action", "Rewind the last run", "beta graph replay timeline history time travel what happened", "undo", () => graph(FlowRewind));
             add("Action", "Macro forecast", "beta graph predict per hour rounds time estimate slow never", "chart", () => graph(() => FlowShowCard(CardForecast)));
@@ -93,7 +93,7 @@ namespace AC
             for (int i = 0; i < tabNames.Length; i++)
             {
                 int t = i;
-                add("Tab", tabNames[i] + " tab", tabWords[i], "right", () => { SelectTab(t); FollowTab(t); });
+                add("Tab", tabNames[i] + " tab", tabWords[i], "right", () => { SelectTab(t); FollowTab(t); FlowTakeKeys(); });
                 keys("Ctrl+" + (i + 1));
             }
 

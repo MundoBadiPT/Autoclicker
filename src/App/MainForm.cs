@@ -740,6 +740,7 @@ namespace AC
                 FontPx = 11.5f
             }, 272, 52, 472, 40);
             tabs.Changed += (s, e) => { SelectTab(tabs.SelectedIndex); FollowTab(tabs.SelectedIndex); };
+            tabs.MouseUp += (s, e) => BeginInvoke(new Action(FlowTakeKeys));   // after the click picked the tab
             for (int i = 0; i < pages.Length; i++)
             {
                 pages[i] = Put(new Page(), 272, 104, 486, 408);
@@ -3222,7 +3223,7 @@ namespace AC
                 Keys k = keyData & Keys.KeyCode;
                 if (k == Keys.K && capturing == null && stepCap == null && !recording) { ShowQuickSearch(); return true; }
                 int t = k >= Keys.D1 && k <= Keys.D8 ? k - Keys.D1 : k >= Keys.NumPad1 && k <= Keys.NumPad8 ? k - Keys.NumPad1 : -1;
-                if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); FollowTab(t); return true; }
+                if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); FollowTab(t); FlowTakeKeys(); return true; }
                 if (capturing == null && stepCap == null)
                 {
                     // Ctrl + plus / minus / 0: app size, like in a browser
