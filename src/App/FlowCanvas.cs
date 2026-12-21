@@ -149,21 +149,6 @@ namespace AC
 
         public bool HasCounts { get { return maxCount > 0; } }
 
-        /// <summary>The wire a move went along (and the Start wire too when a new round began).</summary>
-        IEnumerable<KeyValuePair<FlowNode, int>> WiresOf(int from, int to)
-        {
-            if (graph == null) yield break;
-            var a = from < 0 ? graph.Find(FlowGraph.Start) : graph.Shown(from);
-            int k = graph.PortTo(a, to);
-            if (a == null || k < 0) yield break;
-            yield return new KeyValuePair<FlowNode, int>(a, k);
-            if (a.Step != FlowGraph.Start && a.Ports[k].Target == FlowGraph.End)
-            {
-                var s = graph.Find(FlowGraph.Start);
-                if (s != null && s.Ports.Count > 0) yield return new KeyValuePair<FlowNode, int>(s, 0);
-            }
-        }
-
         void MapHops()
         {
             wireCount.Clear();
@@ -172,7 +157,7 @@ namespace AC
             foreach (var kv in hopCounts)
             {
                 int from = (int)(kv.Key >> 32), to = (int)(kv.Key & 0xffffffffL);
-                foreach (var w in WiresOf(from, to))
+                foreach (var w in graph.PathTo(from, to))
                 {
                     int[] c;
                     if (!wireCount.TryGetValue(w.Key, out c)) wireCount[w.Key] = c = new int[w.Key.Ports.Count];
@@ -204,7 +189,7 @@ namespace AC
             if (node == null) return;
             var r = ToScreen(node.Box);
             var area = Free();
-            if (area.Contains(Rectangle.Round(r)) && !MiniRect().IntersectsWith(r)) return;
+            if (area.Contains(Rectangle.Round(r)) && !MiniRect().IntersectsWith(r) && !ScreenRect().IntersectsWith(r)) return;
             panX += area.Left + area.Width / 2f - (r.Left + r.Width / 2f);
             panY += area.Top + area.Height / 2f - (r.Top + r.Height / 2f);
             Invalidate();
@@ -276,6 +261,7 @@ namespace AC
         {
             var at = PointToClient(Cursor.Position);
             if (!ClientRectangle.Contains(at)) at = new Point(Width / 2, Height / 2);
+            if (CardRect().Contains(at)) { ScrollCard(delta); return; }
             ZoomAt(delta > 0 ? 1.15f : 1 / 1.15f, at);
         }
 
@@ -394,7 +380,8 @@ namespace AC
                         var b = ToScreen(to.In);
                         w.B = b;
                         float dx = b.X - a.X;
-                        if (dx >= 24 * K)
+                        if (dx >= 24 * K && Around(w, node, node.Out(k), to, false)) { }
+                        else if (dx >= 24 * K)
                         {
                             float c = Math.Max(30 * K, dx * 0.45f);
                             w.C1 = new PointF(a.X + c, a.Y); w.C2 = new PointF(b.X - c, b.Y);
@@ -420,6 +407,37 @@ namespace AC
                 }
         }
 
+        /// <summary>
+        /// A wire forward that would run behind the blocks in between (an If's "false", a loop's "done") goes around them
+        /// instead, so it never looks as if it came out of one of them. False: nothing is in the way.
+        /// </summary>
+        bool Around(Wire w, FlowNode node, PointF from, FlowNode to, bool vert)
+        {
+            var into = to.In;
+            float gap = vert ? into.Y - from.Y : into.X - from.X;
+            if (gap <= (vert ? graph.NodeH : graph.NodeW)) return false;
+            var way = vert
+                ? RectangleF.FromLTRB(Math.Min(from.X, into.X) - 2, from.Y + 1, Math.Max(from.X, into.X) + 2, into.Y - 1)
+                : RectangleF.FromLTRB(from.X + 1, Math.Min(from.Y, into.Y) - 2, into.X - 1, Math.Max(from.Y, into.Y) + 2);
+            float edge = float.MinValue;
+            foreach (var n in graph.Nodes)
+                if (n != node && n != to && n.Box.IntersectsWith(way)) edge = Math.Max(edge, vert ? n.Box.Right : n.Box.Bottom);
+            if (edge == float.MinValue) return false;
+            edge = Math.Max(edge, vert ? node.Box.Right : node.Box.Bottom);
+            if (vert)
+            {
+                float x = edge + graph.GapX * 0.3f, y1 = from.Y + graph.GapY * 0.3f, y2 = into.Y - graph.GapY * 0.35f;
+                w.Route = new[] { w.A, ToScreen(new PointF(from.X, y1)), ToScreen(new PointF(x, y1)), ToScreen(new PointF(x, y2)), ToScreen(new PointF(into.X, y2)), w.B };
+            }
+            else
+            {
+                float y = edge + graph.GapY * 0.3f, x1 = from.X + graph.GapX * 0.2f, x2 = into.X - graph.GapX * 0.35f;
+                w.Route = new[] { w.A, ToScreen(new PointF(x1, from.Y)), ToScreen(new PointF(x1, y)), ToScreen(new PointF(x2, y)), ToScreen(new PointF(x2, into.Y)), w.B };
+            }
+            w.C1 = w.A; w.C2 = w.B;
+            return true;
+        }
+
         /// <summary>Top to bottom: out of a block's bottom and into the next one's top.</summary>
         void VertWire(Wire w, FlowNode node, FlowNode to)
         {
@@ -427,7 +445,8 @@ namespace AC
             var b = ToScreen(to.In);
             w.B = b;
             float dy = b.Y - a.Y;
-            if (dy >= 24 * K)
+            if (dy >= 24 * K && Around(w, node, node.Out(w.Port), to, true)) { }
+            else if (dy >= 24 * K)
             {
                 float c = Math.Max(30 * K, dy * 0.45f);
                 w.C1 = new PointF(a.X, a.Y + c); w.C2 = new PointF(b.X, b.Y - c);
@@ -642,7 +661,7 @@ namespace AC
 
         FlowNode NodeAt(Point p)
         {
-            if (graph == null || !Area().Contains(p) || MiniRect().Contains(p) || CardRect().Contains(p)) return null;
+            if (graph == null || !Area().Contains(p) || MiniRect().Contains(p) || OnPanel(p)) return null;
             for (int i = graph.Nodes.Count - 1; i >= 0; i--)
                 if (ToScreen(graph.Nodes[i].Box).Contains(p)) return graph.Nodes[i];
             return null;
@@ -681,7 +700,7 @@ namespace AC
             downSwitch = downFold = FlowGraph.None;
             if (e.Button == MouseButtons.Right)
             {
-                if (map || CardRect().Contains(e.Location)) return;
+                if (map || OnPanel(e.Location)) return;
                 var hit = NodeAt(e.Location);
                 var at = PointToScreen(e.Location);
                 if (hit != null)
@@ -701,7 +720,7 @@ namespace AC
             }
             if (e.Button == MouseButtons.Middle) { drag = Drag.Pan; downPanX = panX; downPanY = panY; return; }
             if (e.Button != MouseButtons.Left) return;
-            if (BtnAt(e.Location) >= 0 || CardRect().Contains(e.Location)) return;
+            if (BtnAt(e.Location) >= 0 || OnPanel(e.Location)) return;
             if (MiniRect().Contains(e.Location)) { drag = Drag.Map; MapJump(e.Location); return; }
             if (hovWire != null && !ReadOnly && hovWire.From.Ports[hovWire.Port].InsertAt >= 0 && PlusRect(hovWire).Contains(e.Location)) return;
             if (!shift && !ctrlDown && StartLink(e.Location)) return;
@@ -755,7 +774,7 @@ namespace AC
             bool port = hb < 0 && PortAt(p, out pn, out pk);
             var hn = hb >= 0 ? null : NodeAt(p);
             int hf = hb >= 0 || hn != null ? -1 : FrameAt(p);
-            var hw = hb >= 0 || hn != null || hf >= 0 || port || CardRect().Contains(p) || !Area().Contains(p) || MiniRect().Contains(p) ? null : WireAt(p);
+            var hw = hb >= 0 || hn != null || hf >= 0 || port || OnPanel(p) || !Area().Contains(p) || MiniRect().Contains(p) ? null : WireAt(p);
             if (hw == null && hovWire != null && PlusRect(hovWire).Contains(p)) hw = hovWire;   // stay on the + you're reaching for
             if (hn != hovNode)
             {
@@ -937,8 +956,8 @@ namespace AC
             int b = BtnAt(e.Location);
             if (b >= 0 && b == BtnAt(downAt)) { PressBtn(b); return; }
             int cl = CardLineAt(e.Location);
-            if (cl >= 0) { PickNode(graph.Shown(card[cl].Step), true); return; }
-            if (CardRect().Contains(e.Location)) return;
+            if (cl >= 0) { if (card[cl].Click != null) card[cl].Click(); else PickNode(graph.Shown(card[cl].Step), true); return; }
+            if (OnPanel(e.Location)) return;
             if (hovWire != null && !ReadOnly)
             {
                 var port = hovWire.From.Ports[hovWire.Port];
@@ -969,13 +988,14 @@ namespace AC
         {
             base.OnMouseLeave(e);
             tipTimer.Stop();
+            if (hovLine >= 0) { hovLine = -1; Invalidate(); }
             if (drag == Drag.None && (hovWire != null || hovBtn >= 0 || hovNode != null || tipNode != null || hovFrame >= 0)) { hovWire = null; hovBtn = -1; hovNode = null; tipNode = null; hovFrame = -1; Invalidate(); }
         }
 
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
             base.OnMouseDoubleClick(e);
-            if (e.Button != MouseButtons.Left || map || CardRect().Contains(e.Location) || BtnAt(e.Location) >= 0 || !Area().Contains(e.Location) || MiniRect().Contains(e.Location)) return;
+            if (e.Button != MouseButtons.Left || map || OnPanel(e.Location) || BtnAt(e.Location) >= 0 || !Area().Contains(e.Location) || MiniRect().Contains(e.Location)) return;
             var n = NodeAt(e.Location);
             if (n != null)
             {
@@ -1088,7 +1108,7 @@ namespace AC
 
         RectangleF MiniRect()
         {
-            if (!ShowMini || graph == null || exporting) return RectangleF.Empty;
+            if (!ShowMini || graph == null || exporting || (card != null && !Big)) return RectangleF.Empty;   // no room for both in the small window
             var a = Area();
             float w = Theme.SF(Big ? 240 : 168), h = Theme.SF(Big ? 150 : 104);
             if (a.Width < w * 2.2f || a.Height < h * 2.3f) return RectangleF.Empty;   // too small to be of use
@@ -1196,6 +1216,7 @@ namespace AC
                 }
                 DrawLink(g);
                 DrawMini(g);
+                DrawScreen(g);
                 DrawLegend(g);
                 if (tipNode != null && drag == Drag.None) DrawTip(g, tipNode);
             }
@@ -1238,7 +1259,7 @@ namespace AC
                 for (int i = 0; i < frames.Count; i++) DrawFrame(g, frames[i], i);
                 var wires = Wires().ToList();
                 foreach (var w in wires) DrawWire(g, w);
-                if (!exporting) DrawTrail(g, wires);
+                if (!exporting || exportTrail) DrawTrail(g, wires);
                 foreach (var node in graph.Nodes) DrawNode(g, node);
                 foreach (var w in wires) DrawPortLabel(g, w);
             }
@@ -1311,8 +1332,11 @@ namespace AC
                 int age = unchecked(now - h.At);
                 if (age < 0 || age > TrailMs) continue;
                 float a = 1f - age / (float)TrailMs;
-                foreach (var kv in WiresOf(h.From, h.To))
+                var way = graph.PathTo(h.From, h.To);
+                float dot = age / (float)DotMs * way.Count;   // the dot takes them one after the other
+                for (int leg = 0; leg < way.Count; leg++)
                 {
+                    var kv = way[leg];
                     var w = wires.FirstOrDefault(x => x.From == kv.Key && x.Port == kv.Value);
                     if (w == null) continue;
                     using (var pen = new Pen(Theme.Fade(Theme.Accent2, 0.75f * a), Math.Max(3f, 7f * Math.Min(1.4f, K))))
@@ -1321,9 +1345,9 @@ namespace AC
                         if (w.Route != null) using (var path = RoundRoute(w.Route, 12 * K)) g.DrawPath(pen, path);
                         else g.DrawBezier(pen, w.A, w.C1, w.C2, w.B);
                     }
-                    if (i == hopTrail.Length - 1 && age < DotMs)
+                    if (i == hopTrail.Length - 1 && (int)dot == leg)
                     {
-                        var q = Bez(w, age / (float)DotMs);
+                        var q = Bez(w, dot - leg);
                         float d = Math.Max(6f, 11f * K);
                         using (var b = new SolidBrush(Color.White)) g.FillEllipse(b, q.X - d / 2, q.Y - d / 2, d, d);
                         using (var pen = new Pen(Theme.Accent2, Math.Max(1.5f, 2.5f * K))) g.DrawEllipse(pen, q.X - d / 2, q.Y - d / 2, d, d);
@@ -1347,7 +1371,19 @@ namespace AC
                 float pw = w.From.Box.Width / Math.Max(1, w.From.Ports.Count) * K;
                 r = new RectangleF(w.A.X + 5 * K, w.A.Y + 2 * K, Math.Max(40 * K, pw - 6 * K), 15 * K);
             }
-            else r = new RectangleF(w.A.X + 6 * K, w.A.Y - 17 * K, graph.GapX * K + 40 * K, 15 * K);
+            else
+            {
+                r = new RectangleF(w.A.X + 6 * K, w.A.Y - 17 * K, graph.GapX * K + 40 * K, 15 * K);
+                // it has the gap between two blocks: a long one gets shorter, then smaller, before it runs into the next block
+                float room = (graph.GapX - 8) * K, wide = g.MeasureString(label, f).Width;
+                if (wide > room)
+                {
+                    if (label.StartsWith("option ", StringComparison.Ordinal)) label = label.Substring(7);
+                    label = label.Replace("  ·  ", " · ");
+                    wide = g.MeasureString(label, f).Width;
+                    if (wide > room) f = Fz(10f * Math.Max(0.78f, room / wide), K, true);
+                }
+            }
             float alpha = w.From.Off ? 0.5f : 1f;
             if (findQ.Length > 0) alpha *= 0.5f;
             if (cnt > 0)
@@ -1392,6 +1428,9 @@ namespace AC
             bool problem = node.Problem.Length > 0;
             Color main;                            // its kind's color, or what the lens says
             string under = LensOf(node, out main);
+            FlowMark mark;
+            bool marked = Marks.TryGetValue(node.Step, out mark) && node.IsStep && !map && !exporting;
+            if (marked) under = mark.Words;
 
             if (isActive)
             {
@@ -1476,7 +1515,12 @@ namespace AC
                 using (var b = new SolidBrush(Theme.Fade(ToneColor(node, node.Ports[k]), a))) g.FillRectangle(b, po.X - d / 2, po.Y - d / 2, d, d);
             }
             string guess;
-            if (under != null) DrawUnder(g, node, r, under, main, dim ? a : 1f);
+            if (marked)
+            {
+                using (var pen = new Pen(mark.Color, Math.Max(2f, 3f * K))) g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+                DrawUnder(g, node, r, under, mark.Color, dim ? a : 1f);
+            }
+            else if (under != null) DrawUnder(g, node, r, under, main, dim ? a : 1f);
             else if (node.IsStep && !map && !exporting && Guesses.TryGetValue(node.Step, out guess)) DrawUnder(g, node, r, guess, Theme.Faint, a);
             DrawPause(g, node, r);
             // a problem: a red badge on the corner
@@ -1640,35 +1684,9 @@ namespace AC
             k = Math.Min(k, Math.Min(maxSide / (b.Width + 2 * pad), maxSide / (b.Height + 2 * pad)));
             k = Math.Max(0.4f, k);
             int w = (int)Math.Ceiling((b.Width + 2 * pad) * k), h = (int)Math.Ceiling((b.Height + 2 * pad + 30) * k);
-            var oz = z; var opx = panX; var opy = panY; var oTip = tipNode; var oHov = hovNode; var oWire = hovWire;
-            int oPick = picked, oActive = active;
-            var oSel = sel.ToList();
-            var bmp = new Bitmap(Math.Max(10, w), Math.Max(10, h));
-            try
-            {
-                exporting = true;
-                exportArea = new Rectangle(0, 0, bmp.Width, bmp.Height);
-                tipNode = null; hovNode = null; hovWire = null;
-                picked = FlowGraph.None; active = FlowGraph.None; sel.Clear();   // the picture shows the macro, not what's picked
-                z = k / Theme.Scale;
-                panX = (pad - b.X) * k;
-                panY = (pad + 30 - b.Y) * k;
-                using (var g = Graphics.FromImage(bmp))
-                {
-                    Theme.Hi(g);
-                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                    Scene(g, exportArea, false);
-                    Theme.DrawText(g, "Autoclicker  ·  macro graph", Fz(12f, k, true), Theme.Muted, new RectangleF(pad * k * 0.5f, 6 * k, w, 22 * k), StringAlignment.Near);
-                }
-            }
-            finally
-            {
-                exporting = false;
-                z = oz; panX = opx; panY = opy; tipNode = oTip; hovNode = oHov; hovWire = oWire;
-                picked = oPick; active = oActive;
-                foreach (int x in oSel) sel.Add(x);
-            }
-            return bmp;
+            // the picture shows the macro, not what's picked
+            return Render(w, h, k, (pad - b.X) * k, (pad + 30 - b.Y) * k, FlowGraph.None, g =>
+                Theme.DrawText(g, "Autoclicker  ·  macro graph", Fz(12f, k, true), Theme.Muted, new RectangleF(pad * k * 0.5f, 6 * k, w, 22 * k), StringAlignment.Near));
         }
 
         protected override void WndProc(ref Message m)
@@ -1894,6 +1912,24 @@ namespace AC
         public readonly FlowView View = new FlowView { RightGap = 0 };
         readonly TextLabel title = new TextLabel { TextFont = Theme.F(15f, true), Text = "Macro graph", Align = StringAlignment.Near };
         readonly PillButton close = new PillButton { Text = "Close", FontPx = 13f };
+        readonly TextLabel say = new TextLabel { TextFont = Theme.F(13f, true), Color = Theme.Accent2, Align = StringAlignment.Near };
+        readonly Timer sayTimer = new Timer();
+
+        /// <summary>A short message next to the title (the app's own window is behind this one).</summary>
+        public void Say(string text, int ms)
+        {
+            say.Text = text ?? "";
+            say.Invalidate();
+            sayTimer.Stop();
+            sayTimer.Interval = Math.Max(500, ms);
+            sayTimer.Start();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { sayTimer.Stop(); sayTimer.Dispose(); }
+            base.Dispose(disposing);
+        }
 
         public FlowForm(Form owner)
         {
@@ -1909,7 +1945,8 @@ namespace AC
             Owner = owner;
             Bounds = Screen.FromControl(owner).WorkingArea;
             View.Canvas.Big = true;
-            foreach (Control c in new Control[] { title, close, View }) { c.BackColor = Theme.Bg; Controls.Add(c); }
+            sayTimer.Tick += (s, e) => { sayTimer.Stop(); say.Text = ""; say.Invalidate(); };
+            foreach (Control c in new Control[] { title, say, close, View }) { c.BackColor = Theme.Bg; Controls.Add(c); }
             close.Pressed += (s, e) => Close();
         }
 
@@ -1933,7 +1970,8 @@ namespace AC
         {
             base.OnLayout(e);
             int m = Theme.S(20);
-            title.Bounds = new Rectangle(m, Theme.S(12), Theme.S(300), Theme.S(36));
+            title.Bounds = new Rectangle(m, Theme.S(12), Theme.S(130), Theme.S(36));
+            say.Bounds = new Rectangle(title.Right + Theme.S(10), Theme.S(12), Math.Max(10, ClientSize.Width - m - Theme.S(110) - title.Right - Theme.S(10)), Theme.S(36));
             close.Bounds = new Rectangle(ClientSize.Width - m - Theme.S(100), Theme.S(12), Theme.S(100), Theme.S(36));
             View.Bounds = new Rectangle(m, Theme.S(58), ClientSize.Width - 2 * m, ClientSize.Height - Theme.S(58) - Theme.S(14));
         }

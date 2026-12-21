@@ -1211,7 +1211,7 @@ namespace AC
                     var st = steps[idx];
                     current = frames.Count == 0 ? idx : callAt;
                     liveTop = frames.Count == 0;
-                    if (frames.Count == 0) Hop(idx, st);
+                    if (frames.Count == 0) Hop(idx, steps, shape);
                     stepFailed = false;   // inside another macro: show the step that plays it
                     stepNote = null;
                     var pp = pausePoints;

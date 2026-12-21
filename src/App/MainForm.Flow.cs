@@ -159,15 +159,9 @@ namespace AC
         /// <summary>The graphs were built again: the lens, the forecast and the timeline go back on them.</summary>
         void FlowAfterDraw()
         {
-            if (flowMapOn) { foreach (var v in FlowViews()) { v.Canvas.SetLive(-1, null); v.Canvas.SetCard(null, null); } return; }
+            if (flowMapOn) { foreach (var v in FlowViews()) { v.Canvas.SetLive(-1, null); v.Canvas.SetCard(0, null); } return; }
             FlowApplyLens(true);
-            if (flowForecast != null)
-            {
-                flowForecast = FlowForecast.Run(ResolvedCopy(cfg.Steps), FlowSimOptions(), 300, 80);
-                var lines = FlowForecastLines(flowForecast);
-                foreach (var v in FlowViews()) v.Canvas.SetCard("Forecast", lines);
-            }
-            else foreach (var v in FlowViews()) v.Canvas.SetCard(null, null);
+            FlowRefreshCard(false);
             FlowShowPlayer(false);
         }
 
@@ -616,6 +610,7 @@ namespace AC
             if (own.Count > 0) m.Items.Add(FlowBlueprintMenu(insertAt >= 0 ? "My blueprint on this wire" : "My blueprint at the end", own, where));
             m.Items.Add(new ToolStripSeparator());
             if (flowLastRun != null) m.Items.Add(LItem("Rewind the last run", FlowRewind));
+            if (flowPlay != null) m.Items.Add(LItem("Save this run as a GIF...", FlowSaveGif));
             m.Items.Add(LItem("Pick all blocks   (Ctrl+A)", () => FlowSelChanged(Enumerable.Range(0, cfg.Steps.Count).Where(k => v.Canvas.Graph != null && v.Canvas.Graph.Find(k) != null).ToList())));
             m.Items.Add(LItem("Fold all blocks", () => FlowFoldAll(true)));
             m.Items.Add(LItem("Open all blocks", () => FlowFoldAll(false), flowFold.Count > 0));
@@ -642,6 +637,7 @@ namespace AC
             m.Items.Add(LItem(Check(cfg.FlowMini, "Mini map   (M)"), () => { cfg.FlowMini = !cfg.FlowMini; cfg.Save(); FlowApplyView(); }));
             m.Items.Add(LItem(Check(cfg.FlowSnap, "Snap to grid and line up blocks (Alt: off)"), () => { cfg.FlowSnap = !cfg.FlowSnap; cfg.Save(); FlowApplyView(); }));
             m.Items.Add(LItem(Check(cfg.FlowPics, "Pictures, colors and spots on blocks"), () => { cfg.FlowPics = !cfg.FlowPics; cfg.Save(); RedrawFlowGraphs(); }));
+            m.Items.Add(LItem(Check(v.Canvas.ScreenOn, "Screen view while a ghost run plays   (S)"), () => FlowSwitchScreen(v)));
             m.Items.Add(LItem(Check(cfg.FlowReplay, "Show the timeline after each run"), () => { cfg.FlowReplay = !cfg.FlowReplay; cfg.Save(); }));
             if (flowPauses.Count > 0) m.Items.Add(LItem("Remove all pause points (" + flowPauses.Count + ")", () => { flowPauses.Clear(); SaveFlowPlaces(); FlowMarks(); }));
             m.Items.Add(new ToolStripSeparator());
@@ -860,7 +856,7 @@ namespace AC
             var steps = cfg.Steps;
             if (!ReferenceEquals(flowPosList, steps) || flowSlot != cfg.CurSlot)
             {
-                flowPos.Clear(); flowPosV.Clear(); flowFold.Clear(); flowFrames.Clear(); flowSel.Clear(); flowPauses.Clear(); flowGuess.Clear(); flowSeenPct.Clear(); flowSeenMs.Clear();
+                flowPos.Clear(); flowPosV.Clear(); flowFold.Clear(); flowFrames.Clear(); flowSel.Clear(); flowPauses.Clear(); flowGuess.Clear(); flowSeenPct.Clear(); flowSeenMs.Clear(); flowGoal = ""; flowBase = null;
                 flowPosList = steps;
                 LoadFlowPlaces(cfg.FlowPos[cfg.CurSlot], steps, flowPos);
                 LoadFlowMeta(cfg.FlowMeta[cfg.CurSlot], steps);
@@ -873,6 +869,18 @@ namespace AC
         void FlowCarryMarks(List<MacroStep> old, List<MacroStep> now)
         {
             if (!ReferenceEquals(flowPosList, old) || flowSlot != cfg.CurSlot) return;
+            FlowCarry(old, now);
+            flowPosList = now;
+        }
+
+        /// <summary>The macro's steps are about to be replaced by other copies (in the same list): what you marked goes along.</summary>
+        void FlowStepsReplaced(List<MacroStep> now)
+        {
+            if (ReferenceEquals(flowPosList, cfg.Steps) && flowSlot == cfg.CurSlot) FlowCarry(cfg.Steps.ToList(), now);
+        }
+
+        void FlowCarry(List<MacroStep> old, List<MacroStep> now)
+        {
             var to = MatchSteps(old, now);
             MacroStep n;
             foreach (var d in new[] { flowPos, flowPosV }) CarryMarks(d, to);
@@ -886,7 +894,6 @@ namespace AC
             foreach (var f in flowFrames) f.Steps = f.Steps.Where(to.ContainsKey).Select(s => to[s]).ToList();
             flowFrames.RemoveAll(f => f.Steps.Count == 0);
             flowSel.Clear();
-            flowPosList = now;
         }
 
         static void CarryMarks<T>(Dictionary<MacroStep, T> d, Dictionary<MacroStep, MacroStep> to)
@@ -897,41 +904,11 @@ namespace AC
             foreach (var kv in had) if (to.TryGetValue(kv.Key, out n)) d[n] = kv.Value;
         }
 
-        /// <summary>Which step of a macro is which in a changed copy of it: the same ones in the same order, then ones that moved, then ones that were edited.</summary>
+        /// <summary>Which step of a macro is which in a changed copy of it: the same ones, then ones that moved, then ones that were edited.</summary>
         static Dictionary<MacroStep, MacroStep> MatchSteps(List<MacroStep> old, List<MacroStep> now)
         {
-            var map = new Dictionary<MacroStep, MacroStep>();
             Func<MacroStep, string> key = s => Settings.StepsText(new List<MacroStep> { s });
-            var a = old.Select(key).ToArray();
-            var b = now.Select(key).ToArray();
-            // the longest run of steps both have in the same order
-            var len = new int[a.Length + 1, b.Length + 1];
-            for (int i = a.Length - 1; i >= 0; i--)
-                for (int j = b.Length - 1; j >= 0; j--)
-                    len[i, j] = a[i] == b[j] ? len[i + 1, j + 1] + 1 : Math.Max(len[i + 1, j], len[i, j + 1]);
-            var freeA = new List<int>(); var freeB = new List<int>();
-            int x = 0, y = 0;
-            while (x < a.Length || y < b.Length)
-            {
-                if (x < a.Length && y < b.Length && a[x] == b[y]) map[old[x++]] = now[y++];
-                else if (y >= b.Length || (x < a.Length && len[x + 1, y] >= len[x, y + 1])) freeA.Add(x++);
-                else freeB.Add(y++);
-            }
-            foreach (int i in freeA.ToList())
-            {
-                int j = freeB.FindIndex(k => b[k] == a[i]);
-                if (j < 0) continue;
-                map[old[i]] = now[freeB[j]];
-                freeA.Remove(i); freeB.RemoveAt(j);
-            }
-            foreach (int i in freeA)
-            {
-                int j = freeB.FindIndex(k => now[k].Kind == old[i].Kind);
-                if (j < 0) continue;
-                map[old[i]] = now[freeB[j]];
-                freeB.RemoveAt(j);
-            }
-            return map;
+            return FlowDiff.Match(old.Select(key).ToArray(), now.Select(key).ToArray(), (i, j) => old[i].Kind == now[j].Kind).ToDictionary(kv => old[kv.Key], kv => now[kv.Value]);
         }
 
         static void LoadFlowPlaces(string text, List<MacroStep> steps, Dictionary<MacroStep, PointF> into)
@@ -969,7 +946,7 @@ namespace AC
             return string.Join(";", parts);
         }
 
-        /// <summary>"count|f=1,5|v=3:10,20;4:0,5|b=2|w=4:80|g=title~color~1,2,3|g=..." (title in base64; b: pause points, w: how often ghost runs say yes). Only used while the macro still has that many steps.</summary>
+        /// <summary>"count|f=1,5|v=3:10,20;4:0,5|b=2|w=4:80|g=title~color~1,2,3|g=..." (title in base64; b: pause points, w: how often ghost runs say yes, q: the goal in base64). Only used while the macro still has that many steps.</summary>
         void LoadFlowMeta(string text, List<MacroStep> steps)
         {
             if (string.IsNullOrEmpty(text)) return;
@@ -999,6 +976,7 @@ namespace AC
                         int i, pct;
                         if (f.Length == 2 && int.TryParse(f[0], NumberStyles.Integer, I, out i) && int.TryParse(f[1], NumberStyles.Integer, I, out pct) && i >= 0 && i < steps.Count) flowGuess[steps[i]] = pct;
                     }
+                else if (p.StartsWith("q=")) { try { flowGoal = Encoding.UTF8.GetString(Convert.FromBase64String(p.Substring(2))); } catch { flowGoal = ""; } }
                 else if (p.StartsWith("v=")) ReadPlaces(p.Substring(2), steps, flowPosV);
                 else if (p.StartsWith("g="))
                 {
@@ -1030,6 +1008,7 @@ namespace AC
             if (marks.Count > 0) meta.Add("b=" + string.Join(",", marks));
             var guess = steps.Select((x, i) => { int p; return flowGuess.TryGetValue(x, out p) ? i.ToString(I) + ":" + p.ToString(I) : null; }).Where(x => x != null).ToList();
             if (guess.Count > 0) meta.Add("w=" + string.Join(",", guess));
+            if (flowGoal.Length > 0) meta.Add("q=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(flowGoal)));
             string pv = WritePlaces(steps, flowPosV);
             if (pv.Length > 0) meta.Add("v=" + pv);
             foreach (var f in flowFrames)

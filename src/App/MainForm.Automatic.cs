@@ -25,6 +25,7 @@ namespace AC
             if (ClickEngine.IsRunning || recording) { Flash("Stop the run first"); return; }
             if (cfg.Slots[k].Count == 0) { Flash("\"" + cfg.SlotNames[k] + "\" has no steps yet"); return; }
             slotOverride = k;
+            startAlone = true;
             StartClicking(0);
             if (ClickEngine.IsRunning)
             {
@@ -127,6 +128,7 @@ namespace AC
                 rescueRunning = true;
                 rescueOnceNext = true;
                 slotOverride = cfg.StuckSlot;
+                startAlone = true;
                 StartClicking(0);
                 if (!ClickEngine.IsRunning) { rescueRunning = false; rescueOnceNext = false; }
                 return;
@@ -142,6 +144,7 @@ namespace AC
                 if (back == -2) return;
                 Log.Info("Rescue done, going on");
                 if (back >= 0) slotOverride = back;
+                startAlone = true;
                 StartClicking(0);
                 return;
             }

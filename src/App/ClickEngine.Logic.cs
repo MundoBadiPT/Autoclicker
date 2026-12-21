@@ -109,10 +109,9 @@ namespace AC
         }
 
         /// <summary>The macro you started moved on to step i (its own steps only, not ones played by Run macro).</summary>
-        static void Hop(int i, MacroStep st)
+        static void Hop(int i, MacroStep[] steps, Shape sh)
         {
-            if (!Mine) return;
-            if (st.Kind == StepKind.End || (st.Kind == StepKind.Branch && Logic.RT(st) != BranchType.ElseIf)) return;   // not blocks in the graph
+            if (!Mine || Logic.Passes(steps, sh, i)) return;
             lock (liveLock)
             {
                 long k = HopKey(hopPrev, i);

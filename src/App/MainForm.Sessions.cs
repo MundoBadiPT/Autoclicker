@@ -744,6 +744,7 @@ namespace AC
             Log.Info("Schedule: starting \"" + due.Name + "\"");
             LoadSession(due, false);
             TrayNote("Starting \"" + due.Name + "\"", "Scheduled for " + hm + ". " + Settings.KeyName(cfg.HkStart) + " stops it.");
+            startAlone = true;
             StartClicking(5000);   // a few seconds to see it coming
         }
 

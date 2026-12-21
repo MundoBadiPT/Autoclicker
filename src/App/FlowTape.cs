@@ -31,6 +31,10 @@ namespace AC
         public bool Ghost;          // a ghost run: nothing was clicked
         public int Slot = -1, StepCount;
         public int Dropped;         // the oldest moves were let go
+        // where the last change of each block and variable is, so one long move (Run macro of a macro that loops for
+        // hours) keeps only the newest one instead of growing for good
+        readonly Dictionary<int, int> lastNote = new Dictionary<int, int>();
+        readonly Dictionary<string, int> lastSet = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         public void Add(int step, double at, int round)
         {
@@ -44,19 +48,28 @@ namespace AC
         {
             int m = Moves.Count - 1;
             if (m < 0) { BaseNotes[step] = text ?? ""; return; }
-            Changes.Add(new Change { Move = Moves[m].Step == step ? m : m + 1, Step = step, Text = text ?? "" });
+            var c = new Change { Move = Moves[m].Step == step ? m : m + 1, Step = step, Text = text ?? "" };
+            int at;
+            if (lastNote.TryGetValue(step, out at) && Changes[at].Move == c.Move) { Changes[at] = c; return; }
+            lastNote[step] = Changes.Count;
+            Changes.Add(c);
         }
 
         public void Set(string name, double value)
         {
             if (Moves.Count == 0) { BaseVars[name] = value; return; }
-            Changes.Add(new Change { Move = Moves.Count - 1, Name = name, Value = value });
+            var c = new Change { Move = Moves.Count - 1, Name = name, Value = value };
+            int at;
+            if (lastSet.TryGetValue(name, out at) && Changes[at].Move == c.Move) { Changes[at] = c; return; }
+            lastSet[name] = Changes.Count;
+            Changes.Add(c);
         }
 
         void Trim()
         {
             Moves.RemoveRange(0, Cut);
             Dropped += Cut;
+            lastNote.Clear(); lastSet.Clear();   // their places move
             int k = 0;
             for (; k < Changes.Count && Changes[k].Move < Cut; k++)
             {
@@ -121,17 +134,37 @@ namespace AC
         }
 
         /// <summary>
-        /// Action and Whenever blocks don't run where they stand, only the steps inside do: they count as
-        /// reached when something inside them ran.
+        /// Rows the run passes without playing them: an Action or a Whenever ran as often as its first step did, and an
+        /// Else if was checked as often as nothing above it was true.
         /// </summary>
         public void FillOpeners(IList<MacroStep> st)
         {
             var sh = Logic.Build(st);
-            for (int i = 0; i < st.Count && i < Runs.Length; i++)
+            int n = Math.Min(st.Count, Runs.Length);
+            Func<int, int> first = row =>   // the first step in the part under a row (-1: nothing in it)
             {
-                if (!sh.IsOpener(i) || Runs[i] > 0) continue;
-                for (int k = i + 1; k < Math.Min(Runs.Length, sh.End[i]); k++)
-                    if (Runs[k] > Runs[i]) { Runs[i] = Runs[k]; RoundHits[i] = Math.Max(RoundHits[i], RoundHits[k]); }
+                int o = sh.Open[row];
+                int k = row + 1;
+                return o < 0 || k >= Math.Min(n, sh.End[o]) || sh.Open[k] == o ? -1 : k;
+            };
+            for (int i = 0; i < n; i++)
+            {
+                if (sh.IsOpener(i) && Logic.BT(st[i]) == BlockType.If)
+                {
+                    // an Else if is checked each time nothing above it was true
+                    int left = Runs[i], at = i;
+                    foreach (int b in sh.Br[i])
+                    {
+                        int f = first(at);
+                        if (f >= 0) left = Math.Max(0, left - Runs[f]);
+                        if (b >= n || Logic.RT(st[b]) != BranchType.ElseIf) break;
+                        Runs[b] = left; RoundHits[b] = Math.Min(left, RoundHits[i]);
+                        at = b;
+                    }
+                }
+                if (!sh.IsOpener(i) || (Logic.BT(st[i]) != BlockType.Action && Logic.BT(st[i]) != BlockType.Whenever)) continue;
+                int k = first(i);
+                if (k >= 0) { Runs[i] = Runs[k]; RoundHits[i] = RoundHits[k]; }   // its first step runs each time it does
             }
         }
     }
@@ -194,6 +227,9 @@ namespace AC
             return Speed <= 0 ? Math.Max(260, Math.Min(1200, d)) : d / Speed;
         }
 
+        /// <summary>How far the step at the head is (0-1).</summary>
+        public double Part { get { double s = ShowMs(At); return At < 0 ? 0 : s <= 0 ? 1 : Math.Min(1, shown / s); } }
+
         /// <summary>Where the head is, in the run's own time.</summary>
         public double Now
         {
@@ -218,6 +254,8 @@ namespace AC
 
         void Apply()
         {
+            // a ghost run still busy in another macro may have changed the newest ones since
+            while (applied > 0 && Sim != null && Tape.Changes[applied - 1].Move >= At - 1) applied--;
             for (; applied < Tape.Changes.Count && Tape.Changes[applied].Move <= At; applied++)
             {
                 var c = Tape.Changes[applied];

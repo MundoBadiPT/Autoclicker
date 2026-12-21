@@ -59,6 +59,8 @@ namespace AC
         public int StuckAt = -1;
         /// <summary>StuckAt is a Run macro step, and the macro it runs loops for good.</summary>
         public bool NoReturn;
+        /// <summary>It's in the middle of a round now (or ended there).</summary>
+        public bool MidRound { get { return Over || up.Count > 0 || c.Idx > 0; } }
         /// <summary>Clicks and key presses it would have made.</summary>
         public long Actions;
         public FlowTape Tape;
@@ -269,7 +271,7 @@ namespace AC
             {
                 subSteps = 0; subStart = Now;
                 mainAt = i;
-                if (st.Kind != StepKind.End && (st.Kind != StepKind.Branch || Logic.RT(st) == BranchType.ElseIf))
+                if (!Logic.Passes(c.St, c.Sh, i))
                 {
                     if (Tape != null) Tape.Add(i, Now, Rounds);
                     Stats.Hit(i, Rounds);
@@ -761,7 +763,7 @@ namespace AC
             var all = new List<double>();
             var gain = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             var stuck = new Dictionary<int, int>();
-            double time = 0, ended = 0; long acts = 0; int loops = 0, endCount = 0, gained = 0;
+            double time = 0, ended = 0; long acts = 0; int loops = 0, endCount = 0, gained = 0, partly = 0;
             for (int run = 0; run < 60 && f.Rounds < rounds && (run == 0 || sw.ElapsedMilliseconds < budgetMs); run++)
             {
                 var sim = new FlowSim(steps, opt, seed + run * 7919, false);
@@ -774,6 +776,7 @@ namespace AC
                 }
                 if (sim.Rounds == 0) sim.GiveUp();
                 f.Runs++;
+                if (sim.MidRound) partly++;
                 f.Rounds += sim.Rounds;
                 time += sim.Now; acts += sim.Actions;
                 all.AddRange(sim.RoundMs);
@@ -794,7 +797,7 @@ namespace AC
                 else { endCount++; ended += sim.Now; f.EndsBy = sim.EndText; }
             }
             f.Stats.Total = time;
-            f.Stats.Rounds = Math.Max(1, f.Rounds + (f.Rounds == 0 ? f.Runs : 0));
+            f.Stats.Rounds = Math.Max(1, f.Rounds + partly);   // rounds that ended halfway (a Stop) count for how often a block runs a round
             f.Stats.FillOpeners(steps);
             f.NeverEnds = loops > 0 && f.Rounds == 0;
             if (all.Count > 0) { f.AvgMs = all.Average(); f.MinMs = all.Min(); f.MaxMs = all.Max(); }
