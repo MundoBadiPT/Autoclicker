@@ -25,7 +25,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: t, path: t }
       - shell: pwsh
-        run: cd t; .\perf.ps1
+        run: |
+          cd t
+          Invoke-WebRequest https://github.com/MundoBadiPT/Autoclicker/releases/download/v1.52.0/Autoclicker-Portable.exe -OutFile old.exe -ErrorAction SilentlyContinue
+          Get-ChildItem *.exe | Select-Object Name, Length
+          New-Item -ItemType Directory old | Out-Null; if (Test-Path old.exe) { Move-Item old.exe old\Autoclicker.exe }
+          Write-Output "ok before"; .\perf.ps1 "$pwd\old\Autoclicker.exe"
+          Remove-Item -Recurse "$env:APPDATA\Autoclicker"
+          Write-Output "ok after"; .\perf.ps1 "$pwd\Autoclicker.exe"
 
   modes:
     needs: build

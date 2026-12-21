@@ -35,13 +35,15 @@ static class Modes {
   var h=Got().Where(x=>x.Contains(" ML ")).Select(x=>double.Parse(x.Split(' ')[0],System.Globalization.CultureInfo.InvariantCulture)).ToArray(); Check(h.Length>20&&h.Length<40&&h[h.Length-1]<t1+120,"holding F6 for 1.6 s: "+h.Length+" clicks, the last one "+(h.Length>0?(h[h.Length-1]-t1).ToString("0"):"?")+" ms after letting go");
   Clear(); Key(0x75); Thread.Sleep(700); Check(Got().Length<4,"a tap runs only for the tap: "+Got().Length);
   // once each time a color appears
-  Start(plain.Concat(new[]{"mode=1","x=300","y=670","speed=50","clickWatch=2,850,660,"+(220<<8)+",20"}).ToArray()); Focus(); Key(0x75); Thread.Sleep(600); Check(Got().Length==0,"waits for the color"); Shot("waiting"); var lat=new List<double>();
+  Start(plain.Concat(new[]{"mode=1","x=300","y=670","speed=50","clickWatch=2,850,660,"+(220<<8)+",20"}).ToArray()); Focus(); Key(0x75); Thread.Sleep(600); Check(!Got().Any(z=>z.Contains(" ML ")),"waits for the color"); Shot("waiting"); var lat=new List<double>();
   for(int i=0;i<8;i++){ Clear(); Target.Lit=true; T.Invoke(new Action(()=>T.Refresh())); double at=Target.W.Elapsed.TotalMilliseconds; Thread.Sleep(350); var g=Got().Where(x=>x.Contains(" ML ")).ToArray(); if(g.Length==1) lat.Add(double.Parse(g[0].Split(' ')[0],System.Globalization.CultureInfo.InvariantCulture)-at); else Check(false,"clicks for one appearance: "+g.Length); Target.Lit=false; T.Invoke(new Action(()=>T.Refresh())); Thread.Sleep(250);} Key(0x75);
   Check(lat.Count==8,"one click each time the color appears, after "+string.Join(" ",lat.Select(x=>x.ToString("0")))+" ms");
   // sequence: click, type, nested, key
   Start(plain.Concat(new[]{"mode=2","tab=1","speed=20","seqGap=0","seqOrder=0","seqSpeed=1","seqName=Main","limitOn=1","limit=2","points=100,670,0,100;"+"0,0,0,0,1,0,500,1,,0,0,0,0,0,3,0,1,100,0,0,0,5000,0,36,1,0,,0,0,"+B("hi you")+",5,0;0,0,0,0,2,0,500,1,,0,0,0,0,0,3,0,1,100,0,0,0,5000,0,36,1,0,,0,0,"+B("Farm")+",6,0","seqLib="+B("Farm")+"~0~0~1~"+B("200,670,0,0;300,670,1,0")}).ToArray()); Shot("seq"); Focus(); Key(0x75); Thread.Sleep(4500);
   string got=string.Join(" ",Got().Where(x=>!x.Contains(" K ")).Select(x=>x.Substring(x.IndexOf(' ')+1).Replace("ML ","L").Replace("MR ","R").Replace("C ",""))); Console.WriteLine(got); string one="L100,670 h i   y o u L200,670 R300,670 L200,670 R300,670"; Check(got==one+" "+one,"sequence with a text and another sequence inside, 2 rounds");
   // the big editor, and a run in it
-  Start("limitOn=0","points=60,640,0,300;400,640,0,150;700,700,0,500;200,700,1,250"); int ox=W.L,oy=W.T; SetForegroundWindow(P.MainWindowHandle); Click(ox+625,oy+62+0,2000); Shot("editor"); Key(0x75); Thread.Sleep(900); Shot("editorrun"); Key(0x75); Thread.Sleep(500);
+  Start("limitOn=0","points=60,640,0,300;400,640,0,150;700,700,0,500;200,700,1,250"); int ox=W.L,oy=W.T; SetForegroundWindow(P.MainWindowHandle); Click(ox+534,oy+119,1500); Shot("pins"); Click(ox+534,oy+119,800); Click(ox+633,oy+119,2500); Shot("editor"); Key(0x75); Thread.Sleep(900); Shot("editorrun"); Key(0x75); Thread.Sleep(500);
+  Key(0x1B); Thread.Sleep(800);
+  Start("mode=1","tab=0","clickArea=1,40,140,801,401,1,60","speed=20"); ox=W.L; oy=W.T; Click(ox+710,oy+192,1500); Shot("areapins"); Click(806,744,1500); Shot("tray");
   try{P.Kill();}catch{} Environment.Exit(0); }
 }
