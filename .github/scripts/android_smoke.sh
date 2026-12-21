@@ -41,10 +41,11 @@ import json
 from PIL import Image
 from xml.sax.saxutils import escape
 im = Image.open('home.png').convert('RGB'); W, H = im.size
-# the busiest 120 px box in the bottom third: an icon of the dock
-best = max(((x, y) for y in range(H * 2 // 3, H - 260, 40) for x in range(40, W - 160, 40)),
-           key=lambda p: len(set(im.crop((p[0], p[1], p[0] + 120, p[1] + 120)).resize((40, 40)).getdata())))
-im.crop((*best, best[0] + 120, best[1] + 120)).save('pic.png')
+# the busiest box in the bottom third (above the system buttons): an icon of the dock
+B = max(32, W // 9); step = max(4, B // 4)
+best = max(((x, y) for y in range(H * 2 // 3, H * 92 // 100 - B, step) for x in range(step, W - B - step, step)),
+           key=lambda p: len(set(im.crop((p[0], p[1], p[0] + B, p[1] + B)).resize((32, 32)).getdata())))
+im.crop((*best, best[0] + B, best[1] + B)).save('pic.png')
 print('picture at', best, 'of', (W, H))
 data = {'mode': 2, 'startDelay': 0, 'autoUpdate': False, 'seenIntro': True, 'totalTaps': 0,
         'pics': [{'name': 'Icon', 'file': 'pic.png', 'capW': W, 'capH': H, 'off': True}],
@@ -52,6 +53,7 @@ data = {'mode': 2, 'startDelay': 0, 'autoUpdate': False, 'seenIntro': True, 'tot
                     'whens': [{'pic': 'pic.png', 'act': 0, 'rest': 500}]}]}
 open('prefs.xml', 'w').write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n<string name=\"data\">" + escape(json.dumps(data)) + "</string>\n</map>\n")
 PY
+[ -s pic.png ] && [ -s prefs.xml ] || { echo "::error::Couldn't set up the reaction test"; exit 1; }
 O=$(adb shell stat -c %u:%g $D | tr -d '\r')
 adb shell mkdir -p $D/files/pictures $D/shared_prefs
 adb push pic.png $D/files/pictures/pic.png; adb push prefs.xml $D/shared_prefs/autoclicker.xml
