@@ -11,6 +11,16 @@ The **Macro** tab (Ctrl+4) records and plays keyboard and mouse macros. Each ses
 
 > ✨ Recorded clicks also **find their button** when the macro plays, so a window that moved a little doesn't break the macro. See [[Record by meaning|Record-By-Meaning]].
 
+### Show it a few times, get a loop
+
+Do the same thing a few times in a row while recording, and the **loop finder** (Windows 1.51) spots the repeat:
+
+1. While you record, **"Repeat spotted: 3 actions, 4 times"** tells you it has seen enough. Stop when you like.
+2. In the tidy panel, **Turn the repeat into a loop** makes it one lap in a Loop block. Waits get your middle time.
+3. Click **"4 times (or forever)"** to choose how long it loops.
+
+The switch starts off when your clicks landed far apart or the repeat is only a small part of the recording. For a macro you already have, open its **···** menu and pick **Find a repeat and loop it**.
+
 ## Build steps by hand
 
 Add steps with **Add step**:
