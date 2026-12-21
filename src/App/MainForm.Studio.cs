@@ -16,7 +16,6 @@ namespace AC
         int flowPlayTick;
         /// <summary>The last real run of the macro shown, while its steps are still the ones that ran.</summary>
         FlowTape flowLastRun;
-        FlowForecast flowForecast;
         bool flowMapOn, flowRunSeen;
         FlowLens flowLens;
         /// <summary>Pause points, and how often you set a check to be true in ghost runs (-: not set). Saved per macro.</summary>
@@ -38,7 +37,15 @@ namespace AC
                 FlowDropped(new List<int> { k }, at);
             };
             c.OpenMacro += FlowOpenMacro;
-            c.CardClosed += (s, e) => { flowForecast = null; foreach (var x in FlowViews()) x.Canvas.SetCard(null, null); };
+            c.CardClosed += (s, e) => FlowCloseCard();
+            c.CardTabPicked += FlowShowCard;
+            c.ScreenOn = v.Canvas.Big && cfg.FlowScreen;
+            c.ScreenSwitched += on =>
+            {
+                if (c.Big) { cfg.FlowScreen = on; cfg.Save(); }
+                Flash(!on ? "Screen view off. S brings it back." : flowPlay == null ? "Screen view on: a ghost run (G) or a rewind shows where it clicks" : "Screen view on");
+                if (flowPlay != null) FlowShowPlayer(false);
+            };
             v.Timeline.Button += FlowTimelineButton;
             v.Timeline.Seek += ms => { if (flowPlay == null) return; flowPlay.Playing = false; flowPlay.SeekMs(ms); FlowShowPlayer(true); };
             var box = v.TypeBox.Box;
@@ -81,7 +88,11 @@ namespace AC
             switch (what)
             {
                 case "ghost": if (flowPlay != null && flowPlay.Sim != null) FlowClosePlayer(); else FlowGhostRun(0); break;
-                case "forecast": if (v.Canvas.HasCard) { flowForecast = null; foreach (var x in FlowViews()) x.Canvas.SetCard(null, null); } else FlowShowForecast(); break;
+                case "forecast": if (v.Canvas.HasCard) FlowCloseCard(); else FlowShowCard(flowCardLast); break;
+                case "predict": FlowCardKeyed(CardForecast); break;
+                case "stress": FlowCardKeyed(CardStress); break;
+                case "tune": FlowCardKeyed(CardTune); break;
+                case "compare": FlowCardKeyed(CardCompare); break;
                 case "lens": FlowLensMenu(v, at); break;
                 case "lensnext": FlowSetLens((FlowLens)(((int)flowLens + 1) % 4)); break;
                 case "build": if (!FlowLocked) FlowBuildMenu(v, at); break;
@@ -134,7 +145,13 @@ namespace AC
         void FlowOpenPlayer(FlowPlayer p)
         {
             flowPlay = p;
-            p.StopAt = k => k >= 0 && k < cfg.Steps.Count && flowPauses.Contains(cfg.Steps[k]);
+            List<int> rows = null; int rowsAt = 0;
+            p.StopAt = k =>
+            {
+                if (flowPauses.Count == 0) return false;
+                if (rows == null || unchecked(Environment.TickCount - rowsAt) > 50) { rows = FlowPauseRows(); rowsAt = Environment.TickCount; }
+                return rows.Contains(k);
+            };
             flowPlayTick = Environment.TickCount;
             if (flowPlayTimer.Tag == null) { flowPlayTimer.Tag = this; flowPlayTimer.Tick += (s, e) => FlowPlayTick(); }
             flowPlayTimer.Start();
@@ -152,6 +169,7 @@ namespace AC
                 v.ShowTimeline(false);
                 v.Timeline.Set(null, "", null);
                 v.Canvas.Ghosting = false;
+                v.Canvas.SetScreen(null);
                 v.Canvas.SetLive(-1, null);
                 v.Canvas.SetHops(flowHopSlot == cfg.CurSlot ? flowHops : null, null);
             }
@@ -182,6 +200,7 @@ namespace AC
                 var g = v.Canvas.Graph;
                 v.Canvas.Ghosting = p.Sim != null;
                 v.Canvas.SetHops(p.Counts, p.Trail(p.Playing));
+                v.Canvas.SetScreen(v.Canvas.ScreenOn ? FlowScreenOf(p) : null);
                 v.Canvas.SetLive(step, p.Notes);
                 if (follow && step >= 0 && !v.Canvas.Map) v.Canvas.Reveal(step);
                 v.Timeline.Set(p, words, k => { var n = g == null ? null : g.Shown(k); return n == null ? Theme.Faint : n.Color; });
@@ -219,6 +238,7 @@ namespace AC
                 case 2: p.Playing = false; if (p.At < 0) p.Seek(0); else p.Seek(p.At + 1); break;
                 case 3: p.Speed = FlowPlayer.Speeds[(Math.Max(0, Array.IndexOf(FlowPlayer.Speeds, p.Speed)) + 1) % FlowPlayer.Speeds.Length]; break;
                 case 4: FlowClosePlayer(); return;
+                case 5: FlowSaveGif(); return;
             }
             FlowShowPlayer(true);
         }
@@ -247,6 +267,7 @@ namespace AC
         /// <summary>Ghost runs get better with real ones: how often each If was true, and how long each wait really took.</summary>
         void FlowLearn(FlowTape tape)
         {
+            flowLearned++;
             var yes = new Dictionary<int, int>(); var all = new Dictionary<int, int>();
             foreach (var c in tape.Changes)
             {
@@ -266,66 +287,13 @@ namespace AC
             }
         }
 
-        // ---------------- forecast ----------------
-
-        void FlowShowForecast()
-        {
-            if (cfg.Steps.Count == 0) { Flash("This macro has no steps yet"); return; }
-            FlowSetMap(false);
-            flowForecast = FlowForecast.Run(ResolvedCopy(cfg.Steps), FlowSimOptions());
-            var lines = FlowForecastLines(flowForecast);
-            foreach (var v in FlowViews()) v.Canvas.SetCard("Forecast", lines);
-        }
-
-        List<FlowCardLine> FlowForecastLines(FlowForecast f)
-        {
-            var l = new List<FlowCardLine>();
-            Action<string, int> add = (t, tone) => l.Add(new FlowCardLine { Text = t, Tone = tone });
-            var cc = CultureInfo.CurrentCulture;
-            Func<double, string> num = v => Math.Abs(v) >= 100 ? Math.Round(v).ToString("N0", cc) : v.ToString("0.##", cc);
-            if (f.Rounds > 0)
-            {
-                add("One round: " + MacroEstimate.Text(f.AvgMs), 0);
-                if (f.MaxMs - f.MinMs > Math.Max(50, f.AvgMs * 0.05)) add(MacroEstimate.Text(f.MinMs) + " to " + MacroEstimate.Text(f.MaxMs), 3);
-                if (f.EndsBy.Length == 0) add(num(f.RoundsPerHour) + " rounds an hour", 0);
-            }
-            else if (f.NeverEnds)
-            {
-                add("A round never ends", 0);
-                l.Add(new FlowCardLine { Text = f.LoopAt >= 0 ? "It stays in the loop at #" + (f.LoopAt + 1) : "It keeps going round", Tone = 3, Step = f.LoopAt });
-            }
-            else if (f.StuckAt >= 0) add("A round never finishes", 2);
-            if (f.EndsBy.Length > 0 && f.EndsAfterMs > 0) add("Ends by itself after about " + MacroEstimate.Text(f.EndsAfterMs), 1);
-            if (f.ActionsPerHour > 0 && (f.Rounds > 0 || f.StuckAt < 0)) add(num(f.ActionsPerHour) + " clicks and keys an hour", 0);
-            if (f.EndsBy.Length == 0)
-                foreach (var kv in f.VarsPerRound) add(kv.Key + ": " + (kv.Value > 0 ? "+" : "") + num(kv.Value) + " a round, " + (kv.Value > 0 ? "+" : "") + num(kv.Value * f.RoundsPerHour) + " an hour", 1);
-
-            // where the time goes
-            var top = f.Stats.Ms.Select((ms, i) => new { ms, i }).Where(x => x.ms > 0).OrderByDescending(x => x.ms).Take(3).Where((x, k) => k == 0 || x.ms >= f.Stats.Total * 0.01).ToList();
-            if (top.Count > 0 && f.Stats.Total > 0)
-            {
-                add("WHERE THE TIME GOES", 4);
-                foreach (var x in top)
-                {
-                    double share = x.ms / f.Stats.Total;
-                    l.Add(new FlowCardLine { Text = Math.Round(share * 100) + "%   #" + (x.i + 1) + " " + FlowSay(cfg.Steps[x.i]), Step = x.i, Bar = (float)share });
-                }
-            }
-            var never = f.Never(cfg.Steps);
-            if (f.StuckAt >= 0 || never.Count > 0) add("WATCH OUT", 4);
-            if (f.StuckAt >= 0) l.Add(new FlowCardLine { Text = "#" + (f.StuckAt + 1) + (f.NoReturn ? " never comes back (its macro loops)" : " can wait forever: give it a limit"), Tone = 2, Step = f.StuckAt });
-            foreach (int i in never.Take(3)) l.Add(new FlowCardLine { Text = "#" + (i + 1) + " was never reached", Tone = 2, Step = i });
-            if (never.Count > 3) add("and " + (never.Count - 3) + " more (see the Reach lens)", 2);
-            add((f.Rounds > 0 ? "From " + f.Rounds + " ghost rounds" : "From a ghost run") + (flowSeenMs.Count > 0 ? " and your real runs" : ""), 3);
-            return l;
-        }
-
         /// <summary>A step in a few words, for a line of text.</summary>
         string FlowSay(MacroStep s)
         {
             string t;
+            if (s.Kind == StepKind.Jump) return Logic.Title(s);
             if (Logic.IsLogic(s.Kind)) { t = Logic.RowText(s); return Logic.Title(s) + (t.Length > 0 ? " " + t : ""); }
-            try { return StepText.Describe(s, k => cfg.SlotNames[Math.Max(0, Math.Min(Settings.SlotCount - 1, k))]); } catch { return StepRow.KindNames[(int)s.Kind]; }
+            try { t = StepText.Describe(s, k => cfg.SlotNames[Math.Max(0, Math.Min(Settings.SlotCount - 1, k))]); return t.Length > 0 ? char.ToUpper(t[0]) + t.Substring(1) : t; } catch { return StepRow.KindNames[(int)s.Kind]; }
         }
 
         // ---------------- lenses ----------------
@@ -398,7 +366,7 @@ namespace AC
                 if (k >= 0) g[k] = "ghost: " + (kv.Key.Kind == StepKind.ReadNumber ? "reads " + kv.Value : kv.Value >= 100 ? "always" : kv.Value <= 0 ? "never" : kv.Value + "%");
             }
             foreach (var v in FlowViews()) { v.Canvas.Pauses = new HashSet<int>(p); v.Canvas.Guesses = g; v.Canvas.Invalidate(); }
-            if (ClickEngine.IsRunning && runSlot == cfg.CurSlot && !runIsTest) ClickEngine.SetPausePoints(p);
+            if (ClickEngine.IsRunning && runSlot == cfg.CurSlot && !runIsTest && !runAlone) ClickEngine.SetPausePoints(FlowPauseRows());
         }
 
         /// <summary>
@@ -408,7 +376,30 @@ namespace AC
         List<int> FlowPausesFor(int slot)
         {
             if (slot != cfg.CurSlot || !FlowShowing || !Visible) return new List<int>();
-            return flowPauses.Where(s => !s.Off).Select(s => cfg.Steps.IndexOf(s)).Where(k => k >= 0).ToList();
+            return FlowPauseRows();
+        }
+
+        /// <summary>
+        /// The rows the run stops at. Steps that are off don't count, and one on an Action or a Whenever stops at the first
+        /// step inside: the run passes their own row all the time without running them.
+        /// </summary>
+        List<int> FlowPauseRows()
+        {
+            var st = cfg.Steps; var sh = Logic.Build(st);
+            var rows = new List<int>();
+            foreach (var s in flowPauses)
+            {
+                int k = st.IndexOf(s);
+                if (k < 0 || s.Off) continue;
+                if (sh.IsOpener(k) && (Logic.BT(s) == BlockType.Action || Logic.BT(s) == BlockType.Whenever))
+                {
+                    int end = sh.End[k];
+                    for (k++; k < end && (st[k].Off || Logic.Passes(st, sh, k)); k++) if (st[k].Off && sh.IsOpener(k)) k = Math.Min(end, sh.End[k]);
+                    if (k >= end) continue;
+                }
+                rows.Add(k);
+            }
+            return rows;
         }
 
         /// <summary>"In ghost runs it's...": for checks only the screen can answer.</summary>
@@ -444,7 +435,7 @@ namespace AC
 
         void FlowGuessChanged()
         {
-            if (flowForecast != null) FlowShowForecast();
+            if (flowCard >= 0) FlowRefreshCard(true);
             if (flowLens != FlowLens.Off) FlowApplyLens();
             if (flowPlay != null && flowPlay.Sim != null) FlowGhostRun(0);
         }
@@ -527,7 +518,12 @@ namespace AC
             {
                 m.DropDownItems.Add(new ToolStripSeparator());
                 var del = LItem("Delete one", null);
-                foreach (var it in items) { string n = it.Name; del.DropDownItems.Add(LItem(n, () => { FlowBlueprints.Delete(n); Flash("Blueprint \"" + n + "\" deleted"); })); }
+                foreach (var it in items) { string n = it.Name; del.DropDownItems.Add(LItem(n, () =>
+                {
+                    if (MessageBox.Show(this, "Delete the blueprint \"" + n + "\"? Macros that already use its steps keep them.", AppInfo.Name, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                    FlowBlueprints.Delete(n);
+                    Flash("Blueprint \"" + n + "\" deleted");
+                })); }
                 m.DropDownItems.Add(del);
             }
             return m;
@@ -592,6 +588,12 @@ namespace AC
                 if ((jt == JumpType.Break || jt == JumpType.Next) && !inside) { Flash("Step " + (k + 1) + " (" + Logic.Title(st[k]) + ") belongs to a loop outside. Pick the whole loop."); return; }
                 if (jt == JumpType.Return) { Flash("Step " + (k + 1) + " (Return) can't move into another Action"); return; }
             }
+            // old "go to step" jumps across the edge of what moves would end up somewhere else
+            Func<int, IEnumerable<int>> goes = k => st[k].Kind == StepKind.FindAny ? st[k].Branches().Where(x => x.Target > 0).Select(x => x.Target - 1)
+                                                  : st[k].IsJump && st[k].Target > 0 ? new[] { st[k].Target - 1 } : new int[0];
+            for (int k = 0; k < st.Count; k++)
+                if (goes(k).Any(t => t < st.Count && (t >= a && t <= b) != (k >= a && k <= b)))
+                { Flash("Step " + (k + 1) + " jumps " + (k >= a && k <= b ? "out of" : "into") + " these steps. Turn the jump into blocks first (Check for problems)."); return; }
             if (st.Count + 3 > 500) { Flash("That's the limit (500 steps)"); return; }
             string name = PromptForm.Ask(this, "Make it an Action", "A short name, like Heal or Sell. Call runs it from anywhere.", NewActionName());
             if (string.IsNullOrWhiteSpace(name)) return;
@@ -619,7 +621,7 @@ namespace AC
         {
             if (flowMapOn == on) return;
             flowMapOn = on;
-            if (on) { FlowClosePlayer(); flowForecast = null; }
+            if (on) { FlowClosePlayer(); FlowCloseCard(); }
             flowRefitNext = true;
             RefreshFlow();
             if (on) foreach (var v in FlowViews()) v.Canvas.FitView(true);

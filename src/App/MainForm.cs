@@ -4820,7 +4820,7 @@ namespace AC
 
         static readonly string BackupStamp = "yyyy-MM-dd HH-mm";
 
-        /// <summary>Writes settings, sessions and pictures into one zip.</summary>
+        /// <summary>Writes settings, sessions, pictures and blueprints into one zip.</summary>
         static void WriteBackup(string zipPath)
         {
             string tmp = zipPath + ".part";
@@ -4839,6 +4839,7 @@ namespace AC
                 if (File.Exists(ini)) System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, ini, "settings.ini");
                 addDir(Settings.SessionsDir, "Sessions/");
                 addDir(AppInfo.ImagesDir, "Images/");
+                addDir(FlowBlueprints.Folder, "Blueprints/");
                 var info = zip.CreateEntry("backup.txt");
                 using (var w = new StreamWriter(info.Open()))
                     w.Write(AppInfo.Name + " backup\r\nVersion " + AppInfo.Version + "\r\nMade " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + "\r\n");
@@ -4862,6 +4863,7 @@ namespace AC
                     if (name == "settings.ini") { baseDir = dataDir; rel = "settings.ini"; }
                     else if (name.StartsWith("Sessions/", StringComparison.Ordinal)) { baseDir = sesDir; rel = name.Substring(9); }
                     else if (name.StartsWith("Images/", StringComparison.Ordinal)) { baseDir = imgDir; rel = name.Substring(7); }
+                    else if (name.StartsWith("Blueprints/", StringComparison.Ordinal)) { baseDir = Path.GetFullPath(FlowBlueprints.Folder); rel = name.Substring(11); }
                     else continue;
                     string target = Path.GetFullPath(Path.Combine(baseDir, rel.Replace('/', Path.DirectorySeparatorChar)));
                     // never write outside our folders (a bad zip could try "../")
@@ -5444,8 +5446,15 @@ namespace AC
 
         bool startedFromButton;
 
+        /// <summary>Set before StartClicking when the app starts a run by itself (a schedule, a playlist, a trigger, a rescue): nobody may be there to press Next.</summary>
+        bool startAlone;
+        /// <summary>The run going on was started like that: it never stops at pause points.</summary>
+        bool runAlone;
+
         void StartClicking(int delayMs)
         {
+            bool alone = startAlone;
+            startAlone = false;
             bool fromButton = startedFromButton;
             startedFromButton = false;
             bool debug = debugPending;
@@ -5640,7 +5649,8 @@ namespace AC
                 BreakForMs = cfg.BreakOn && testStep == null ? (int)(cfg.BreakForMin * 60000) : 0,
                 PauseOnTouch = cfg.PauseOnTouch && testStep == null && !debug   // step by step: you use the mouse to press Next
             };
-            var pausePoints = job.Mode == 4 && testStep == null ? FlowPausesFor(slot) : new List<int>();
+            runAlone = alone;
+            var pausePoints = job.Mode == 4 && testStep == null && !alone ? FlowPausesFor(slot) : new List<int>();
             ClickEngine.SetPausePoints(pausePoints);
             if (pausePoints.Count > 0) job.PauseOnTouch = false;   // at a pause point you use the mouse to press Next
             if (job.Debug) { job.BreakEveryMs = 0; job.BreakForMs = 0; }
@@ -5780,6 +5790,7 @@ namespace AC
         {
             flashText = text;
             flashUntil = Environment.TickCount + ms;
+            if (flowBig != null && !flowBig.IsDisposed) flowBig.Say(text, ms);   // it covers the place where this shows
             Tick();
         }
 

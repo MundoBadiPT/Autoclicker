@@ -319,6 +319,115 @@ namespace AC
             return from.Ports.Count == 1 ? 0 : -1;
         }
 
+        /// <summary>
+        /// All the wires a move of the run went along, in order. Mostly one. What the run only passes isn't a move of its
+        /// own: a loop's next lap and its end, the way back from an Action, a new round. So those moves go back into the
+        /// loop's block and out of "each lap" or "done", through the Else ifs, out of the Call's "then", and along Start's.
+        /// </summary>
+        public List<KeyValuePair<FlowNode, int>> PathTo(int from, int to)
+        {
+            var none = new List<KeyValuePair<FlowNode, int>>();
+            var a = from < 0 ? Find(Start) : Shown(from);
+            var goal = Shown(to);
+            if (a == null || goal == null || (goal == a && a.IsStep && a.Step != to)) return none;   // inside one folded block
+            bool main = foldTop == null || from < 0 || foldTop[from] < 0;
+
+            // it passes a Whenever's own row without running it: the wires go around it
+            if (main && from >= 0 && IsWatch(from))
+            {
+                int f = FallTo(sh.End[from] + 1);
+                var start = Find(Start);
+                if (f != End || start == null || start.Ports.Count == 0) return none;
+                return new List<KeyValuePair<FlowNode, int>> { new KeyValuePair<FlowNode, int>(start, 0) };
+            }
+            int want = goal.Step;
+            if (to >= 0 && IsWatch(to)) want = FallTo(sh.End[to] + 1);
+
+            var path = Way(a, -1, want);
+            if (path != null) return path;
+
+            // a Whenever came true: its steps run first, then the run goes on where it was
+            for (int p = to >= 0 ? sh.Parent[to] : -1; p >= 0; p = sh.Parent[p])
+                if (IsWatch(p) && !(from > p && from < sh.End[p]))
+                {
+                    path = Way(Shown(p), -1, want) ?? none;
+                    if (a.Ports.Count == 1 && a.Step != p) path.Insert(0, new KeyValuePair<FlowNode, int>(a, 0));
+                    return path;
+                }
+            // a step failed: out of the Try's "if it fails"
+            for (int p = from >= 0 ? sh.Parent[from] : -1; p >= 0; p = sh.Parent[p])
+                if (Logic.BT(st[p]) == BlockType.Try && Find(p) != null && Find(p).Ports.Count > 1)
+                {
+                    path = Way(Find(p), 1, want);
+                    if (path != null) return path;
+                }
+            // it failed in an Action the Try called
+            foreach (var x in Nodes)
+                if (x.IsStep && x.Ports.Count > 1 && st[x.Step].Kind == StepKind.Block && Logic.BT(st[x.Step]) == BlockType.Try && x.Ports[1].Target == want)
+                    return new List<KeyValuePair<FlowNode, int>> { new KeyValuePair<FlowNode, int>(x, 1) };
+            // back to where a Whenever came in between
+            path = Way(a, -1, Return);
+            if (path != null) return path;
+            // a jump no wire shows
+            int k = PortTo(a, to);
+            if (k >= 0) none.Add(new KeyValuePair<FlowNode, int>(a, k));
+            return none;
+        }
+
+        /// <summary>The wires from a block (only out of one of them, or -1) to a block, End or Return, through what the run passes.</summary>
+        List<KeyValuePair<FlowNode, int>> Way(FlowNode a, int only, int goal)
+        {
+            if (a == null) return null;
+            var came = new Dictionary<FlowNode, KeyValuePair<FlowNode, int>>();
+            var open = new Queue<KeyValuePair<FlowNode, int>>();
+            open.Enqueue(new KeyValuePair<FlowNode, int>(a, only));
+            var last = new KeyValuePair<FlowNode, int>();
+            while (open.Count > 0 && last.Key == null)
+            {
+                var o = open.Dequeue();
+                var x = o.Key;
+                for (int k = 0; k < x.Ports.Count && last.Key == null; k++)
+                {
+                    if (o.Value >= 0 && k != o.Value) continue;
+                    var wire = new KeyValuePair<FlowNode, int>(x, k);
+                    int t = x.Ports[k].Target;
+                    if (t == Return && goal != Return)
+                    {
+                        // on with what comes after the Call of the Action it's in
+                        int act = x.Step >= 0 ? sh.Parent[x.Step] : -1;
+                        while (act >= 0 && Logic.BT(st[act]) != BlockType.Action) act = sh.Parent[act];
+                        if (act < 0 && x.Step >= 0 && IsSide(x.Step)) act = x.Step;   // folded
+                        foreach (var call in Nodes)
+                            if (call != a && !came.ContainsKey(call) && call.Ports.Count > 1 && call.Ports[1].Dashed && call.Ports[1].Target == act)
+                            {
+                                came[call] = wire;
+                                open.Enqueue(new KeyValuePair<FlowNode, int>(call, 0));
+                            }
+                        continue;
+                    }
+                    if (t == goal && (t < 0 || !Holds(t, x.Step))) { last = wire; continue; }
+                    if (t == End) t = Start;
+                    var y = t == Start || t >= 0 ? Find(t) : null;
+                    // the run doesn't stop at the loop it's in, at an Else if, at the top, or at the Action it calls
+                    if (y == null || y == a || came.ContainsKey(y) || !(t == Start || st[t].Kind == StepKind.Branch || Holds(t, x.Step) || x.Ports[k].Dashed)) continue;
+                    came[y] = wire;
+                    open.Enqueue(new KeyValuePair<FlowNode, int>(y, -1));
+                }
+            }
+            if (last.Key == null) return null;
+            var path = new List<KeyValuePair<FlowNode, int>> { last };
+            while (path[0].Key != a) path.Insert(0, came[path[0].Key]);
+            return path;
+        }
+
+        bool IsWatch(int i) { return sh.IsOpener(i) && Logic.BT(st[i]) == BlockType.Whenever; }
+
+        /// <summary>Step i is inside the loop that starts at step o.</summary>
+        bool Holds(int o, int i)
+        {
+            return o >= 0 && o < n && i > o && i < sh.End[o] && st[o].Kind == StepKind.Block && Logic.IsLoop(Logic.BT(st[o]));
+        }
+
         static string Tag(MacroStep s)
         {
             switch (s.Kind)
@@ -490,7 +599,7 @@ namespace AC
                     {
                         case JumpType.Break: ports.Add(P("leave loop", lp >= 0 ? After(lp) : FallTo(i + 1), -1)); return;
                         case JumpType.Next: ports.Add(P("next lap", lp >= 0 ? lp : FallTo(i + 1), -1)); return;
-                        case JumpType.Stop: ports.Add(P("ends the macro", Stop, -1, 2)); return;
+                        case JumpType.Stop: ports.Add(P("ends", Stop, -1, 2)); return;
                         case JumpType.Restart: ports.Add(P("to the top", Start, -1)); return;
                         case JumpType.Return: ports.Add(P("back", Return, -1)); return;
                     }

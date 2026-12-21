@@ -10,17 +10,8 @@ namespace AC
     /// <summary>What the blocks' colors mean: their kind, or what a run did with them.</summary>
     enum FlowLens { Off = 0, Time = 1, Traffic = 2, Reach = 3 }
 
-    /// <summary>One line on the forecast card: words, and the block it's about (a click shows it).</summary>
-    class FlowCardLine
-    {
-        public string Text = "";
-        public int Tone;            // 0 plain, 1 good, 2 bad, 3 quiet, 4 heading
-        public int Step = FlowGraph.None;
-        public float Bar = -1;      // 0-1: a bar behind the words
-    }
-
     // The Beta tab's tools on the graph: the strip in the top left corner, lenses, pause points, dragging a wire
-    // out of a block, pictures on blocks, the forecast card, typing steps, and the map of all macros.
+    // out of a block, pictures on blocks, typing steps, and the map of all macros.
     partial class FlowCanvas
     {
         // ---- what you can do (the main window does it) ----
@@ -28,11 +19,10 @@ namespace AC
         public event Action<int> PausePoint;                    // turn a block's pause point on or off
         public event Action<int, int, Point> LinkDropped;       // a wire was dragged off a block: (list place, block it was dropped on or None, where on screen)
         public event Action<int> OpenMacro;                     // the map: a macro was clicked
-        public event EventHandler CardClosed;
 
         // ---------------- the tools strip ----------------
 
-        const int TGhost = 100, TForecast = 101, TLens = 102, TBuild = 103, TMap = 104, TCardClose = 110;
+        const int TGhost = 100, TForecast = 101, TLens = 102, TBuild = 103, TMap = 104, TScreenClose = 105, TCardClose = 110, TCardTab = 120, TCardPill = 200;
         static readonly string[] ToolKeys = { "ghost", "forecast", "lens", "build", "map" };
         static readonly string[] ToolIcon = { "play", "chart", "eye", "plus", "map" };
         static readonly string[] LensNames = { "Lens", "Time", "Traffic", "Reach" };
@@ -47,14 +37,14 @@ namespace AC
             switch (k)
             {
                 case 0: return Ghosting ? "Stop" : "Ghost run";
-                case 1: return "Forecast";
+                case 1: return "Lab";
                 case 2: return LensNames[(int)lens];
                 case 3: return "Build";
                 default: return map ? "Back" : "All macros";
             }
         }
 
-        static readonly float[] ToolW = { 88, 82, 66, 62, 92 };
+        static readonly float[] ToolW = { 88, 56, 66, 62, 92 };
 
         RectangleF ToolRect(int k)
         {
@@ -69,13 +59,15 @@ namespace AC
         int ToolAt(Point p)
         {
             for (int k = 0; k < ToolKeys.Length; k++) if (ToolRect(k).Contains(p)) return TGhost + k;
-            if (CardCloseRect().Contains(p)) return TCardClose;
-            return -1;
+            int c = CardPartAt(p);
+            if (c >= 0) return c;
+            return ScreenCloseRect().Contains(p) ? TScreenClose : -1;
         }
 
         void PressTool(int id)
         {
-            if (id == TCardClose) { SetCard(null, null); if (CardClosed != null) CardClosed(this, EventArgs.Empty); return; }
+            if (id == TScreenClose) { SetScreenOn(false); return; }
+            if (id >= TCardClose) { PressCard(id); return; }
             var r = ToolRect(id - TGhost);
             if (Tool != null) Tool(ToolKeys[id - TGhost], PointToScreen(new Point((int)r.Left, (int)r.Bottom + 2)));
         }
@@ -300,7 +292,7 @@ namespace AC
         bool PortAt(Point p, out FlowNode node, out int port)
         {
             node = null; port = -1;
-            if (graph == null || map || ReadOnly || K < 0.4f || !Area().Contains(p) || MiniRect().Contains(p) || CardRect().Contains(p)) return false;
+            if (graph == null || map || ReadOnly || K < 0.4f || !Area().Contains(p) || MiniRect().Contains(p) || OnPanel(p)) return false;
             float reach = Math.Max(Theme.SF(6), 8 * K);
             foreach (var n in graph.Nodes)
                 for (int k = 0; k < n.Ports.Count; k++)
@@ -362,82 +354,6 @@ namespace AC
             Theme.DrawText(g, t, f, Theme.Text, tr);
         }
 
-        // ---------------- the forecast card ----------------
-
-        string cardTitle;
-        List<FlowCardLine> card;
-        int hovLine = -1;
-        const float CardLineH = 20, CardW = 236;
-
-        public void SetCard(string title, List<FlowCardLine> lines)
-        {
-            bool open = (card == null) != (lines == null), fits = open && graph != null && graph.Nodes.Count > 1 && Area().Contains(Rectangle.Round(ToScreen(AllBounds())));
-            cardTitle = title; card = lines;
-            hovLine = -1;
-            if (fits && Big) FitView(true);   // it all showed: keep it that way next to the card
-            Invalidate();
-        }
-
-        public bool HasCard { get { return card != null; } }
-
-        float CardLine(FlowCardLine l) { return l.Tone == 4 ? CardLineH + 4 : CardLineH; }
-
-        RectangleF CardRect()
-        {
-            if (card == null || graph == null || exporting || map) return RectangleF.Empty;
-            var a = Area();
-            float h = Theme.SF(34 + card.Sum(CardLine) + 8);
-            float top = Theme.SF(36);
-            return new RectangleF(a.Right - Theme.SF(CardW + 8), top, Theme.SF(CardW), Math.Min(h, a.Bottom - top - Theme.SF(6)));
-        }
-
-        RectangleF CardCloseRect()
-        {
-            var r = CardRect();
-            return r.IsEmpty ? r : new RectangleF(r.Right - Theme.SF(28), r.Y + Theme.SF(4), Theme.SF(24), Theme.SF(24));
-        }
-
-        int CardLineAt(Point p)
-        {
-            var r = CardRect();
-            if (r.IsEmpty || !r.Contains(p)) return -1;
-            float y = r.Y + Theme.SF(32);
-            for (int i = 0; i < card.Count; i++)
-            {
-                float h = Theme.SF(CardLine(card[i]));
-                if (p.Y >= y && p.Y < y + h) return card[i].Step >= 0 ? i : -1;
-                y += h;
-            }
-            return -1;
-        }
-
-        void DrawCard(Graphics g)
-        {
-            var r = CardRect();
-            if (r.IsEmpty) return;
-            using (var b = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillRectangle(b, r.X + 3, r.Y + 4, r.Width, r.Height);
-            using (var b = new SolidBrush(Theme.Card)) g.FillRectangle(b, r);
-            using (var b = Theme.Grad(new RectangleF(r.X, r.Y, r.Width, Theme.SF(3)), false)) g.FillRectangle(b, r.X, r.Y, r.Width, Theme.SF(3));
-            using (var pen = new Pen(Theme.CardBorder, 1f)) g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
-            Theme.DrawText(g, cardTitle, Theme.F(12f, true), Theme.Text, new RectangleF(r.X + Theme.SF(10), r.Y + Theme.SF(5), r.Width - Theme.SF(40), Theme.SF(24)), StringAlignment.Near);
-            var x = CardCloseRect();
-            Glyphs.Draw(g, "x", x.X + x.Width / 2f, x.Y + x.Height / 2f, Theme.SF(11), hovBtn == TCardClose ? Theme.Text : Theme.Muted);
-            float y = r.Y + Theme.SF(32);
-            for (int i = 0; i < card.Count; i++)
-            {
-                var l = card[i];
-                float h = Theme.SF(CardLine(l));
-                if (y + h > r.Bottom) break;
-                var lr = new RectangleF(r.X + Theme.SF(10), y, r.Width - Theme.SF(20), h);
-                if (l.Bar >= 0) using (var b = new SolidBrush(Theme.Fade(Heat(Math.Sqrt(l.Bar)), 0.35f))) g.FillRectangle(b, lr.X - Theme.SF(4), y + 1, (lr.Width + Theme.SF(8)) * Math.Min(1, l.Bar), h - 2);
-                if (i == hovLine) using (var b = new SolidBrush(Color.FromArgb(24, 255, 255, 255))) g.FillRectangle(b, lr.X - Theme.SF(4), y, lr.Width + Theme.SF(8), h);
-                Color c = l.Tone == 1 ? Theme.Good : l.Tone == 2 ? Theme.Mix(Theme.Danger1, Theme.Text, 0.35f) : l.Tone == 3 || l.Tone == 4 ? Theme.Muted : Theme.Text;
-                if (l.Tone == 4) { lr.Y += Theme.SF(4); lr.Height -= Theme.SF(4); }
-                Theme.DrawText(g, l.Text, Theme.F(l.Tone == 4 ? 10f : 11.5f, l.Tone == 4 || l.Tone == 0), c, lr, StringAlignment.Near);
-                y += h;
-            }
-        }
-
         // ---------------- typing steps ----------------
 
         string typeHint;
@@ -493,7 +409,9 @@ namespace AC
             switch (k)
             {
                 case Keys.G: ToolKey(0); return true;
-                case Keys.P: ToolKey(1); return true;
+                case Keys.P: if (Tool != null) Tool("predict", Point.Empty); return true;
+                case Keys.K: case Keys.U: case Keys.C: if (Tool != null) Tool(k == Keys.K ? "stress" : k == Keys.U ? "tune" : "compare", Point.Empty); return true;
+                case Keys.S: SetScreenOn(!ScreenOn); return true;
                 case Keys.L: if (Tool != null) Tool("lensnext", Point.Empty); return true;
                 case Keys.A: ToolKey(4); return true;
                 case Keys.B: if (picked >= 0 && PausePoint != null) PausePoint(picked); return true;

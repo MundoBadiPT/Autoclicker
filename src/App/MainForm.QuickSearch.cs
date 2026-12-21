@@ -61,7 +61,12 @@ namespace AC
             Action<Action> graph = go => { SelectTab(TabFlow); BeginInvoke(go); };
             add("Action", "Ghost run (play the macro without clicking)", "beta graph simulate simulation test try preview dry", "play", () => graph(() => FlowGhostRun(0)));
             add("Action", "Rewind the last run", "beta graph replay timeline history time travel what happened", "undo", () => graph(FlowRewind));
-            add("Action", "Macro forecast", "beta graph predict per hour rounds time estimate slow never", "chart", () => graph(FlowShowForecast));
+            add("Action", "Macro forecast", "beta graph predict per hour rounds time estimate slow never", "chart", () => graph(() => FlowShowCard(CardForecast)));
+            add("Action", "Stress test the macro", "beta graph lab what if goes wrong picture missing stuck forever limit break fail safe", "check", () => graph(() => FlowShowCard(CardStress)));
+            add("Action", "Tune up the macro", "beta graph lab faster shorter clean ideas optimize waits repeat merge", "gear", () => graph(() => FlowShowCard(CardTune)));
+            add("Action", "Compare with an older version", "beta graph lab changes diff history before after different", "undo", () => graph(() => FlowShowCard(CardCompare)));
+            add("Action", "Set a goal (how long until...)", "beta graph lab forecast target gold reach time how long", "star", () => graph(FlowAskGoal));
+            add("Action", "Save a run as a GIF", "beta graph share animation video record export picture", "export", () => graph(FlowSaveGif));
             add("Action", "Map of all macros", "beta graph overview run each other", "map", () => graph(() => FlowSetMap(true)));
             add("Action", "Bigger app", "zoom size larger scale", "plus", () => SetZoom(SnapZoom(cfg.UiZoom) + ZoomStep));
             keys("Ctrl+Plus");

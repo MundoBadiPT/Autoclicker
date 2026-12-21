@@ -49,6 +49,7 @@ namespace AC
         public BlockType[][] Rails;   // the blocks a row is inside, outermost first (for the colored lines on the left)
         public List<LogicProblem> Problems = new List<LogicProblem>();
         public bool Any;           // the macro has blocks at all
+        public bool OnlyActions;   // nothing stands outside its Action blocks
 
         public bool IsOpener(int i) { return i >= 0 && i < N && Open[i] == i; }
     }
@@ -268,7 +269,25 @@ namespace AC
                     Fix = "Add an End", Apply = l => l.Add(new MacroStep { Kind = StepKind.End })
                 });
             }
+            sh.OnlyActions = true;
+            for (int i = 0; i < n && sh.OnlyActions; i++)
+            {
+                if (sh.Open[i] == i && BT(st[i]) == BlockType.Action) i = Math.Min(n, sh.End[i]);
+                else if (st[i].Kind != StepKind.End && st[i].Kind != StepKind.Branch) sh.OnlyActions = false;
+            }
             return sh;
+        }
+
+        /// <summary>
+        /// A row the run only passes by, which isn't a step it played: an End, an Else, an Else if (it comes to that row when
+        /// the part above it is done, its check is made by the If), an Action's own row (its steps run when it's called).
+        /// An Action's row does count when there's nothing else, because a round needs something.
+        /// </summary>
+        public static bool Passes(IList<MacroStep> st, Shape sh, int i)
+        {
+            var s = st[i];
+            if (s.Kind == StepKind.Block) return BT(s) == BlockType.Action && !sh.OnlyActions;
+            return s.Kind == StepKind.End || s.Kind == StepKind.Branch;
         }
 
         /// <summary>"If", "Else if", "End", "Break", "Call" for messages.</summary>

@@ -16,10 +16,11 @@ namespace AC
         string words = "";
         Func<int, Color> colorOf;
         bool dragging;
+        public Func<int, Color> Colors { get { return colorOf; } }
         int hov = -1;
-        const int BPlay = 0, BBack = 1, BNext = 2, BSpeed = 3, BClose = 4;
+        const int BPlay = 0, BBack = 1, BNext = 2, BSpeed = 3, BClose = 4, BGif = 5;
 
-        public event Action<int> Button;       // 0 play / pause, 1 a step back, 2 a step on, 3 speed, 4 close
+        public event Action<int> Button;       // 0 play / pause, 1 a step back, 2 a step on, 3 speed, 4 close, 5 save as a GIF
         public event Action<double> Seek;      // the track: go to this time (ms)
 
         public FlowTimeline() { AccessibleName = "Run timeline"; }
@@ -40,13 +41,14 @@ namespace AC
                 case BBack: return new RectangleF(Theme.SF(42), y, Theme.SF(26), h);
                 case BNext: return new RectangleF(Theme.SF(70), y, Theme.SF(26), h);
                 case BSpeed: return new RectangleF(Width - Theme.SF(30 + 50), y, Theme.SF(46), h);
+                case BGif: return new RectangleF(Width - Theme.SF(30 + 50 + 42), y, Theme.SF(38), h);
                 default: return new RectangleF(Width - Theme.SF(30), y, Theme.SF(26), h);
             }
         }
 
-        RectangleF Track { get { float x = Theme.SF(106); return new RectangleF(x, Theme.SF(7), Math.Max(20, Width - Theme.SF(80 + 10) - x), Theme.SF(20)); } }
+        RectangleF Track { get { float x = Theme.SF(106); return new RectangleF(x, Theme.SF(7), Math.Max(20, Width - Theme.SF(122 + 10) - x), Theme.SF(20)); } }
 
-        int BtnAt(Point p) { for (int k = 0; k <= BClose; k++) if (Btn(k).Contains(p)) return k; return -1; }
+        int BtnAt(Point p) { for (int k = 0; k <= BGif; k++) if (Btn(k).Contains(p)) return k; return -1; }
 
         double Span { get { return player == null ? 0 : Math.Max(1, player.Tape.Length - player.Tape.Start); } }
 
@@ -100,7 +102,7 @@ namespace AC
             using (var pen = new Pen(glass ? Theme.Line : Theme.CardBorder, 1f)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
             if (player == null) return;
             var tape = player.Tape;
-            for (int k = 0; k <= BClose; k++)
+            for (int k = 0; k <= BGif; k++)
             {
                 var r = Btn(k);
                 bool hot = hov == k;
@@ -113,6 +115,7 @@ namespace AC
                     float w = Theme.SF(3.5f), h = Theme.SF(12);
                     using (var b = new SolidBrush(Color.White)) { g.FillRectangle(b, cx - w * 1.6f, cy - h / 2, w, h); g.FillRectangle(b, cx + w * 0.6f, cy - h / 2, w, h); }
                 }
+                else if (k == BGif) Theme.DrawText(g, "GIF", Theme.F(11f, true), Theme.Text, r);
                 else if (k == BSpeed) Theme.DrawText(g, player.SpeedText, Theme.F(11f, true), Theme.Text, r);
                 else Glyphs.Draw(g, k == BPlay ? "play" : k == BBack ? "left" : k == BNext ? "right" : "x", cx, cy, Theme.SF(k == BPlay ? 13 : 11), k == BPlay ? Color.White : Theme.Text);
             }

@@ -35,8 +35,18 @@ The **Beta** tab (Ctrl+8, the last tab) shows the macro you're editing as **bloc
 
 1. **Ghost run** (**G**) plays the macro on the graph only. No clicks, no keys. The strip under the graph has play, step back, step on, speed and a timeline you can drag.
 2. **What it guesses:** only the screen can answer some checks (a picture, a color, a window). A ghost run uses what your real runs saw, or a guess. Right-click the block > **In ghost runs...** to choose.
-3. **Forecast** (**P**) plays up to 300 ghost rounds and sums them up: time per round, rounds and clicks an hour, what variables gain, the slowest blocks, blocks that were never reached, and waits with no time limit. Click a line to see its block.
+3. **Screen view:** a small screen in the corner shows where the mouse goes, clicks and drags, and which pictures it looks for. **S** hides it.
 4. **Lenses** (**L**): **Time** shows the slow blocks, **Traffic** the busy ones, **Reach** the ones that never run. They use your last run if there is one, or a forecast.
+
+## The lab (1.52+)
+
+Press **Lab** above the graph. The card has four tabs. Click a line to see its block. **Ctrl+Z** takes back anything a button changed.
+
+1. **Forecast** (**P**) plays up to 300 ghost rounds and sums them up: time per round, rounds and clicks an hour, what variables gain, the slowest blocks and the ones that were never reached.
+   - **Set a goal**, like `gold 5000`, `rounds 200` or `clicks 10k`, and it says about how long that takes (or why it never gets there).
+2. **Stress** (**K**) makes one thing go wrong at a time: a picture that never shows, a check that stays true, a window that isn't there. It tells you which ones leave the macro stuck. **Add limit** fixes a step that can wait forever.
+3. **Tune-up** (**U**) lists ideas: waits you can merge, waits that aren't needed because the next step waits by itself, steps that repeat and could be one Action, variables nobody uses. One button does each.
+4. **Compare** (**C**) puts an older version next to this one: what's new, changed or gone (marked on the blocks too), and if a round got faster or slower. **Change** picks another version.
 
 A forecast is an estimate. It gets closer after a real run, because it learns how long your waits take and how often each If was true.
 
@@ -68,5 +78,6 @@ A forecast is an estimate. It gets closer after a real run, because it learns ho
 
 1. **Top to bottom** layout and **Compact blocks** in the View menu.
 2. **Save as picture** or **Copy picture** of the whole graph.
+3. **Save a run as a GIF** (1.52+): press **GIF** on the timeline. You get an animation of the run on the graph, ready to share.
 
 > 🧪 It's called Beta because it's still growing. Found something odd? [Report it](https://github.com/MundoBadiPT/Autoclicker/issues/new/choose).

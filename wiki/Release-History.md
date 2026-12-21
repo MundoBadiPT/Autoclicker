@@ -6,7 +6,7 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
-| **1.52** | **Beta tab workshop:** ghost runs, rewind, forecast, lenses, pause points, typing, blueprints and a map of all macros |
+| **1.52** | **Beta tab workshop:** ghost runs, rewind, a lab (forecast, goals, stress test, tune-up, compare), GIFs, lenses, pause points, typing, blueprints and a map of all macros |
 | **1.51** | **Loop finder:** record something a few times and it becomes a loop |
 | **1.49** | Gallery macros fit any screen: pictures resize to the game at the start of a run |
 | **1.48** | Gallery **"Worked for me" votes** and **✓ Verified** macros |
