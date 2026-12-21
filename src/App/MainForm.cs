@@ -170,7 +170,8 @@ namespace AC
         Bitmap titleIcon;
         readonly ToolTip tips = new ToolTip();
         readonly Tray tray = new Tray();
-        readonly KeyHook keys = new KeyHook();
+        static KeyHook MarkedHook() { Log.Mark("tray"); var k = new KeyHook(); Log.Mark("hook"); return k; }
+        readonly KeyHook keys = MarkedHook();
         bool startHidden, exiting;
 
         // title + left column
@@ -381,10 +382,13 @@ namespace AC
 
         public MainForm(bool startInTray)
         {
+            Log.Mark("fields");
             startHidden = startInTray;
             Backdrop.Track(this);   // repaint glass controls when they move (Windows copies their old pixels)
             cfg = Settings.Load();
+            Log.Mark("load2");
             if (AppInfo.PortableDir == null && !StoreApp.IsStore) ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links (a portable copy leaves no trace)
+            Log.Mark("register");
             HandleCreated += (s, e) => BeginInvoke(new Action(ProcessImports));
             // The background update check task is set up a few minutes after start, not the moment the installer
             // opens the app: a new program adding a scheduled task right away looks like malware to antivirus apps.
@@ -401,14 +405,17 @@ namespace AC
             if (!cfg.TutorialSeen) { tutorialPending = !cfg.Loaded; cfg.TutorialSeen = true; }   // first launch ever: show the tutorial once
             else if (cfg.LastVersion != AppInfo.Version) { whatsNewPending = true; cfg.LastVersion = AppInfo.Version; }
 
+            Log.Mark("cfg");
             Text = AppInfo.Name;
             Icon = Theme.AppIcon();
+            Log.Mark("icon");
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Theme.Bg;
             DoubleBuffered = true;
             Size = new Size(Theme.S(W), Theme.S(H));   // no frame: the window's size is its inside
+            Log.Mark("size");
             titleIcon = Theme.AppBitmap(Theme.S(20));
             shownIconKey = Theme.LogoKey;
 
@@ -750,18 +757,23 @@ namespace AC
             clickScroll = At(pages[TabClick], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             clickScroll.ContentHeight = 1212;
             BuildClickPage(clickScroll.Content);
+            Log.Mark("uiclick");
             BuildSequencePage(pages[TabSequence]);
             BuildImagePage(pages[TabImage]);
+            Log.Mark("uiseqimg");
             keysScroll = At(pages[TabKeys], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             keysScroll.ContentHeight = 460;
             BuildKeysPage(keysScroll.Content);
             LayoutKeysPage();
+            Log.Mark("uikeys");
             BuildSessionsPage(pages[TabSessions]);
+            Log.Mark("uises");
             setScroll = At(pages[TabSettings], new ScrollPanel(), 0, 44, 486, 364, Theme.Bg);
             setScroll.ContentHeight = SettingsBaseHeight;   // shorter theme row, + session hotkey row, + Portable card, + Keep awake row
             BuildSettingsPage(setScroll.Content);
             statScroll = At(pages[TabStats], new ScrollPanel(), 0, 0, 486, 408, Theme.Bg);
             BuildStatsPage(statScroll.Content);
+            Log.Mark("uisetstat");
             BuildFlowPage(pages[TabFlow]);
             LayoutHistory();
             UpdateHotkeyLabels();

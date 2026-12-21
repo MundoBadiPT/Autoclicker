@@ -1,0 +1,25 @@
+name: Windows perf (temporary)
+on:
+  push:
+    branches: [test/perf-win]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mono-mcs mono-devel binutils-mingw-w64-x86-64
+      - run: |
+          (cd res && for r in app setup; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
+          ./build.sh
+          cp wintest/perf.ps1 out/
+      - uses: actions/upload-artifact@v4
+        with: { name: t, path: out }
+  win:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: t, path: t }
+      - shell: pwsh
+        run: cd t; .\perf.ps1
