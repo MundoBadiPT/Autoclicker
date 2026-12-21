@@ -1,0 +1,38 @@
+name: Windows test (temporary)
+on:
+  push:
+    branches: [test/beta-studio-win]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mono-mcs mono-devel binutils-mingw-w64-x86-64
+      - run: |
+          (cd res && for r in app setup; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
+          ./build.sh
+          API=/usr/lib/mono/4.8-api
+          R="-noconfig -nostdlib $(for r in Accessibility mscorlib System System.Core System.Drawing System.Windows.Forms Microsoft.VisualBasic System.Web.Extensions System.IO.Compression System.IO.Compression.FileSystem; do echo -r:$API/$r.dll; done) -unsafe -nowarn:414,1690,649,1702,1635 -resource:res/app.ico,app.ico -resource:res/app.png,app.png -resource:res/found.wav,found.wav -resource:res/done.wav,done.wav"
+          mcs $R -target:exe -main:AC.SimTest -out:out/simtest.exe src/Common/*.cs src/App/*.cs wintest/SimTest.cs
+          mcs $R -target:exe -main:AC.Pieces -out:out/pieces.exe src/Common/*.cs src/App/*.cs wintest/Pieces.cs
+          mcs $R -target:exe -main:AC.Demo2 -out:out/demo.exe src/Common/*.cs src/App/*.cs wintest/Demo2.cs
+          mcs $R -target:exe -out:out/drive.exe wintest/Drive.cs
+      - uses: actions/upload-artifact@v4
+        with: { name: t, path: out }
+  win:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: t, path: t }
+      - shell: pwsh
+        run: |
+          cd t
+          .\pieces.exe | Select-Object -Last 3
+          .\simtest.exe 40 9000 | Select-Object -Last 12
+          .\demo.exe
+          $f = "$env:APPDATA\Autoclicker\settings.ini"
+          (Get-Content $f) -replace '^tours=.*','tours=255' -replace '^lastVersion=.*','lastVersion=1.52.0' | Set-Content $f -Encoding utf8
+          .\drive.exe "$pwd\Autoclicker.exe"
+          Get-ChildItem "$env:APPDATA\Autoclicker\Logs" -ErrorAction SilentlyContinue | Get-Content | Select-Object -Last 30

@@ -1,0 +1,6 @@
+using System; using System.Collections.Generic; using System.Linq;
+namespace AC { static class Pieces { [STAThread] static int Main(){ int bad=0; List<MacroStep> s; string e;
+ foreach (var b in FlowBlueprints.BuiltIn) { int l; if(!MacroScript.TryParse(b.Text,out s,out l,out e)) { bad++; Console.WriteLine("BP "+b.Name+": "+e+" @"+l);} else { var g=FlowGraph.Build(s,null); var f=FlowForecast.Run(s.ToArray(),new FlowSim.Options()); Console.WriteLine("ok "+b.Name+" nodes "+g.Nodes.Count+" "+f.EndsBy+" loopAt "+f.LoopAt+" stuck "+f.StuckAt);} }
+ foreach (var c in FlowTyping.Commands) if(!FlowTyping.TryRead(c.Key,out s,out e)) { bad++; Console.WriteLine("CMD "+c.Key+": "+e);} 
+ foreach (var t in new[]{"E","ctrl+c","500ms","2s","300-600","click 400 300","click right 4,5","move 1 2","loop 5; click left; 100ms","if hp < 30; press H; else; wait 1s","type \"a;b\"; enter","F5","shift+F5","if a > 1; loop 3; E","blah","click","w","space","press","random; option 60; E; option 40; 1s","end","loop","5","-","\"","else"}) { bool ok=FlowTyping.TryRead(t,out s,out e); Console.WriteLine((ok?"  "+t+" => "+MacroScript.ToText(s).Trim().Replace("\n"," | ").Replace("\r",""):"  "+t+" !! "+e)); }
+ Console.WriteLine("bad "+bad); return bad; } } }
