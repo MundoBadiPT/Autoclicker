@@ -44,6 +44,6 @@ static class Modes {
   // the big editor, and a run in it
   Start("limitOn=0","points=60,640,0,300;400,640,0,150;700,700,0,500;200,700,1,250"); int ox=W.L,oy=W.T; SetForegroundWindow(P.MainWindowHandle); Click(ox+534,oy+119,1500); Shot("pins"); Click(ox+534,oy+119,800); Click(ox+633,oy+119,2500); Shot("editor"); Key(0x75); Thread.Sleep(900); Shot("editorrun"); Key(0x75); Thread.Sleep(500);
   Key(0x1B); Thread.Sleep(800);
-  Start("mode=1","tab=0","clickArea=1,40,140,801,401,1,60","speed=20"); ox=W.L; oy=W.T; Click(ox+710,oy+192,1500); Shot("areapins"); Click(806,744,1500); Shot("tray");
+  Start("mode=1","tab=0","clickArea=1,40,140,801,401,1,60","speed=20"); ox=W.L; oy=W.T; Click(ox+710,oy+192,1500); Shot("areapins"); Click(806,744,1500); Shot("tray"); SetCursorPos(766,683); Thread.Sleep(200); mouse_event(8,0,0,0,IntPtr.Zero); Thread.Sleep(50); mouse_event(16,0,0,0,IntPtr.Zero); Thread.Sleep(1500); Shot("traymenu");
   try{P.Kill();}catch{} Environment.Exit(0); }
 }
