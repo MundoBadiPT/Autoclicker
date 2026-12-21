@@ -369,6 +369,7 @@ namespace AC
             playStopping = false;
             playWaiting = false;
             playStepAt = Environment.TickCount;
+            startAlone = true;
             StartClicking(1500);
             Flash("Playlist " + (playIdx + 1) + "/" + cfg.Playlist.Count + ": \"" + it.Name + "\"" + (it.Minutes > 0 ? " for " + MinutesText(it.Minutes) : ""));
             ShowBadge("Playlist " + (playIdx + 1) + "/" + cfg.Playlist.Count + " · " + it.Name);

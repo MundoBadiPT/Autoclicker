@@ -868,6 +868,7 @@ namespace AC
             ShareVars();
             if (Mine)
             {
+                lock (liveLock) tape.Set(name, v);
                 varsText = string.Join("  ", vars.Take(4).Select(kv => kv.Key + " " + Vars.Show(kv.Value)));
                 varsAll = string.Join("  \u00b7  ", vars.Select(kv => kv.Key + " = " + Vars.Show(kv.Value)));
             }
@@ -1210,9 +1211,11 @@ namespace AC
                     var st = steps[idx];
                     current = frames.Count == 0 ? idx : callAt;
                     liveTop = frames.Count == 0;
-                    if (frames.Count == 0) Hop(idx, st);
+                    if (frames.Count == 0) Hop(idx, steps, shape);
                     stepFailed = false;   // inside another macro: show the step that plays it
                     stepNote = null;
+                    var pp = pausePoints;
+                    if (pp != null && Mine && frames.Count == 0 && !st.Off && pp.Contains(idx)) debugOn = true;   // a pause point: step by step from here
                     if (debugOn && Mine && !st.Off)   // turned-off steps are skipped without stopping
                     {
                         debugStep = st; debugIdx = idx; debugDepth = frames.Count;
@@ -1371,6 +1374,7 @@ namespace AC
             finally
             {
                 ShareVars();
+                if (Mine) lock (liveLock) { tape.Length = Math.Max(tape.Length, runSw.Elapsed.TotalMilliseconds); tape.StepCount = mainSteps.Length; }
                 if (Mine && job.TimeSteps)
                 {
                     double f = 1000.0 / Stopwatch.Frequency;

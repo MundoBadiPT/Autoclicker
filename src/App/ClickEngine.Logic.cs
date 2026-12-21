@@ -63,7 +63,7 @@ namespace AC
 
         static void ResetLive()
         {
-            lock (liveLock) { liveChips.Clear(); liveTaken.Clear(); decisions.Clear(); varsShared.Clear(); hopCounts.Clear(); hopTrail.Clear(); hopPrev = -1; }
+            lock (liveLock) { liveChips.Clear(); liveTaken.Clear(); decisions.Clear(); varsShared.Clear(); hopCounts.Clear(); hopTrail.Clear(); hopPrev = -1; tape = new FlowTape(); }
             Interlocked.Increment(ref liveVersion);
             Interlocked.Increment(ref hopVersion);
         }
@@ -94,11 +94,24 @@ namespace AC
             Interlocked.Increment(ref hopVersion);
         }
 
-        /// <summary>The macro you started moved on to step i (its own steps only, not ones played by Run macro).</summary>
-        static void Hop(int i, MacroStep st)
+        /// <summary>The run written down move by move, for the Beta tab's timeline. A new run gets a new one.</summary>
+        static FlowTape tape = new FlowTape();
+        /// <summary>The last run's tape. Only read it once the run is over (the run writes in it).</summary>
+        public static FlowTape LastTape { get { return tape; } }
+
+        /// <summary>Pause points: steps of the macro you started where the run goes step by step. Null: none.</summary>
+        static volatile HashSet<int> pausePoints;
+        /// <summary>Sets the pause points (a new set each time: the run may be reading the old one).</summary>
+        public static void SetPausePoints(IEnumerable<int> steps)
         {
-            if (!Mine) return;
-            if (st.Kind == StepKind.End || (st.Kind == StepKind.Branch && Logic.RT(st) != BranchType.ElseIf)) return;   // not blocks in the graph
+            var set = steps == null ? null : new HashSet<int>(steps);
+            pausePoints = set != null && set.Count > 0 ? set : null;
+        }
+
+        /// <summary>The macro you started moved on to step i (its own steps only, not ones played by Run macro).</summary>
+        static void Hop(int i, MacroStep[] steps, Shape sh)
+        {
+            if (!Mine || Logic.Passes(steps, sh, i)) return;
             lock (liveLock)
             {
                 long k = HopKey(hopPrev, i);
@@ -108,6 +121,7 @@ namespace AC
                 hopTrail.Add(new FlowHop { From = hopPrev, To = i, At = Environment.TickCount });
                 if (hopTrail.Count > 32) hopTrail.RemoveAt(0);
                 hopPrev = i;
+                tape.Add(i, runSw.Elapsed.TotalMilliseconds, (int)Math.Min(int.MaxValue, Rounds));
             }
             Interlocked.Increment(ref hopVersion);
         }
@@ -120,6 +134,7 @@ namespace AC
             lock (liveLock)
             {
                 if (text != null) liveChips[i] = text; else liveChips.Remove(i);
+                tape.Note(i, text);
                 if (taken != -2) liveTaken[i] = taken;
             }
             Interlocked.Increment(ref liveVersion);

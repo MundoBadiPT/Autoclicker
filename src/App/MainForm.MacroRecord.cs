@@ -244,6 +244,7 @@ namespace AC
             int was = cfg.Steps.Count, at = l.Before.Count;
             var t = l.Build(false);
             CancelStepCapture();
+            FlowStepsReplaced(t);
             cfg.Steps.Clear();
             cfg.Steps.AddRange(t);
             RebuildSteps();

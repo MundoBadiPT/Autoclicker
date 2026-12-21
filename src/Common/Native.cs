@@ -53,6 +53,27 @@ namespace AC
             catch { return false; }
         }
 
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")] static extern IntPtr Foreground();
+
+        /// <summary>
+        /// Keeps a window over the others, or puts it behind the one in use. Unlike Form.TopMost, the window that owns
+        /// it stays as it is (Windows takes "stay on top" from the owner too).
+        /// </summary>
+        public static void SetFront(IntPtr h, bool front)
+        {
+            const uint Keep = 0x0001 | 0x0002 | 0x0010 | 0x0200;   // same size and place, not activated, owner left alone
+            try
+            {
+                SetWindowPos(h, (IntPtr)(front ? -1 : -2), 0, 0, 0, 0, Keep);
+                if (front) return;
+                IntPtr fg = Foreground();
+                if (fg != IntPtr.Zero && fg != h && (GetWindowLong(fg, -20) & 8) == 0) SetWindowPos(h, fg, 0, 0, 0, 0, Keep);
+            }
+            catch { }
+        }
+
         // ---------- Per-pixel alpha windows ----------
         [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
         [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }

@@ -575,7 +575,7 @@ namespace AC
         /// <summary>Beta tab: each macro graph's folded blocks, frames and top-to-bottom places ("count|f=..|v=..|g=..").</summary>
         public string[] FlowMeta = Enumerable.Repeat("", SlotCount).ToArray();
         /// <summary>Beta tab view: mini map, small blocks, top to bottom, snap to the grid.</summary>
-        public bool FlowMini = true, FlowCompact, FlowVertical, FlowSnap = true;
+        public bool FlowMini = true, FlowCompact, FlowVertical, FlowSnap = true, FlowPics = true, FlowReplay = true, FlowScreen = true;
         public int CurSlot;
         public string Vars0 { get { return SlotVars[CurSlot] ?? ""; } set { SlotVars[CurSlot] = value ?? ""; } }
         /// <summary>The macro being edited and played with Start (the current slot).</summary>
@@ -791,6 +791,9 @@ namespace AC
                     case "flowCompact": FlowCompact = v == "1"; break;
                     case "flowVertical": FlowVertical = v == "1"; break;
                     case "flowSnap": FlowSnap = v == "1"; break;
+                    case "flowPics": FlowPics = v == "1"; break;
+                    case "flowReplay": FlowReplay = v == "1"; break;
+                    case "flowScreen": FlowScreen = v == "1"; break;
                     case "overlay": Overlay = v == "1"; break;
                     case "overlayPos": if (isInt) OverlayPos = Math.Max(0, Math.Min(2, n)); break;
                     case "accent": if (isInt) Accent = Math.Max(0, Math.Min(Theme.Accents.Length - 1, n)); break;
@@ -1206,7 +1209,7 @@ namespace AC
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     
-                    "pauseAway=" + (PauseAway ? 1 : 0), "flowMini=" + (FlowMini ? 1 : 0), "flowCompact=" + (FlowCompact ? 1 : 0), "flowVertical=" + (FlowVertical ? 1 : 0), "flowSnap=" + (FlowSnap ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
+                    "pauseAway=" + (PauseAway ? 1 : 0), "flowMini=" + (FlowMini ? 1 : 0), "flowCompact=" + (FlowCompact ? 1 : 0), "flowVertical=" + (FlowVertical ? 1 : 0), "flowSnap=" + (FlowSnap ? 1 : 0), "flowPics=" + (FlowPics ? 1 : 0), "flowReplay=" + (FlowReplay ? 1 : 0), "flowScreen=" + (FlowScreen ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
                     "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion, "bgCheck=" + (BgCheck ? 1 : 0), "bgNotified=" + BgNotified,

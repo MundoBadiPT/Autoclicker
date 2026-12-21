@@ -740,6 +740,7 @@ namespace AC
                 FontPx = 11.5f
             }, 272, 52, 472, 40);
             tabs.Changed += (s, e) => { SelectTab(tabs.SelectedIndex); FollowTab(tabs.SelectedIndex); };
+            tabs.MouseUp += (s, e) => BeginInvoke(new Action(FlowTakeKeys));   // after the click picked the tab
             for (int i = 0; i < pages.Length; i++)
             {
                 pages[i] = Put(new Page(), 272, 104, 486, 408);
@@ -3182,7 +3183,9 @@ namespace AC
             to.Add(CloneSteps(cfg.Steps));
             var prev = from[from.Count - 1];
             from.RemoveAt(from.Count - 1);
+            var before = cfg.Steps;
             cfg.Steps = CloneSteps(prev);
+            FlowCarryMarks(before, cfg.Steps);
             stepSnap = CloneSteps(prev);
             lastEditRow = -1;
             RebuildSteps();
@@ -3220,7 +3223,7 @@ namespace AC
                 Keys k = keyData & Keys.KeyCode;
                 if (k == Keys.K && capturing == null && stepCap == null && !recording) { ShowQuickSearch(); return true; }
                 int t = k >= Keys.D1 && k <= Keys.D8 ? k - Keys.D1 : k >= Keys.NumPad1 && k <= Keys.NumPad8 ? k - Keys.NumPad1 : -1;
-                if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); FollowTab(t); return true; }
+                if (t >= 0 && capturing == null && stepCap == null) { SelectTab(t); FollowTab(t); FlowTakeKeys(); return true; }
                 if (capturing == null && stepCap == null)
                 {
                     // Ctrl + plus / minus / 0: app size, like in a browser
@@ -4818,7 +4821,7 @@ namespace AC
 
         static readonly string BackupStamp = "yyyy-MM-dd HH-mm";
 
-        /// <summary>Writes settings, sessions and pictures into one zip.</summary>
+        /// <summary>Writes settings, sessions, pictures and blueprints into one zip.</summary>
         static void WriteBackup(string zipPath)
         {
             string tmp = zipPath + ".part";
@@ -4837,6 +4840,7 @@ namespace AC
                 if (File.Exists(ini)) System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, ini, "settings.ini");
                 addDir(Settings.SessionsDir, "Sessions/");
                 addDir(AppInfo.ImagesDir, "Images/");
+                addDir(FlowBlueprints.Folder, "Blueprints/");
                 var info = zip.CreateEntry("backup.txt");
                 using (var w = new StreamWriter(info.Open()))
                     w.Write(AppInfo.Name + " backup\r\nVersion " + AppInfo.Version + "\r\nMade " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + "\r\n");
@@ -4860,6 +4864,7 @@ namespace AC
                     if (name == "settings.ini") { baseDir = dataDir; rel = "settings.ini"; }
                     else if (name.StartsWith("Sessions/", StringComparison.Ordinal)) { baseDir = sesDir; rel = name.Substring(9); }
                     else if (name.StartsWith("Images/", StringComparison.Ordinal)) { baseDir = imgDir; rel = name.Substring(7); }
+                    else if (name.StartsWith("Blueprints/", StringComparison.Ordinal)) { baseDir = Path.GetFullPath(FlowBlueprints.Folder); rel = name.Substring(11); }
                     else continue;
                     string target = Path.GetFullPath(Path.Combine(baseDir, rel.Replace('/', Path.DirectorySeparatorChar)));
                     // never write outside our folders (a bad zip could try "../")
@@ -5442,8 +5447,15 @@ namespace AC
 
         bool startedFromButton;
 
+        /// <summary>Set before StartClicking when the app starts a run by itself (a schedule, a playlist, a trigger, a rescue): nobody may be there to press Next.</summary>
+        bool startAlone;
+        /// <summary>The run going on was started like that: it never stops at pause points.</summary>
+        bool runAlone;
+
         void StartClicking(int delayMs)
         {
+            bool alone = startAlone;
+            startAlone = false;
             bool fromButton = startedFromButton;
             startedFromButton = false;
             bool debug = debugPending;
@@ -5638,6 +5650,10 @@ namespace AC
                 BreakForMs = cfg.BreakOn && testStep == null ? (int)(cfg.BreakForMin * 60000) : 0,
                 PauseOnTouch = cfg.PauseOnTouch && testStep == null && !debug   // step by step: you use the mouse to press Next
             };
+            runAlone = alone;
+            var pausePoints = job.Mode == 4 && testStep == null && !alone ? FlowPausesFor(slot) : new List<int>();
+            ClickEngine.SetPausePoints(pausePoints);
+            if (pausePoints.Count > 0) job.PauseOnTouch = false;   // at a pause point you use the mouse to press Next
             if (job.Debug) { job.BreakEveryMs = 0; job.BreakForMs = 0; }
             FitPictures(job, followHwnd);
             StartTouchWatch((job.PauseOnTouch && job.Mode != 0) || job.UsesIdle);   // When idle blocks need to see you use the mouse
@@ -5775,6 +5791,7 @@ namespace AC
         {
             flashText = text;
             flashUntil = Environment.TickCount + ms;
+            if (flowBig != null && !flowBig.IsDisposed) flowBig.Say(text, ms);   // it covers the place where this shows
             Tick();
         }
 

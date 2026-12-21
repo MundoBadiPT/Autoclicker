@@ -1,0 +1,80 @@
+name: Checks
+
+# Builds the Windows app for every pull request that touches it, runs the checks in tests/, and opens it on Windows.
+# It never publishes anything (release.yml does, when a pull request is merged).
+
+on:
+  pull_request:
+    paths: ['src/**', 'tests/**', 'res/**', 'build.sh', 'release-notes/**', '.github/workflows/checks.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mono-mcs mono-devel binutils-mingw-w64-x86-64
+      - name: Build the app and the checks
+        run: |
+          (cd res && for r in app setup; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
+          ./build.sh & app=$!
+          bash tests/build.sh & checks=$!
+          wait $app; wait $checks
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checks
+          path: |
+            out/Autoclicker.exe
+            out/checks.exe
+          retention-days: 7
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: checks
+          path: t
+      - name: Checks of the Beta tab's logic
+        shell: pwsh
+        working-directory: t
+        run: |
+          .\checks.exe
+          exit $LASTEXITCODE
+      - name: The real engine against the ghost run (random macros)
+        shell: pwsh
+        working-directory: t
+        run: |
+          # one after the other: the engine keeps time, so runs next to each other would disturb it
+          $bad = 0
+          foreach ($seed in 1, 2) {
+            $s = Get-Random -Maximum 1000000
+            .\checks.exe 25 $s
+            if ($LASTEXITCODE -ne 0) { $bad++ }
+          }
+          exit $bad
+      - name: The app opens and stays open
+        shell: pwsh
+        working-directory: t
+        run: |
+          New-Item -ItemType Directory "Autoclicker Data" | Out-Null   # its settings stay in this folder
+          $p = Start-Process .\Autoclicker.exe -PassThru
+          Start-Sleep 12
+          $p.Refresh()
+          if ($p.HasExited) { Write-Error "The app closed by itself (code $($p.ExitCode))"; exit 1 }
+          if (-not $p.Responding -or $p.MainWindowHandle -eq 0) { Write-Error "The app has no window, or it doesn't answer"; exit 1 }
+          "It opened: '$($p.MainWindowTitle)', $([int]($p.WorkingSet64 / 1MB)) MB"
+          Stop-Process -Id $p.Id

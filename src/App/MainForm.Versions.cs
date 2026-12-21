@@ -55,6 +55,7 @@ namespace AC
             if (ClickEngine.IsRunning || recording || k != cfg.CurSlot) return;
             KeepVersions(k);   // what you have now stays in the history too
             var steps = v.Steps;
+            FlowStepsReplaced(steps);
             cfg.Steps.Clear();
             cfg.Steps.AddRange(steps);
             RebuildSteps();
