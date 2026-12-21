@@ -1,0 +1,37 @@
+name: Loop finder check
+on:
+  push:
+    branches: ['ci/loop-finder-check']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mono-mcs mono-devel binutils-mingw-w64-x86-64
+          (cd res && for r in app setup; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
+          ./build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: exe, path: out/Autoclicker.exe }
+  drive:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: exe, path: run }
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1280 -Height 1024 -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force "run/Autoclicker Data" | Out-Null
+          "mode=4","tab=3","tours=255","tutorialSeen=1","recordMouse=1","hkRecord=121","limitOn=1","limit=1","updateEvery=3","lastVersion=1.51.0" | Set-Content "run/Autoclicker Data/settings.ini"
+          & "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:run\Drive.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll citest\Drive.cs
+          & run\Drive.exe
+          exit $LASTEXITCODE
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shots, path: 'run/*.png' }
