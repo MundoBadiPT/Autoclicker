@@ -245,7 +245,7 @@ namespace AC
             L.Add(new TourStep
             {
                 Title = "Or just record it",
-                Body = "Record copies what you do, with the real timing. Press Record, play in your game, then press Esc or " + key + " to stop. Afterwards it offers to tidy up: merge waits, round the times, and more.",
+                Body = "Record copies what you do, with the real timing. Press Record, play in your game, then press Esc or " + key + " to stop. Afterwards it offers to tidy up: merge waits, round the times, and turn something you did a few times into a loop.",
                 Points = new[] { "Clicks too: turn on Record mouse too, in Playback below." },
                 Try = "Press Record, type a few letters, then press Esc.",
                 Area = () => Spot(keysInfo, btnRecord, flowGutter, stepList, recPanel),

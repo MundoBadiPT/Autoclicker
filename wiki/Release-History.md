@@ -6,6 +6,7 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
+| **1.51** | **Loop finder:** record something a few times and it becomes a loop |
 | **1.49** | Gallery macros fit any screen: pictures resize to the game at the start of a run |
 | **1.48** | Gallery **"Worked for me" votes** and **✓ Verified** macros |
 | **1.47** | Sharing checks your session first, approved macros reach the Gallery by themselves |

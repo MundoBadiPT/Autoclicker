@@ -461,6 +461,7 @@ namespace AC
     {
         public int ElapsedMs, Count;
         public string[] Lines = new string[0];
+        public string Loop = "";   // the repeat it sees so far
         RectangleF StopRect { get { return new RectangleF(Theme.SF(12), Height - Theme.SF(56), Width - Theme.SF(24), Theme.SF(44)); } }
         protected override bool Hit(Point p) { return StopRect.Contains(p); }
 
@@ -486,6 +487,7 @@ namespace AC
                 Theme.DrawText(g, Lines[i], Theme.F(12f, last), last ? Theme.Text : Theme.Muted, new RectangleF(x, ly, Width - 2 * x, Theme.SF(20)), StringAlignment.Near);
                 ly += Theme.SF(22);
             }
+            if (Loop.Length > 0) Theme.DrawText(g, Loop, Theme.F(12f, true), Theme.Accent2, new RectangleF(x, y + Theme.SF(160), Width - 2 * x, Theme.SF(34)), StringAlignment.Near);
             var sr = StopRect;
             using (var b = new SolidBrush(Theme.Fade(Theme.Danger1, hover ? 1f : 0.85f))) g.FillRectangle(b, sr);
             Theme.DrawText(g, "Stop recording  (Esc)", Theme.F(13f, true), Color.White, sr);
