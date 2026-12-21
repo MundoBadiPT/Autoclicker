@@ -38,31 +38,42 @@ namespace AC
                 tidyCtl.Add(c);
                 return c;
             };
-            put(new TextLabel { Text = "TIDY UP THE RECORDING?", TextFont = Theme.F(10.5f, true), Color = Theme.Muted }, 14, 10, 300, 22);
-            string[] names = { "Merge waits in a row", "Round waits to 10 ms", "Key down + up becomes Press or Hold", "Drop waits under 30 ms", "Clicks find their button" };
+            put(new TextLabel { Text = "TIDY UP THE RECORDING?", TextFont = Theme.F(10.5f, true), Color = Theme.Muted }, 14, 8, 300, 22);
+            string[] names = { "Merge waits in a row", "Round waits to 10 ms", "Key down + up becomes Press or Hold", "Drop waits under 30 ms", "Clicks find their button", "Turn the repeat into a loop" };
             string[] tipsText =
             {
                 "Two or more Wait steps next to each other become one",
                 "412 ms becomes 410 ms: easier to read, the same in the game",
                 "A key pressed and let go becomes one step: Press (quick) or Hold (150 ms or more)",
                 "Tiny pauses between keys and clicks the recording caught",
-                "Each click looks for the button it was recorded on, near its spot, and clicks it there (its spot if the button isn't seen). Off: clicks go to their spot only."
+                "Each click looks for the button it was recorded on, near its spot, and clicks it there (its spot if the button isn't seen). Off: clicks go to their spot only.",
+                LoopTip
             };
-            tidyOpts = new ToggleSwitch[5];
+            tidyOpts = new ToggleSwitch[6];
             for (int i = 0; i < tidyOpts.Length; i++)
             {
-                var lab = (TextLabel)put(new TextLabel { Text = names[i], IsLink = true }, 14, 36 + i * 30, i == 4 ? 190 : 330, 28);
-                tidyOpts[i] = (ToggleSwitch)put(new ToggleSwitch { Checked = true }, 366, 38 + i * 30, 44, 24);
+                var lab = (TextLabel)put(new TextLabel { Text = names[i], IsLink = true }, 14, 33 + i * 26, i >= 4 ? 190 : 330, 26);
+                tidyOpts[i] = (ToggleSwitch)put(new ToggleSwitch { Checked = true }, 366, 34 + i * 26, 44, 24);
+                if (i == LoopOpt) lblLoop = lab;
                 var sw = tidyOpts[i];
                 lab.Pressed += (s, e) => sw.Checked = !sw.Checked;
                 tips.SetToolTip(lab, tipsText[i]);
                 sw.Changed += (s, e) => UpdateTidyButton();
             }
             // the pictures the clicks saved: look at them and drop the bad ones
-            lblSeeButtons = (TextLabel)put(new TextLabel { IsLink = true, Color = Theme.Accent2, TextFont = Theme.F(12f), Align = StringAlignment.Far }, 204, 36 + 4 * 30, 154, 28);
+            lblSeeButtons = (TextLabel)put(new TextLabel { IsLink = true, Color = Theme.Accent2, TextFont = Theme.F(12f), Align = StringAlignment.Far }, 204, 33 + 4 * 26, 154, 26);
             tips.SetToolTip(lblSeeButtons, "See the picture each click saved, and drop the ones that are plain background or change all the time");
             lblSeeButtons.Pressed += (s, e) => ReviewButtons();
             tidyOpts[4].Changed += (s, e) => UpdateSeeButtons();
+            // the repeat it found: how many laps, or forever
+            lblLaps = (TextLabel)put(new TextLabel { IsLink = true, Color = Theme.Accent2, TextFont = Theme.F(12f), Align = StringAlignment.Far }, 204, 33 + LoopOpt * 26, 154, 26);
+            tips.SetToolTip(lblLaps, "Click to switch between as many laps as you did and forever (until you stop it)");
+            lblLaps.Pressed += (s, e) =>
+            {
+                if (tidyLoop == null || !tidyLoop.CanForever || !tidyOpts[LoopOpt].Checked) return;
+                tidyForever = !tidyForever;
+                UpdateTidyButton();
+            };
             btnTidy = (PillButton)put(new PillButton { Primary = true, FontPx = 13f }, 14, 192, 262, 44);
             btnTidyKeep = (PillButton)put(new PillButton { Text = "Keep as is", FontPx = 13f }, 282, 192, 128, 44);
             btnTidy.Pressed += (s, e) => ApplyTidy();
@@ -94,6 +105,7 @@ namespace AC
             recPanel.Count = 0;
             recPanel.Lines = new string[0];
             recPanel.ElapsedMs = 0;
+            recPanel.Loop = "";
             UpdateMacroOverlays();
         }
 
@@ -108,6 +120,8 @@ namespace AC
                 {
                     recPanelTick = Environment.TickCount;
                     var steps = MacroRecorder.Compile(rec.ToList());
+                    var lp = LoopFinder.Find(steps, null, Theme.Dpi);
+                    recPanel.Loop = lp == null || !lp.Sure ? "" : "Repeat spotted: " + LoopWords(lp) + ". Stop when you like, it can loop it.";
                     recPanel.Count = steps.Count;
                     recPanel.Lines = steps.Skip(Math.Max(0, steps.Count - 5)).Select(s => StepText.Describe(s, k => cfg.SlotNames[Math.Max(0, Math.Min(Settings.SlotCount - 1, k))])).ToArray();
                 }
@@ -150,13 +164,16 @@ namespace AC
             if (count < 2 || from < 0 || from + count > cfg.Steps.Count) return;
             var part = cfg.Steps.GetRange(from, count);
             bool buttons = part.Any(st => st.ClicksPicture && recButtons.Contains(st.Text));
-            if (!MacroTidy.Worth(part) && !buttons) return;
+            var loop = LoopFinder.Find(MacroTidy.Tidy(part, true, true, true, true), IsRecordedButton, Theme.Dpi);
+            if (!MacroTidy.Worth(part) && !buttons && loop == null) return;
             tidyFrom = from;
             tidyCount = count;
             foreach (var o in tidyOpts) o.Checked = true;
             recDropped.Clear();
             tidyOpts[4].Locked = !buttons;
             tidyOpts[4].Checked = buttons;
+            tidyForever = false;
+            tidyOpts[LoopOpt].Checked = loop != null && loop.Sure;
             UpdateSeeButtons();
             UpdateTidyButton();
             tidyOpen = true;
@@ -167,6 +184,7 @@ namespace AC
         {
             if (btnTidy == null || tidyCount == 0 || tidyFrom + tidyCount > cfg.Steps.Count) return;
             var t = TidyResult();
+            UpdateLoopOffer();
             btnTidy.Text = t.Count < tidyCount ? "Tidy " + tidyCount + " steps into " + t.Count : tidyOpts.Take(4).Any(o => o.Checked) ? "Tidy " + tidyCount + " steps" : "Done";
             btnTidy.Locked = !tidyOpts.Any(o => o.Checked) && tidyOpts[4].Locked;   // with buttons, Done also drops them when that's off
             btnTidy.Invalidate();
@@ -178,7 +196,61 @@ namespace AC
             if (!tidyOpts[4].Checked)
                 foreach (var st in t) if (st.ClicksPicture && recButtons.Contains(st.Text)) st.Text = "";   // clicks go to their spot only
             foreach (var st in t) if (st.ClicksPicture && recDropped.Contains(st.Text)) st.Text = "";      // dropped in "See them"
-            return t;
+            // the repeat is looked for in the tidied steps, so it's found the same way with any of the switches
+            tidyLoop = LoopFinder.Find(t, IsRecordedButton, Theme.Dpi);
+            return tidyLoop != null && tidyOpts[LoopOpt].Checked ? tidyLoop.Build(tidyForever) : t;
+        }
+
+        // ---- the loop finder: something done a few times in a row becomes one lap in a Loop ----
+
+        const int LoopOpt = 5;
+        const string LoopTip = "You did the same thing a few times in a row? It becomes one lap in a Loop, with the middle time of each wait. Off: the steps stay as recorded.";
+        LoopFound tidyLoop;      // the repeat in the tidy offer's steps (null = none)
+        bool tidyForever;        // loop it until stopped instead of as many laps as recorded
+        TextLabel lblLoop, lblLaps;
+
+        /// <summary>"4 actions, 3 times".</summary>
+        static string LoopWords(LoopFound l) { return l.Actions + (l.Actions == 1 ? " action, " : " actions, ") + l.Laps + " times"; }
+
+        /// <summary>A picture made by a recording (now or before): every recorded click has its own.</summary>
+        bool IsRecordedButton(string name)
+        {
+            if (recButtons.Contains(name)) return true;
+            try { return File.Exists(Path.Combine(Template.DirOf(RecordedGroup), name + ".png")); } catch { return false; }
+        }
+
+        /// <summary>The loop row of the tidy offer: what it found, or locked when nothing repeats.</summary>
+        void UpdateLoopOffer()
+        {
+            var l = tidyLoop;
+            tidyOpts[LoopOpt].Locked = l == null;
+            if (l == null) tidyForever = false;
+            string t = l == null ? "nothing repeats" : !tidyOpts[LoopOpt].Checked ? LoopWords(l)
+                     : !l.CanForever ? l.Laps + " times" : tidyForever ? "forever (or " + l.Laps + " times)" : l.Laps + " times (or forever)";
+            if (lblLaps.Text != t) { lblLaps.Text = t; lblLaps.Invalidate(); }
+            tips.SetToolTip(lblLoop, l == null ? LoopTip : "Found: " + LoopWords(l) + ". " + LoopTip
+                + (l.Spread > 0 ? " The same click landed up to " + l.Spread + " pixels apart: the loop uses the one closest to the middle." : ""));
+        }
+
+        /// <summary>The macro menu: finds a repeat in the macro as it is now and makes it a loop.</summary>
+        void LoopTheRepeat()
+        {
+            if (ClickEngine.IsRunning || recording) return;
+            CloseTidy();
+            // steps are taken out, so a jump by step number could end up somewhere else
+            if (cfg.Steps.Any(s => s.IsJump || s.Kind == StepKind.FindAny)) { Flash("This macro jumps to step numbers. Use \"Turn old jumps into blocks\" first."); return; }
+            var l = LoopFinder.Find(cfg.Steps, IsRecordedButton, Theme.Dpi);
+            if (l == null) { Flash("Nothing repeats in this macro. Do the same thing 3 times in a row and it's found."); return; }
+            int was = cfg.Steps.Count, at = l.Before.Count;
+            var t = l.Build(false);
+            CancelStepCapture();
+            cfg.Steps.Clear();
+            cfg.Steps.AddRange(t);
+            RebuildSteps();
+            cfg.Save();
+            StepsCommitted();
+            stepList.ScrollTo(at);
+            Flash("Found a repeat: " + LoopWords(l) + ". " + was + " steps became " + t.Count + ". Ctrl+Z undoes it.", 8000);
         }
 
         /// <summary>Button pictures dropped in the review: those clicks go to their spot only.</summary>
@@ -236,6 +308,7 @@ namespace AC
             if (ClickEngine.IsRunning || recording || tidyFrom + tidyCount > cfg.Steps.Count) { CloseTidy(); return; }
             var t = TidyResult();
             int was = tidyCount;
+            string loop = tidyLoop == null || !tidyOpts[LoopOpt].Checked ? "" : tidyForever && tidyLoop.CanForever ? ", in a loop that goes on until you stop it" : ", with a loop of " + tidyLoop.Laps + " laps";
             // the recording went at the end, so nothing jumps into it: replace it in place
             cfg.Steps.RemoveRange(tidyFrom, tidyCount);
             cfg.Steps.InsertRange(tidyFrom, t);
@@ -246,7 +319,7 @@ namespace AC
             cfg.Save();
             StepsCommitted();
             stepList.ScrollToEnd();
-            Flash("Tidied: " + was + " steps became " + t.Count + ". Ctrl+Z undoes it.");
+            Flash("Tidied: " + was + " steps became " + t.Count + loop + ". Ctrl+Z undoes it.");
         }
 
         void CloseTidy()

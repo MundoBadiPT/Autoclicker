@@ -46,6 +46,7 @@ namespace AC
                 "Finds pictures on your screen and clicks them. Take the Image tour above to learn it hands-on." } },
             new Sec { Glyph = "record", Title = "Macro tab", Lines = new[] {
                 "Keyboard and mouse macros, " + Settings.SlotCount + " per session. Take the Macro tour above to build your first one.",
+                "Record the same thing a few times in a row and it offers to loop it. For a macro you already have: ··· > Find a repeat and loop it.",
                 "Blocks make it decide: If / Else, Loop, Wait until, Random and more. The Logic tour shows how." } },
             new Sec { Glyph = "bookmark", Title = "Sessions tab", Lines = new[] {
                 "A session saves your whole setup. Click a row to load it; the bar on top shows unsaved changes.",
