@@ -74,3 +74,21 @@ adb logcat -d -b crash
 if adb logcat -d -b crash | grep -q "Process: $P"; then echo "::error::Autoclicker crashed in a run with a reaction"; exit 1; fi
 if [ "${TAPS:-0}" -lt 1 ]; then echo "::error::The reaction never tapped its picture"; exit 1; fi
 echo "The reaction works."
+
+echo "== ui"
+adb shell am force-stop $P; sleep 1
+adb shell settings put secure enabled_accessibility_services '""'
+adb shell am start -W -n $P/.MainActivity; sleep 4
+for i in 1 2 3 4 5 6 7 8; do adb shell input swipe 300 440 300 240 600; sleep 1; snap ui$i; done
+ui() { adb shell uiautomator dump /sdcard/u.xml >/dev/null; adb shell cat /sdcard/u.xml | python3 -c "
+import re,sys
+m=re.search(r'text=\"[^\"]*'+re.escape(sys.argv[1])+r'[^\"]*\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', sys.stdin.read())
+print((int(m[1])+int(m[3]))//2,(int(m[2])+int(m[4]))//2) if m else print('0 0')" "$1"; }
+back() { for i in 1 2 3 4 5 6 7 8 9; do p=$(ui "$1"); [ "$p" != "0 0" ] && [ ${p#* } -lt 480 ] && break; adb shell input swipe 300 $2 300 $3 400; sleep 1; done; echo "$1 at $p"; }
+back "When I see Icon" 260 400; adb shell input tap $p; sleep 1; snap open1
+back "Play a macro" 400 260; adb shell input tap $p; sleep 1; snap open2
+back "Pick a macro" 400 260; adb shell input tap $p; sleep 1; snap dlg1; adb shell input keyevent KEYCODE_BACK; sleep 1
+back "Start over" 400 260; adb shell input tap $p; sleep 1; snap open3
+back "+  When I see" 400 260; adb shell input tap $p; sleep 1; snap dlg2
+adb logcat -d -b crash | grep -A15 "Process: $P" && exit 1
+echo "UI ok"

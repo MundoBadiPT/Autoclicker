@@ -57,6 +57,7 @@ namespace AC
             keys("Ctrl+T");
             add("Action", "Find in the macro", "find search steps macro", "search", () => { SelectTab(TabKeys); OpenFind(); });
             keys("Ctrl+F");
+            add("Action", "Find a repeat and loop it", "loop finder repeat pattern shorten macro steps laps", "loop", () => { SelectTab(TabKeys); LoopTheRepeat(); });
             add("Action", "Bigger app", "zoom size larger scale", "plus", () => SetZoom(SnapZoom(cfg.UiZoom) + ZoomStep));
             keys("Ctrl+Plus");
             add("Action", "Smaller app", "zoom size smaller scale", "down", () => SetZoom(SnapZoom(cfg.UiZoom) - ZoomStep));

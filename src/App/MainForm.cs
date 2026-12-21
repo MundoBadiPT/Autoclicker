@@ -4269,6 +4269,7 @@ namespace AC
             m.Items.Add(VersionMenu(k));
             m.Items.Add(new ToolStripSeparator());
             add(m.Items, "Check for problems...", ShowProblems, cfg.Steps.Count > 0);
+            add(m.Items, "Find a repeat and loop it", LoopTheRepeat, cfg.Steps.Count > 3);
             add(m.Items, "Turn old jumps into blocks", TurnJumpsIntoBlocks, cfg.Steps.Any(x => x.Kind == StepKind.Repeat || (x.Kind == StepKind.If && x.Target > 0)));
             add(m.Items, "Variables...", ShowVars, true);
             m.Items.Add(new ToolStripSeparator());
