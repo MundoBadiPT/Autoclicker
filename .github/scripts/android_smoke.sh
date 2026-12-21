@@ -29,6 +29,7 @@ echo "No crash."
 # Reactions (Android 11+): a macro that only waits, with one reaction. Its picture is cut out of the home screen, so the
 # only way a tap can be counted is: screenshot, picture found, reaction ran. Needs root (the emulator images have it).
 [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 30 ] || exit 0
+snap() { adb exec-out screencap -p > z.png; python3 -c "from PIL import Image; Image.open('z.png').convert('RGB').save('z.jpg',quality=60)"; echo "IMG $1 $(base64 -w0 z.jpg)"; }
 echo "== reactions"
 adb root; sleep 3; adb wait-for-device
 D=/data/data/$P
@@ -63,9 +64,10 @@ adb shell settings put secure enabled_accessibility_services $P/$P.ClickService
 adb shell settings put secure accessibility_enabled 1
 sleep 4
 adb shell am start -W -n $P/.MainActivity; sleep 5
+snap before; adb shell dumpsys accessibility | grep -iE 'enabled services|bound services|crashed|Binding' ; adb shell cat $D/shared_prefs/autoclicker.xml | head -c 900; adb shell ls -lZ $D/shared_prefs $D/files/pictures
 DPI=$(adb shell wm density | grep -o '[0-9]*' | tail -1)
 adb shell input tap $((SW / 2)) $((SH - 138 * DPI / 160))   # the Start button
-sleep 16
+echo tapped at $SW $SH $DPI; sleep 1; snap after1; sleep 4; snap after5; sleep 10; snap end; adb shell cat $D/shared_prefs/autoclicker.xml | head -c 900
 TAPS=$(adb shell cat $D/shared_prefs/autoclicker.xml | grep -o 'totalTaps&quot;:[0-9]*' | grep -o '[0-9]*$')
 echo "taps by the reaction: ${TAPS:-none}"
 adb logcat -d -b crash
