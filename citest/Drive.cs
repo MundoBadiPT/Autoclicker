@@ -24,7 +24,7 @@ static class Drive {
  static bool Press(string part){ var k=FindT(part); if(k==null){Ok(false,"control \""+part+"\" not found");return false;} var p=Kids()[k]; Say("press \""+k+"\" at "+p); Click(p.X,p.Y); return true; }
  static List<string> Steps(){ // kind,vk,ms,count,x,y of macro 1
    Thread.Sleep(1200); var f=Directory.GetFiles(Path.Combine(dir,"Autoclicker Data"),"settings.ini")[0];
-   foreach(var l in File.ReadAllLines(f)) if(System.Text.RegularExpressions.Regex.IsMatch(l,"^(steps|slot1|macro1)=")){ return l.Substring(l.IndexOf('=')+1).Split(';').Where(x=>x.Length>0).Select(x=>{var c=x.Split(',');return c[0]+(c[0]=="0"?" key"+c[1]:c[0]=="5"?" "+c[3]+"ms":c[0]=="6"?" @"+c[7]+","+c[8]:c[0]=="20"?" x"+c[11]:"");}).ToList(); }
+   foreach(var l in File.ReadAllLines(f)) if(System.Text.RegularExpressions.Regex.IsMatch(l,"^macro=")){ return l.Substring(l.IndexOf('=')+1).Split(';').Where(x=>x.Length>0).Select(x=>{var c=x.Split(',');return c[0]+(c[0]=="0"?" key"+c[1]:c[0]=="5"?" "+c[3]+"ms":c[0]=="6"?" @"+c[7]+","+c[8]:c[0]=="20"?" x"+c[11]:"");}).ToList(); }
    Say("settings keys: "+string.Join(" ",File.ReadAllLines(f).Select(l=>l.Split('=')[0]))); return new List<string>(); }
  static string Show(List<string> l){return l.Count+": "+string.Join(" | ",l);}
  [STAThread] static int Main(){
