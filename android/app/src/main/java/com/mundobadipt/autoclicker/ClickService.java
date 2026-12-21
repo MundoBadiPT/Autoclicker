@@ -338,17 +338,10 @@ public final class ClickService extends AccessibilityService implements Engine.L
      * cancels the touch of a real finger when the next tap starts, so the press would get lost.
      */
     private final View.OnTouchListener stopOnTouch = (v, e) -> {
-<<<<<<< HEAD
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN && (engine.running || countdown >= 0)) {
-            swallow = true;
-            stopRun();
-            return true;
-=======
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             swallow = engine.running || countdown >= 0;
             if (swallow) stopRun();
             return swallow;
->>>>>>> origin/main
         }
         if (!swallow) return false;
         if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) swallow = false;

@@ -56,12 +56,9 @@ namespace AC
                     return;
                 }
 
-                Log.Mark("main");
                 Updater.CleanOldExe();
                 using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Dpi = Theme.Scale = Math.Max(1f, g.DpiX / 96f);
-                Log.Mark("dpi");
                 Log.Startup(AppInfo.Name + " started:");
-                Log.Mark("log");
                 try
                 {
                     var st = Settings.LoadEarly();

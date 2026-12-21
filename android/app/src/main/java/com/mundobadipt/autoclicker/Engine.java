@@ -184,12 +184,6 @@ final class Engine {
 
     private Taps.Source clicks(Store s) {
         Taps.Click c = new Taps.Click();
-<<<<<<< HEAD
-        int[] pt = svc.clickSpot(s);
-        c.x = pt[0]; c.y = pt[1];
-        c.maxX = svc.screenW(); c.maxY = svc.screenH();
-=======
->>>>>>> origin/main
         c.press = s.tapType == 2 ? s.holdMs : s.tapType == 1 ? s.pressMs * 2 + DOUBLE_GAP_MS : s.pressMs;
         c.interval = s.intervalMs(); c.extra = s.randomMs; c.spread = s.spread;
         c.limit = s.stopMode == 1 ? s.stopCount : 0;
@@ -215,12 +209,6 @@ final class Engine {
             q.spots.add(t);
         }
         q.extra = s.randomMs; q.spread = s.spread; q.rounds = s.seqRounds; q.gap = s.seqGap; q.order = s.seqOrder;
-<<<<<<< HEAD
-        q.maxX = svc.screenW(); q.maxY = svc.screenH();
-        return q;
-    }
-
-=======
         return q;
     }
 
@@ -238,7 +226,6 @@ final class Engine {
         }
     }
 
->>>>>>> origin/main
     /** Click and Sequence mode: sends the next pack of taps (often just one). */
     private void stepTaps() {
         pack = null;
@@ -248,10 +235,7 @@ final class Engine {
             left = cfg.stopSecs * 1000L - elapsed();
             if (left <= 0) { stop("Done: " + cfg.stopSecs + " s, " + taps + " taps"); return; }
         }
-<<<<<<< HEAD
-=======
         fitScreen();
->>>>>>> origin/main
         Taps.Pack p = Taps.pack(source, ahead, left);
         if (p == null) {
             if (!click) { int n = ((Taps.Sequence) source).round + 1; stop("Done: " + n + (n == 1 ? " round" : " rounds")); }
@@ -291,11 +275,7 @@ final class Engine {
         long ms = elapsed();
         if (ms < 1000 || taps < 5) return "";
         double a = taps * 1000.0 / ms;
-<<<<<<< HEAD
-        return a < 1 ? "" : "\n" + (a < 10 ? Math.round(a * 10) / 10.0 : Math.round(a)) + "/s";
-=======
         return a < 1 ? "" : "\n" + (a < 9.95 ? String.valueOf(Math.round(a * 10) / 10.0) : String.valueOf(Math.round(a))) + "/s";
->>>>>>> origin/main
     }
 
     private void stepMacro() {
