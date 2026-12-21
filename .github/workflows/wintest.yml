@@ -30,7 +30,7 @@ jobs:
         run: |
           cd t
           .\pieces.exe | Select-Object -Last 3
-          .\simtest.exe 40 9000 | Select-Object -Last 12
+          .\simtest.exe 40 9500 | Select-Object -Last 12
           .\demo.exe
           $f = "$env:APPDATA\Autoclicker\settings.ini"
           (Get-Content $f) -replace '^tours=.*','tours=255' -replace '^lastVersion=.*','lastVersion=1.52.0' | Set-Content $f -Encoding utf8
