@@ -1,6 +1,6 @@
 # Android guide
 
-Autoclicker for Android (version 1.3.1) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
+Autoclicker for Android (version 1.4.0) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
 
 ## The five tabs
 
@@ -34,6 +34,25 @@ Autoclicker for Android (version 1.3.1) brings the Windows app's ideas to your p
 4. **Repeat:** **Once**, a **Set number** of times or **Forever**, with a **Pause between runs**.
 5. **Keep many macros:** pick one from the list at the top, **Rename** or **Copy** it.
 6. **Share:** **Copy as text** puts the whole macro on the clipboard. Someone else taps **Paste macro** to add it, and the spots are moved to fit their screen.
+
+## Reactions: when a picture shows up, do this
+
+Needs **Android 11 or newer**. While a macro runs, Autoclicker also watches the screen for pictures you choose. When one shows up, it reacts, then goes back to the macro. For example: a "You died" screen shows up, so it taps **Respawn** and goes on farming.
+
+1. In the **Macro** tab, find the **Reactions** card and tap **+ When I see a picture…**. Capture a new picture over your game, or use one you already have.
+2. Pick what it does: **Tap it**, **Play a macro** (another macro's steps, once) or **Stop**.
+3. Set **Wait after** to give the game time, then choose **Carry on** (where the macro was) or **Start over** (step 1).
+4. **Look every** sets how often it checks the screen. Slower saves battery.
+
+Good to know:
+
+- A tap or swipe that is going on finishes first. A long **Wait** step is cut short, and the rest of it is waited out afterwards.
+- With several reactions, the top one is checked first. While one is going on, the others wait.
+- A picture captured for a reaction starts **Off** in the Picture tab, so Picture mode doesn't tap it. Reactions still use it.
+- The small circles that show where it taps are hidden in macros with reactions, so they can't cover the picture.
+- Reactions stay on your phone: **Copy as text** and **Share to Gallery** don't include them.
+
+On Windows, the **Whenever** block does the same job: see [[Macros]].
 
 ## Android Gallery
 
@@ -91,4 +110,4 @@ Set its size (**Small**, **Normal**, **Big**) in Settings. The panel and spot pi
 
 ## Privacy
 
-No ads. Everything is saved on your phone. Taps go through Android's accessibility service. It only goes online to check GitHub for updates (turn it off in Settings > Updates) and when you open the Gallery. Only Picture mode looks at the screen: screenshots are checked on your phone and never saved or sent. Only the small boxes you capture are kept.
+No ads. Everything is saved on your phone. Taps go through Android's accessibility service. It only goes online to check GitHub for updates (turn it off in Settings > Updates) and when you open the Gallery. Only Picture mode and macro reactions look at the screen: screenshots are checked on your phone and never saved or sent. Only the small boxes you capture are kept.

@@ -26,7 +26,7 @@ No. Windows and Android only.
 
 ## Why does Android need Accessibility?
 
-It's the only way Android lets an app tap on other apps without root. Autoclicker uses it for taps and swipes, and in Picture mode to take screenshots that are checked on your phone and never saved or sent. See [Getting started on Android](Getting-Started-Android#2-turn-on-the-accessibility-permission).
+It's the only way Android lets an app tap on other apps without root. Autoclicker uses it for taps and swipes, and in Picture mode and macro reactions to take screenshots that are checked on your phone and never saved or sent. See [Getting started on Android](Getting-Started-Android#2-turn-on-the-accessibility-permission).
 
 ## How do I update?
 

@@ -22,6 +22,7 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, made with
 - **Android Gallery** (from 1.3): get macros shared from phones, fitted to your screen, and share yours.
 - **Updates itself** (from 1.2): checks GitHub for a new version and installs it after you confirm.
 - **Picture mode** (Android 11+): capture a button once, and it taps it wherever it shows up on screen. Screenshots are checked on the phone and never saved or sent.
+- **Reactions** (from 1.4, Android 11+): while a macro runs, it watches for a picture and reacts: tap it, play another macro, or stop.
 - Source and build notes: [android/](android).
 
 ## Features

@@ -29,6 +29,7 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
+| **1.4** | Reactions: while a macro runs, "when I see this picture" tap it, play another macro, or stop (Android 11+) |
 | **1.3.1** | Fix: the app closed right after opening (1.2.0 and 1.3.0) |
 | **1.3** | Android Gallery: get macros shared from phones (fitted to your screen), vote, and share yours |
 | **1.2** | Updates itself: checks GitHub, downloads the new version and installs it after you confirm |

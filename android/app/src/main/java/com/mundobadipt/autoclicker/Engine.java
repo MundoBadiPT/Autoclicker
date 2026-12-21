@@ -48,6 +48,20 @@ final class Engine {
     private long lastSeen;
     private int shotFails;
 
+    // reactions (Macro mode): while the macro runs, look for their pictures and do what they say
+    /** A picture seen longer ago than this may have moved: look again instead of reacting to it. */
+    private static final int STALE_MS = 1500;
+    private static final class React { Store.When w; final List<Store.Step> steps = new ArrayList<>(); }
+    private final List<React> reacts = new ArrayList<>();
+    private int watchEvery;
+    private Looker.Hit pending;   // seen, and waiting for the current tap to end
+    private long pendingAt;
+    private React cur;            // the reaction going on now (the macro is paused meanwhile)
+    private int rIdx, rRep;
+    private boolean rested;
+    private long waitEnd;         // when the macro's current wait is over (0: it isn't waiting)
+    int reactions;
+
     Engine(ClickService svc) { this.svc = svc; }
 
     /** Starts a run. Returns an error to show, or null. */
@@ -57,6 +71,11 @@ final class Engine {
         this.mode = mode;
         spots.clear();
         steps.clear();
+        reacts.clear();
+        pending = null;
+        cur = null;
+        waitEnd = 0;
+        shotFails = reactions = 0;
         round = idx = rep = fails = 0;
         taps = 0;
         interval = s.intervalMs();
@@ -69,17 +88,55 @@ final class Engine {
             for (Store.Step st : m.steps) if (!st.off) steps.add(st.copy());
             if (steps.isEmpty()) return "This macro has no steps yet.";
             rounds = m.repeat; gap = m.gap;
+            String err = loadReactions(m);
+            if (err != null) return err;
         } else if (mode == Store.MODE_PICTURE) {
             if (Build.VERSION.SDK_INT < 30) return "Picture mode needs Android 11 or newer.";
-            looker = new Looker(svc, s.pics);
+            looker = new Looker(svc, s.pics, false);
             if (looker.count() == 0) { looker.close(); looker = null; return "Capture a picture in the Picture tab first."; }
-            shotFails = 0;
         }
         running = true;
         startedAt = lastSeen = SystemClock.uptimeMillis();
         status = mode == Store.MODE_PICTURE ? "Looking" : "Running";
         changed();
+        if (!reacts.isEmpty()) watch(0);
         step();
+        return null;
+    }
+
+    /** True while a macro with reactions runs: nothing of ours may cover the screen it looks at. */
+    boolean watching() { return running && !reacts.isEmpty(); }
+
+    /** Gets the macro's reactions ready. Returns an error to show, or null. */
+    private String loadReactions(Store.Macro m) {
+        if (Build.VERSION.SDK_INT < 30) return null;   // the app says so on the Reactions card
+        List<Store.Pic> pics = new ArrayList<>();
+        for (int i = 0; i < m.whens.size(); i++) {
+            Store.When w = m.whens.get(i);
+            if (w.off) continue;
+            String name = "Reaction " + (i + 1);
+            String err = null;
+            React r = new React();
+            r.w = w.copy();
+            if (w.pic == null || !Store.picFile(svc, w.pic).isFile()) err = name + " has no picture. Pick one, or turn it off.";
+            else if (w.act == Store.WHEN_PLAY) {
+                if (w.play != null) for (Store.Step st : w.play.steps) if (!st.off) r.steps.add(st.copy());
+                if (w.play == null) err = name + " has no macro to play. Pick one, or turn it off.";
+                else if (r.steps.isEmpty()) err = name + " plays \"" + w.play.name + "\", which has no steps yet.";
+            }
+            if (err != null) { reacts.clear(); return err; }
+            reacts.add(r);
+            pics.add(w.pic);
+        }
+        if (reacts.isEmpty()) return null;
+        watchEvery = Math.max(400, m.watch);
+        looker = new Looker(svc, pics, true);
+        if (looker.count() != reacts.size()) {
+            looker.close();
+            looker = null;
+            reacts.clear();
+            return "A reaction's picture can't be opened. Capture it again.";
+        }
         return null;
     }
 
@@ -90,6 +147,7 @@ final class Engine {
         h.removeCallbacksAndMessages(null);
         if (looker != null) { looker.close(); looker = null; }
         lastResult = why != null ? why : "Stopped after " + taps + (taps == 1 ? " tap" : " taps");
+        if (reactions > 0) lastResult += " · reacted " + reactions + "×";
         status = lastResult;
         if (cfg != null) cfg.totalTaps += taps;
         changed();
@@ -141,14 +199,36 @@ final class Engine {
     }
 
     private void stepMacro() {
+        if (cur != null) { stepReaction(); return; }
+        if (pending != null) {
+            Looker.Hit hit = pending;
+            pending = null;
+            if (SystemClock.uptimeMillis() - pendingAt <= STALE_MS) { react(hit); return; }
+            watch(0);
+        }
+        if (waitEnd > 0) {   // a reaction cut into this wait: wait for what is left of it
+            long left = waitEnd - SystemClock.uptimeMillis();
+            if (left > 0) { macroWait(left); return; }
+            waitEnd = 0;
+        }
         if (idx >= steps.size()) {
             idx = 0; rep = 0; round++;
             if (rounds > 0 && round >= rounds) { stop("Done: macro ran " + round + (round == 1 ? " time" : " times")); return; }
-            if (gap > 0) { waitThen(gap); return; }
+            if (gap > 0) { macroWait(gap); return; }
         }
         Store.Step s = steps.get(idx);
         status = "Step " + (idx + 1) + "/" + steps.size() + (rounds == 1 ? "" : " · run " + (round + 1));
         if (++rep >= Math.max(1, s.times)) { rep = 0; idx++; }
+        if (s.kind == Store.WAIT) macroWait(Math.max(0, s.ms)); else play(s);
+    }
+
+    /** A wait of the macro itself. A reaction can cut into it. */
+    private void macroWait(long ms) {
+        waitEnd = SystemClock.uptimeMillis() + ms;
+        waitThen(ms);
+    }
+
+    private void play(Store.Step s) {
         switch (s.kind) {
             case Store.TAP: fire(press(s.x, s.y, Math.max(1, s.ms)), s.ms, MIN_GAP_MS, 1); break;
             case Store.DOUBLE: fire(doubleTap(s.x, s.y, Math.max(1, s.ms)), s.ms * 2 + 80, MIN_GAP_MS, 1); break;
@@ -161,6 +241,68 @@ final class Engine {
             case Store.NOTIFS: global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS); break;
             default: waitThen(0); break;
         }
+    }
+
+    // ---------- reactions ----------
+
+    /** Looks for the reactions' pictures after a while, and again and again until one shows up. */
+    private void watch(long delay) {
+        final Looker lk = looker;
+        h.postDelayed(() -> {
+            if (!running || lk == null || lk != looker) return;
+            final long t0 = SystemClock.uptimeMillis();
+            lk.look(cfg.picExact, (hit, err) -> {
+                if (!running || lk != looker) return;
+                if (err != 0) { if (!shotFailed(err)) watch(watchEvery); return; }
+                shotFails = 0;
+                if (hit == null) {
+                    long spent = SystemClock.uptimeMillis() - t0;
+                    watch(Math.max(0, Math.max(SHOT_GAP_MS, watchEvery) - spent));
+                    return;
+                }
+                pending = hit;
+                pendingAt = t0;
+                if (waitEnd > 0) { seq++; step(); }   // don't sit out a long wait; a tap or swipe going on ends first
+            });
+        }, delay);
+    }
+
+    private void react(Looker.Hit hit) {
+        cur = reacts.get(hit.pic);
+        rIdx = rRep = 0;
+        rested = false;
+        reactions++;
+        if (cur.w.act == Store.WHEN_STOP) { stop("Stopped: saw " + hit.name); return; }
+        status = "Saw " + hit.name;
+        if (cur.w.act == Store.WHEN_PLAY) { stepReaction(); return; }
+        int near = Math.min(cfg.spread, 20);
+        fire(press(jitter(hit.x, near, svc.screenW()), jitter(hit.y, near, svc.screenH()), cfg.pressMs), cfg.pressMs, MIN_GAP_MS, 1);
+    }
+
+    /** The next step of the reaction's macro, then its wait, then back to the macro. */
+    private void stepReaction() {
+        if (rIdx < cur.steps.size()) {
+            Store.Step s = cur.steps.get(rIdx);
+            if (++rRep >= Math.max(1, s.times)) { rRep = 0; rIdx++; }
+            play(s);
+            return;
+        }
+        if (!rested) { rested = true; waitThen(Math.max(0, cur.w.rest)); return; }
+        if (cur.w.restart) { idx = rep = 0; waitEnd = 0; }
+        cur = null;
+        watch(watchEvery);   // not right away, so the macro moves on even when the picture stays
+        step();
+    }
+
+    /** Android gave no screenshot. True when that ended the run. */
+    private boolean shotFailed(int err) {
+        if (err == AccessibilityService.ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS) {
+            stop("Android won't let Autoclicker see the screen yet. Turn Autoclicker off and on again in Accessibility settings.");
+            return true;
+        }
+        // Too soon after the last screenshot, or a hiccup: the caller tries again shortly.
+        if (++shotFails >= 20) { stop("Android stopped giving screenshots. Try again."); return true; }
+        return false;
     }
 
     /** Picture mode: look at the screen; tap the first picture found, or look again a bit later. */
@@ -177,13 +319,7 @@ final class Engine {
         lk.look(cfg.picExact, (hit, err) -> {
             if (!running || id != seq || lk != looker) return;
             if (err != 0) {
-                if (err == AccessibilityService.ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS) {
-                    stop("Android won't let Autoclicker see the screen yet. Turn Autoclicker off and on again in Accessibility settings.");
-                    return;
-                }
-                // Too soon after the last screenshot, or a hiccup: try again shortly.
-                if (++shotFails >= 20) { stop("Android stopped giving screenshots. Try again."); return; }
-                waitThen(Math.max(400, cfg.picScan));
+                if (!shotFailed(err)) waitThen(Math.max(400, cfg.picScan));
                 return;
             }
             shotFails = 0;

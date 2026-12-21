@@ -108,17 +108,49 @@ final class Store {
         }
     }
 
+    // What a reaction does when its picture shows up.
+    static final int WHEN_TAP = 0, WHEN_PLAY = 1, WHEN_STOP = 2;
+
+    /** A reaction: when this picture shows up while the macro runs, do something, then go on. */
+    static final class When {
+        Pic pic;                 // null when the picture was deleted
+        int act = WHEN_TAP;
+        Macro play;              // WHEN_PLAY: the macro to play once (null: not picked, or deleted)
+        boolean restart;         // afterwards: start the macro over instead of carrying on
+        int rest = 1000;         // ms to wait before the macro goes on
+        boolean off;
+        When copy() {
+            When w = new When(); w.pic = pic; w.act = act; w.play = play; w.restart = restart; w.rest = rest; w.off = off; return w;
+        }
+    }
+
     static final class Macro {
         String name = "Macro";
         final List<Step> steps = new ArrayList<>();
+        final List<When> whens = new ArrayList<>();
+        int watch = 1000;        // ms between looks for the reactions' pictures
         int repeat = 1;          // 0 forever
         int gap = 0;             // ms between repeats
         int fromW, fromH;        // screen size it was made on, when read from text (not saved)
         Macro copy() {
             Macro m = new Macro(); m.name = name; m.repeat = repeat; m.gap = gap;
             for (Step s : steps) m.steps.add(s.copy());
+            for (When w : whens) m.whens.add(w.copy());
+            m.watch = watch;
             return m;
         }
+    }
+
+    /** Deletes a macro, and forgets it in the reactions that played it. */
+    void removeMacro(Macro m) {
+        macros.remove(m);
+        for (Macro o : macros) for (When w : o.whens) if (w.play == m) w.play = null;
+    }
+
+    /** Takes a picture off the list, and forgets it in the reactions that used it. */
+    void removePic(Pic p) {
+        pics.remove(p);
+        for (Macro o : macros) for (When w : o.whens) if (w.pic == p) w.pic = null;
     }
 
     int intervalMs() {
@@ -204,7 +236,24 @@ final class Store {
                 s.ms = so.optInt("ms"); s.times = so.optInt("t", 1); s.off = so.optBoolean("off");
                 mac.steps.add(s);
             }
+            mac.watch = mo.optInt("watch", mac.watch);
             macros.add(mac);
+        }
+        // Reactions point at pictures and other macros, so they're read once all of those are there.
+        if (m != null) for (int i = 0; i < m.length(); i++) {
+            JSONArray wa = m.getJSONObject(i).optJSONArray("whens");
+            if (wa != null) for (int j = 0; j < wa.length(); j++) {
+                JSONObject wo = wa.getJSONObject(j);
+                When w = new When();
+                w.act = wo.optInt("act");
+                if (w.act < WHEN_TAP || w.act > WHEN_STOP) continue;   // from a newer version
+                String file = wo.optString("pic", "");
+                for (Pic p : pics) if (p.file.equals(file)) w.pic = p;
+                int play = wo.optInt("play", -1);
+                if (play >= 0 && play < macros.size()) w.play = macros.get(play);
+                w.restart = wo.optBoolean("restart"); w.rest = wo.optInt("rest", w.rest); w.off = wo.optBoolean("off");
+                macros.get(i).whens.add(w);
+            }
         }
     }
 
@@ -232,7 +281,12 @@ final class Store {
             for (Step s : mac.steps)
                 st.put(new JSONObject().put("k", s.kind).put("x", s.x).put("y", s.y).put("x2", s.x2).put("y2", s.y2)
                         .put("ms", s.ms).put("t", s.times).put("off", s.off));
-            m.put(new JSONObject().put("name", mac.name).put("repeat", mac.repeat).put("gap", mac.gap).put("steps", st));
+            JSONArray wa = new JSONArray();
+            for (When w : mac.whens)
+                wa.put(new JSONObject().put("pic", w.pic == null ? "" : w.pic.file).put("act", w.act).put("play", macros.indexOf(w.play))
+                        .put("restart", w.restart).put("rest", w.rest).put("off", w.off));
+            m.put(new JSONObject().put("name", mac.name).put("repeat", mac.repeat).put("gap", mac.gap).put("steps", st)
+                    .put("whens", wa).put("watch", mac.watch));
         }
         o.put("macros", m);
         return o;
