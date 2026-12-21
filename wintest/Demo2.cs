@@ -1,6 +1,6 @@
 using System; using System.Collections.Generic; using System.Linq;
 namespace AC { static class Demo2 { [STAThread] static int Main(string[] a){ int l; string e; 
- string t="set gold = 0\nloop 4\nclick left at 700,900\nwait 150-250ms\nset gold += 5\nif gold >= 10\nset rich++\nelse\nwait 100ms\nend\nend\nif round >= 3\nstop\nend";
+ string t="set gold = 0\nloop 4\nclick left at 500,640\nwait 150-250ms\nset gold += 5\nif gold >= 10\nset rich++\nelse\nwait 100ms\nend\nend\nif round >= 3\nstop\nend";
  List<MacroStep> s; if(!MacroScript.TryParse(t,out s,out l,out e)) { Console.WriteLine(e+" "+l); return 1; }
  List<MacroStep> s2; MacroScript.TryParse("press E\nwait 250ms\npress Enter",out s2,out l,out e);
  List<MacroStep> s3; MacroScript.TryParse("whenever hp < 30 every 500ms\npress H\nend\nloop forever\nclick left\nwait 100ms\nend",out s3,out l,out e);
