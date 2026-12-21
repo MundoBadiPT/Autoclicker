@@ -11,11 +11,11 @@ static class Drive {
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder s,int n);
  delegate bool EP(IntPtr h,IntPtr l); [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p,EP e,IntPtr l);
  struct R{public int L,T,Rt,B;}
- static List<string> log=new List<string>(); static Form target; static int fails;
+ static List<string> log=new List<string>(); static Form target; static int fails; static List<string> shots=new List<string>();
  static string dir=AppDomain.CurrentDomain.BaseDirectory; static IntPtr app;
  static void Say(string s){Console.WriteLine(s);}
  static void Ok(bool b,string s){ if(!b)fails++; Say((b?"PASS ":"FAIL ")+s);}
- static void Shot(string n){ var b=Screen.PrimaryScreen.Bounds; using(var m=new Bitmap(b.Width,b.Height)){using(var g=Graphics.FromImage(m))g.CopyFromScreen(0,0,0,0,b.Size); m.Save(Path.Combine(dir,n+".png"));} }
+ static void Shot(string n){ var b=Screen.PrimaryScreen.Bounds; using(var m=new Bitmap(b.Width,b.Height)){using(var g=Graphics.FromImage(m))g.CopyFromScreen(0,0,0,0,b.Size); var jc=System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(c=>c.MimeType=="image/jpeg"); var ep=new System.Drawing.Imaging.EncoderParameters(1); ep.Param[0]=new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality,70L); using(var ms=new MemoryStream()){m.Save(ms,jc,ep); shots.Add("SHOT "+n+" "+Convert.ToBase64String(ms.ToArray()));}} }
  static void Click(int x,int y){ SetCursorPos(x,y); Thread.Sleep(60); mouse_event(2,0,0,0,UIntPtr.Zero); Thread.Sleep(50); mouse_event(4,0,0,0,UIntPtr.Zero); }
  static void Key(int vk){ keybd_event((byte)vk,0,0,UIntPtr.Zero); Thread.Sleep(50); keybd_event((byte)vk,0,2,UIntPtr.Zero); }
  static void Ctrl(int vk){ keybd_event(0x11,0,0,UIntPtr.Zero); Thread.Sleep(30); Key(vk); keybd_event(0x11,0,2,UIntPtr.Zero); }
@@ -33,7 +33,7 @@ static class Drive {
   var up=new ManualResetEvent(false);
   var th=new Thread(()=>{ target=new Form{Text="Loop target",StartPosition=FormStartPosition.Manual,Bounds=new Rectangle(tx,60,320,420),KeyPreview=true,TopMost=true};
     int i=0; foreach(var n in new[]{"A","B"}){ var b=new Button{Text="Button "+n,Bounds=new Rectangle(40,40+i*160,220,90),TabStop=false,Font=new Font("Segoe UI",20)}; var nn=n; b.MouseDown+=(s,e)=>{lock(log)log.Add(nn);}; target.Controls.Add(b); i++; }
-    target.KeyDown+=(s,e)=>{lock(log)log.Add("key"+(int)e.KeyCode);e.Handled=true;}; target.Shown+=(s,e)=>up.Set(); Application.Run(target);}); th.SetApartmentState(ApartmentState.STA); th.IsBackground=true; th.Start(); up.WaitOne(10000);
+    target.KeyDown+=(s,e)=>{if(e.KeyCode!=Keys.F10&&e.KeyCode!=Keys.F6)lock(log)log.Add("key"+(int)e.KeyCode);e.Handled=true;}; target.Shown+=(s,e)=>up.Set(); Application.Run(target);}); th.SetApartmentState(ApartmentState.STA); th.IsBackground=true; th.Start(); up.WaitOne(10000);
   var p=Process.Start(Path.Combine(dir,"Autoclicker.exe"));
   for(int i=0;i<60;i++){ Thread.Sleep(500); p.Refresh(); if(p.MainWindowHandle!=IntPtr.Zero)break; } Thread.Sleep(4000); p.Refresh(); app=p.MainWindowHandle; SetWindowPos(app,IntPtr.Zero,20,5,0,0,1|4); Thread.Sleep(800); SetForegroundWindow(app); Shot("1-start");
   if(FindT("Record")==null) Say("no Record button. texts: "+string.Join(" / ",Kids().Keys.Take(60)));
@@ -56,5 +56,5 @@ static class Drive {
   // nothing repeats now
   Ctrl(0x4B); Thread.Sleep(900); foreach(char c in "FIND A REPEAT"){Key(c==' '?0x20:(int)c);Thread.Sleep(20);} Thread.Sleep(500); Key(0x0D); Thread.Sleep(800); Shot("10-again"); Ok(Steps().SequenceEqual(mn),"asking again changes nothing");
   p.Refresh(); Ok(!p.HasExited&&p.Responding,"app still running"); foreach(var f in Directory.GetFiles(Path.Combine(dir,"Autoclicker Data"),"*.log",SearchOption.AllDirectories)) Say("--- "+f+"\n"+File.ReadAllText(f));
-  try{p.Kill();}catch{} Say(fails+" failed"); return fails==0?0:1;
+  try{p.Kill();}catch{} foreach(var x in shots)Say(x); Say(fails+" failed"); return fails==0?0:1;
  }}
