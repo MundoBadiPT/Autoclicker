@@ -34,7 +34,7 @@ namespace AC
     /// The View menu, zoom, Fit, Tidy and Full screen buttons sit in the bottom right corner, the mini map in
     /// the bottom left one.
     /// </summary>
-    class FlowCanvas : SkControl, IWheelTarget, IRescale
+    partial class FlowCanvas : SkControl, IWheelTarget, IRescale
     {
         FlowGraph graph;
         float z = 1f;               // graph units -> unscaled pixels
@@ -97,6 +97,7 @@ namespace AC
             sel.RemoveWhere(k => g == null || g.Find(k) == null);
             if (findQ.Length > 0) FindMatches();
             MapHops();
+            MapLens();
             if (fit || !fitted) FitView();
             Invalidate();
         }
@@ -307,13 +308,16 @@ namespace AC
 
         int BtnAt(Point p)
         {
-            for (int k = 0; k < BarW.Length; k++) if (k != BZoom && Btn(k).Contains(p)) return k;
+            for (int k = 0; k < BarW.Length; k++) if (k != BZoom && Btn(k).Contains(p) && !(map && (k == BTidy || k == BView))) return k;
+            int tool = ToolAt(p);
+            if (tool >= 0) return tool;
             if (ProbRect().Contains(p)) return BProblems;
             return -1;
         }
 
         void PressBtn(int k)
         {
+            if (k >= TGhost) { PressTool(k); return; }
             var mid = new PointF(Area().Width / 2f, Area().Height / 2f);
             switch (k)
             {
@@ -343,7 +347,7 @@ namespace AC
             if (sel.Count > 0) { sel.Clear(); SelChanged(); }
             Pick = n.Step;
             if (reveal) Reveal(n.Step);
-            if (Picked != null) Picked(n.Step);
+            if (Picked != null && !map) Picked(n.Step);
         }
 
         // ---------------- wires ----------------
@@ -608,7 +612,7 @@ namespace AC
 
         // ---------------- mouse ----------------
 
-        enum Drag { None, Pan, Node, Box, Frame, Map }
+        enum Drag { None, Pan, Node, Box, Frame, Map, Link }
         Drag drag;
         bool moved;
         Point downAt, lastMouse;
@@ -629,7 +633,7 @@ namespace AC
 
         FlowNode NodeAt(Point p)
         {
-            if (graph == null || !Area().Contains(p) || MiniRect().Contains(p)) return null;
+            if (graph == null || !Area().Contains(p) || MiniRect().Contains(p) || CardRect().Contains(p)) return null;
             for (int i = graph.Nodes.Count - 1; i >= 0; i--)
                 if (ToScreen(graph.Nodes[i].Box).Contains(p)) return graph.Nodes[i];
             return null;
@@ -668,6 +672,7 @@ namespace AC
             downSwitch = downFold = FlowGraph.None;
             if (e.Button == MouseButtons.Right)
             {
+                if (map || CardRect().Contains(e.Location)) return;
                 var hit = NodeAt(e.Location);
                 var at = PointToScreen(e.Location);
                 if (hit != null)
@@ -687,11 +692,12 @@ namespace AC
             }
             if (e.Button == MouseButtons.Middle) { drag = Drag.Pan; downPanX = panX; downPanY = panY; return; }
             if (e.Button != MouseButtons.Left) return;
-            if (BtnAt(e.Location) >= 0) return;
+            if (BtnAt(e.Location) >= 0 || CardRect().Contains(e.Location)) return;
             if (MiniRect().Contains(e.Location)) { drag = Drag.Map; MapJump(e.Location); return; }
             if (hovWire != null && !ReadOnly && hovWire.From.Ports[hovWire.Port].InsertAt >= 0 && PlusRect(hovWire).Contains(e.Location)) return;
+            if (!shift && !ctrlDown && StartLink(e.Location)) return;
             var node = NodeAt(e.Location);
-            if (node != null)
+            if (node != null && !map)
             {
                 if (!ReadOnly && Grow(SwitchRect(node), 4 * K).Contains(e.Location)) { downSwitch = node.Step; return; }
                 if (Grow(FoldRect(node), 2 * K).Contains(e.Location)) { downFold = node.Step; return; }
@@ -714,7 +720,7 @@ namespace AC
                 foreach (int k in frames[f].Keys) { var n = graph.Shown(k); if (n != null && !dragStart.ContainsKey(n)) dragStart[n] = n.Box.Location; }
                 return;
             }
-            if ((shift || ctrlDown) && Area().Contains(e.Location)) { drag = Drag.Box; boxSel = RectangleF.Empty; return; }
+            if ((shift || ctrlDown) && !map && Area().Contains(e.Location)) { drag = Drag.Box; boxSel = RectangleF.Empty; return; }
             drag = Drag.Pan;
             downPanX = panX; downPanY = panY;
         }
@@ -730,13 +736,17 @@ namespace AC
                 if (drag == Drag.Map) { MapJump(p); return; }
                 if (!moved) return;
                 DragTo(p);
-                if ((drag == Drag.Node || drag == Drag.Box || drag == Drag.Frame) && !scrollTimer.Enabled) scrollTimer.Start();
+                if ((drag == Drag.Node || drag == Drag.Box || drag == Drag.Frame || drag == Drag.Link) && !scrollTimer.Enabled) scrollTimer.Start();
                 return;
             }
             int hb = BtnAt(p);
+            int hl = CardLineAt(p);
+            if (hl != hovLine) { hovLine = hl; Invalidate(); }
+            FlowNode pn; int pk;
+            bool port = hb < 0 && PortAt(p, out pn, out pk);
             var hn = hb >= 0 ? null : NodeAt(p);
             int hf = hb >= 0 || hn != null ? -1 : FrameAt(p);
-            var hw = hb >= 0 || hn != null || hf >= 0 || !Area().Contains(p) || MiniRect().Contains(p) ? null : WireAt(p);
+            var hw = hb >= 0 || hn != null || hf >= 0 || port || CardRect().Contains(p) || !Area().Contains(p) || MiniRect().Contains(p) ? null : WireAt(p);
             if (hw == null && hovWire != null && PlusRect(hovWire).Contains(p)) hw = hovWire;   // stay on the + you're reaching for
             if (hn != hovNode)
             {
@@ -752,7 +762,7 @@ namespace AC
                 if (part != hovPart) { hovPart = part; Invalidate(); }
             }
             bool plus = hovWire != null && !ReadOnly && hovWire.From.Ports[hovWire.Port].InsertAt >= 0 && PlusRect(hovWire).Contains(p);
-            Cursor = hb >= 0 || plus || hn != null || MiniRect().Contains(p) ? Cursors.Hand : hf >= 0 ? Cursors.SizeAll : Cursors.Default;
+            Cursor = hb >= 0 || plus || port || hl >= 0 || hn != null || MiniRect().Contains(p) ? Cursors.Hand : hf >= 0 ? Cursors.SizeAll : Cursors.Default;
         }
 
         /// <summary>Follows the mouse while dragging (also called while the view slides at the edges).</summary>
@@ -774,6 +784,7 @@ namespace AC
                     boxSel = RectangleF.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
                     break;
                 }
+                case Drag.Link: LinkMove(p); break;
                 case Drag.Node:
                 case Drag.Frame:
                 {
@@ -840,7 +851,7 @@ namespace AC
         /// <summary>Dragging near an edge slides the view that way.</summary>
         void AutoScroll()
         {
-            if (drag != Drag.Node && drag != Drag.Box && drag != Drag.Frame) { scrollTimer.Stop(); return; }
+            if (drag != Drag.Node && drag != Drag.Box && drag != Drag.Frame && drag != Drag.Link) { scrollTimer.Stop(); return; }
             if (!moved) return;
             var a = Area();
             float edge = Theme.SF(34), vx = 0, vy = 0, max = Theme.SF(18);
@@ -871,6 +882,7 @@ namespace AC
             if (e.Button == MouseButtons.Middle) { Cursor = Cursors.Default; return; }
             if (e.Button != MouseButtons.Left) return;
             if (d == Drag.Map) return;
+            if (d == Drag.Link) { EndLink(e.Location); Cursor = Cursors.Default; if (moved) return; }
             if ((d == Drag.Node || d == Drag.Frame) && moved)
             {
                 var wire = dropWire;
@@ -915,6 +927,9 @@ namespace AC
             }
             int b = BtnAt(e.Location);
             if (b >= 0 && b == BtnAt(downAt)) { PressBtn(b); return; }
+            int cl = CardLineAt(e.Location);
+            if (cl >= 0) { PickNode(graph.Shown(card[cl].Step), true); return; }
+            if (CardRect().Contains(e.Location)) return;
             if (hovWire != null && !ReadOnly)
             {
                 var port = hovWire.From.Ports[hovWire.Port];
@@ -926,6 +941,7 @@ namespace AC
                 }
             }
             var hit = NodeAt(e.Location);
+            if (map) { Pick = hit == null ? FlowGraph.None : hit.Step; OpenPicked(hit); return; }
             if (ctrlDown && hit != null && hit.IsStep)
             {
                 // Ctrl+click: add it to (or take it out of) the blocks picked together
@@ -950,7 +966,7 @@ namespace AC
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
             base.OnMouseDoubleClick(e);
-            if (e.Button != MouseButtons.Left || BtnAt(e.Location) >= 0 || !Area().Contains(e.Location) || MiniRect().Contains(e.Location)) return;
+            if (e.Button != MouseButtons.Left || map || CardRect().Contains(e.Location) || BtnAt(e.Location) >= 0 || !Area().Contains(e.Location) || MiniRect().Contains(e.Location)) return;
             var n = NodeAt(e.Location);
             if (n != null)
             {
@@ -977,6 +993,8 @@ namespace AC
             var k = e.KeyCode;
             bool ctrl = e.Modifiers == Keys.Control, none = e.Modifiers == Keys.None;
             tipNode = null;
+            if (none && StudioKey(k)) { e.Handled = e.SuppressKeyPress = true; return; }
+            if (map && (ctrl || k == Keys.Delete)) { e.Handled = true; return; }
             if (k == Keys.Delete && !ReadOnly)
             {
                 var which = sel.Count > 0 ? Selection : picked >= 0 ? new List<int> { picked } : new List<int>();
@@ -1167,7 +1185,9 @@ namespace AC
                     var r = ToScreen(gl);
                     using (var pen = new Pen(Theme.Accent2, Theme.SF(1.2f)) { DashStyle = DashStyle.Dash }) g.DrawLine(pen, r.Left, r.Top, r.Right, r.Bottom);
                 }
+                DrawLink(g);
                 DrawMini(g);
+                DrawLegend(g);
                 if (tipNode != null && drag == Drag.None) DrawTip(g, tipNode);
             }
             // the BETA tag, top left
@@ -1179,6 +1199,7 @@ namespace AC
                 string t = findHits.Count == 0 ? "no match" : (findAt + 1) + " of " + findHits.Count + "   Enter: next";
                 Theme.DrawText(g, t, Theme.F(11f, true), findHits.Count == 0 ? Theme.Danger1 : Theme.Text, new RectangleF(FindRight + Theme.SF(8), Theme.SF(8), Theme.SF(200), Theme.SF(26)), StringAlignment.Near);
             }
+            if (graph != null) { DrawTools(g, glass); DrawCard(g); DrawTyping(g); }
             g.Clip = clip;
 
             DrawBar(g, glass);
@@ -1360,6 +1381,8 @@ namespace AC
             bool isHit = findQ.Length > 0 && !dim;
             bool isFound = isHit && findAt >= 0 && findAt < findHits.Count && findHits[findAt] == node.Step;
             bool problem = node.Problem.Length > 0;
+            Color main;                            // its kind's color, or what the lens says
+            string under = LensOf(node, out main);
 
             if (isActive)
             {
@@ -1372,8 +1395,8 @@ namespace AC
                 for (int k = 2; k >= 1; k--)
                 {
                     var sr = new RectangleF(r.X + 5 * K * k, r.Y + 5 * K * k, r.Width, r.Height);
-                    using (var b = new SolidBrush(Theme.Fade(Theme.Mix(Theme.Card, node.Color, 0.18f), 0.85f * a))) g.FillRectangle(b, sr);
-                    using (var pen = new Pen(Theme.Fade(node.Color, 0.5f * a), 1f)) g.DrawRectangle(pen, sr.X, sr.Y, sr.Width, sr.Height);
+                    using (var b = new SolidBrush(Theme.Fade(Theme.Mix(Theme.Card, main, 0.18f), 0.85f * a))) g.FillRectangle(b, sr);
+                    using (var pen = new Pen(Theme.Fade(main, 0.5f * a), 1f)) g.DrawRectangle(pen, sr.X, sr.Y, sr.Width, sr.Height);
                 }
             }
             using (var b = new SolidBrush(glass ? Theme.Fade(Theme.Card, 0.88f * a + 0.05f) : Theme.Mix(Theme.Track, Theme.Card, a)))
@@ -1381,7 +1404,7 @@ namespace AC
             if (hot || isSel) using (var b = new SolidBrush(isSel ? Theme.Fade(Theme.Accent1, 0.16f) : Color.FromArgb(Theme.Light ? 14 : 18, 255, 255, 255))) g.FillRectangle(b, r);
             float hh = graph.HeadH * K;
             var head = new RectangleF(r.X, r.Y, r.Width, hh);
-            using (var b = new SolidBrush(Theme.Fade(node.Color, 0.92f * a))) g.FillRectangle(b, head);
+            using (var b = new SolidBrush(Theme.Fade(main, 0.92f * a))) g.FillRectangle(b, head);
             Color border = isActive ? Theme.Accent2 : isPicked || isSel ? Theme.Accent1 : node == dragNode ? Theme.Accent2 : isFound ? Theme.Accent2 : isHit ? Theme.Fade(Theme.Accent2, 0.7f)
                          : problem ? Theme.Danger1 : glass ? Theme.Line : Theme.CardBorder;
             bool thick = isActive || isPicked || isSel || isFound || problem;
@@ -1389,7 +1412,7 @@ namespace AC
 
             if (K >= 0.34f)
             {
-                var ink = Ink(node.Color);
+                var ink = Ink(main);
                 // header: icon, tag (and note), number, fold arrow, switch
                 float x = r.X + 5 * K;
                 if (!string.IsNullOrEmpty(node.Icon) && K >= 0.45f)
@@ -1423,11 +1446,12 @@ namespace AC
                 {
                     float bodyH = r.Height - hh;
                     if (!graph.Vertical) bodyH = Math.Min(bodyH, (graph.NodeH - graph.HeadH) * K);
-                    var body = new RectangleF(r.X + 8 * K, r.Y + hh + 2 * K, r.Width - 16 * K, bodyH - 4 * K);
+                    var body = new RectangleF(r.X + 8 * K, r.Y + hh + 2 * K, r.Width - (PicW(node) > 0 ? PicW(node) + 20 : 16) * K, bodyH - 4 * K);
                     string text = node.Text;
                     if (node.Folded) text = (text.Length > 0 ? text + "\n" : "") + "▸ " + node.Inside + (node.Inside == 1 ? " step" : " steps") + " inside";
                     bool wrap = !graph.Compact || node.Folded;
                     Theme.DrawText(g, text, Fz(graph.Compact ? 10.5f : 11.5f, K), Theme.Fade(Theme.Text, a), body, StringAlignment.Near, StringAlignment.Center, wrap);
+                    DrawPic(g, node, r, a);
                 }
             }
             // ports: in on the left (top), outs on the right (bottom)
@@ -1442,6 +1466,10 @@ namespace AC
                 var po = ToScreen(node.Out(k));
                 using (var b = new SolidBrush(Theme.Fade(ToneColor(node, node.Ports[k]), a))) g.FillRectangle(b, po.X - d / 2, po.Y - d / 2, d, d);
             }
+            string guess;
+            if (under != null) DrawUnder(g, node, r, under, main, dim ? a : 1f);
+            else if (node.IsStep && !map && !exporting && Guesses.TryGetValue(node.Step, out guess)) DrawUnder(g, node, r, guess, Theme.Faint, a);
+            DrawPause(g, node, r);
             // a problem: a red badge on the corner
             if (problem && K >= 0.3f)
             {
@@ -1488,7 +1516,7 @@ namespace AC
         {
             var lines = new List<KeyValuePair<string, Color>>();
             Action<string, Color> add = (t, c) => lines.Add(new KeyValuePair<string, Color>(t, c));
-            string title = n.Tag + (n.IsStep ? "   ·   step " + (n.Step + 1) : "") + (n.Off ? "   ·   OFF" : "");
+            string title = map ? n.Tag + "   ·   macro " + (n.Step + 1) : n.Tag + (n.IsStep ? "   ·   step " + (n.Step + 1) : "") + (n.Off ? "   ·   OFF" : "");
             if (n.Text.Length > 0) add(n.Text, Theme.Text);
             if (n.Note.Length > 0) add("Note: " + n.Note, Theme.Muted);
             if (n.Folded) add("Folded: " + n.Inside + (n.Inside == 1 ? " step" : " steps") + " inside. Double-click to open it.", Theme.Muted);
@@ -1503,7 +1531,11 @@ namespace AC
             }
             string chip;
             if (n.IsStep && chips.TryGetValue(n.Step, out chip) && !string.IsNullOrEmpty(chip)) add("Now: " + chip, Theme.Accent2);
-            if (n.IsStep) add(ReadOnly ? "Playing: editing waits until it stops" : "Click: edit below  ·  Right-click: more" + (n.HasSwitch ? "  ·  Space: on/off" : ""), Theme.Faint);
+            Color lc;
+            string lw = LensOf(n, out lc);
+            if (lw != null) add(LensNames[(int)lens] + ": " + lw, Theme.Text);
+            if (map) add("Click to open it", Theme.Faint);
+            else if (n.IsStep) add(ReadOnly ? "Playing: editing waits until it stops" : "Click: edit below  ·  Right-click: more" + (n.HasSwitch ? "  ·  Space: on/off" : ""), Theme.Faint);
 
             var tf = Theme.F(11.5f, true);
             var bf = Theme.F(11f);
@@ -1552,13 +1584,14 @@ namespace AC
             }
             float hx = pr.IsEmpty ? Theme.SF(2) : pr.Right + Theme.SF(10);
             var hint = new RectangleF(hx, Height - Theme.SF(BarH), Math.Max(0, x0 - Theme.SF(8) - hx), Theme.SF(BarH));
-            string h = ReadOnly ? "Playing: the lit block is the step running now"
+            string h = map ? "All your macros. A wire means one runs the other. Click one to open it." : ReadOnly ? "Playing: the lit block is the step running now"
                      : sel.Count > 1 ? sel.Count + " blocks picked. Drag one to move them all, right-click for more."
                      : "Drag a block onto a wire to move it there. Scroll to zoom. Hover a block for details.";
-            if (hint.Width < TextW(h, Theme.F(11f))) h = ReadOnly ? "Playing" : sel.Count > 1 ? sel.Count + " picked" : "Scroll to zoom";
+            if (hint.Width < TextW(h, Theme.F(11f))) h = map ? "Click a macro to open it" : ReadOnly ? "Playing" : sel.Count > 1 ? sel.Count + " picked" : "Scroll to zoom";
             if (hint.Width >= Theme.SF(60)) Theme.DrawText(g, h, Theme.F(11f), Theme.Muted, hint, StringAlignment.Near);
             for (int k = 0; k < BarW.Length; k++)
             {
+                if (map && (k == BTidy || k == BView)) continue;
                 var r = Btn(k);
                 if (k == BZoom)
                 {
@@ -1655,6 +1688,10 @@ namespace AC
         public readonly InputBox FindBox = new InputBox { Placeholder = "Find a block: words, note, #number" };
         /// <summary>Holds the picked step's row (the same row as in the Macro tab), or the hint.</summary>
         public readonly Panel Editor = new GlassPanel();
+        /// <summary>Type steps as words: shows over the graph's top left corner ( / ).</summary>
+        public readonly InputBox TypeBox = new InputBox { Placeholder = "wait 500ms   ·   press E   ·   loop 5" };
+        /// <summary>Plays a ghost run or the last run back (hidden when there's nothing to play).</summary>
+        public readonly FlowTimeline Timeline = new FlowTimeline();
         readonly TextLabel hint = new TextLabel { TextFont = Theme.F(11.5f), Color = Theme.Muted, Wrap = true, Align = StringAlignment.Near };
         /// <summary>Room kept free on the right (the other tabs leave it for their scroll bar).</summary>
         public float RightGap = 14;
@@ -1663,9 +1700,11 @@ namespace AC
         {
             DoubleBuffered = true;
             BackColor = Theme.Bg;
-            foreach (Control c in new Control[] { Picker, Find, Undo, Redo, Add, FindBox, Canvas, Editor }) { c.BackColor = Theme.Bg; Controls.Add(c); }
-            FindBox.Visible = false;
-            FindBox.Box.Font = Theme.F(12f);
+            foreach (Control c in new Control[] { Picker, Find, Undo, Redo, Add, FindBox, TypeBox, Canvas, Timeline, Editor }) { c.BackColor = Theme.Bg; Controls.Add(c); }
+            FindBox.Visible = TypeBox.Visible = Timeline.Visible = false;
+            FindBox.Box.Font = TypeBox.Box.Font = Theme.F(12f);
+            TypeBox.Box.MaxLength = 400;
+            TypeBox.BringToFront();
             FindBox.BringToFront();
             Editor.Controls.Add(hint);
             hint.BackColor = Theme.Bg;
@@ -1683,7 +1722,9 @@ namespace AC
 
         public void OpenFind()
         {
+            CloseType();
             FindBox.Visible = true;
+            Canvas.HideTools = true;
             FindBox.BringToFront();
             PerformLayout();
             FindBox.Box.Focus();
@@ -1698,6 +1739,33 @@ namespace AC
             FindBox.Box.Text = "";
             Canvas.SetFind("");
             Canvas.FindRight = 0;
+            Canvas.HideTools = TypeBox.Visible;
+        }
+
+        public void OpenType()
+        {
+            CloseFind();
+            TypeBox.Visible = true;
+            Canvas.HideTools = true;
+            TypeBox.BringToFront();
+            PerformLayout();
+            TypeBox.Box.Focus();
+        }
+
+        public void CloseType()
+        {
+            if (!TypeBox.Visible) return;
+            TypeBox.Visible = false;
+            TypeBox.Box.Text = "";
+            Canvas.HideTools = FindBox.Visible;
+            Canvas.SetTyping(null, false, null, 0);
+        }
+
+        public void ShowTimeline(bool on)
+        {
+            if (Timeline.Visible == on) return;
+            Timeline.Visible = on;
+            PerformLayout();
         }
 
         public void ShowHint(string text)
@@ -1773,7 +1841,15 @@ namespace AC
             Picker.Bounds = new Rectangle(0, 0, Math.Max(Theme.S(120), Find.Left - Theme.S(8)), top);
             int edH = Theme.S(46);
             Editor.Bounds = new Rectangle(0, h - edH, w, edH);
-            Canvas.Bounds = new Rectangle(0, top + Theme.S(8), w, Math.Max(Theme.S(60), Editor.Top - Theme.S(6) - top - Theme.S(8)));
+            int floor = Editor.Top - Theme.S(6);
+            if (Timeline.Visible)
+            {
+                Timeline.Bounds = new Rectangle(0, floor - Theme.S(FlowTimeline.H), w, Theme.S(FlowTimeline.H));
+                floor = Timeline.Top - Theme.S(6);
+            }
+            Canvas.Bounds = new Rectangle(0, top + Theme.S(8), w, Math.Max(Theme.S(60), floor - top - Theme.S(8)));
+            TypeBox.Bounds = new Rectangle(Canvas.Left + Theme.S(60), Canvas.Top + Theme.S(5), Math.Min(Theme.S(460), Math.Max(Theme.S(120), Canvas.Width - Theme.S(70))), Theme.S(30));
+            Canvas.TypeBoxAt = new Rectangle(TypeBox.Left - Canvas.Left, TypeBox.Top - Canvas.Top, TypeBox.Width, TypeBox.Height);
             int fw = Math.Min(Theme.S(250), Math.Max(Theme.S(120), Canvas.Width - Theme.S(200)));
             FindBox.Bounds = new Rectangle(Canvas.Left + Theme.S(60), Canvas.Top + Theme.S(5), fw, Theme.S(30));
             Canvas.FindRight = FindBox.Visible ? FindBox.Right - Canvas.Left : 0;
@@ -1840,7 +1916,7 @@ namespace AC
         protected override void OnKeyDown(KeyEventArgs e)
         {
             // Esc: closes the find box first, then the window (the graph's own Esc clears what's picked)
-            if (e.KeyCode == Keys.Escape && !View.FindBox.Visible && !View.Canvas.Focused) { Close(); e.Handled = true; return; }
+            if (e.KeyCode == Keys.Escape && !View.FindBox.Visible && !View.TypeBox.Visible && !View.Canvas.Focused) { Close(); e.Handled = true; return; }
             base.OnKeyDown(e);
         }
 
@@ -1850,7 +1926,7 @@ namespace AC
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == (Keys.Control | Keys.F)) { View.OpenFind(); return true; }
-            if (keyData == Keys.Escape && View.Canvas.Focused && View.Canvas.Pick == FlowGraph.None && View.Canvas.Selection.Count == 0) { Close(); return true; }
+            if (keyData == Keys.Escape && View.Canvas.Focused && !View.Canvas.Map && View.Canvas.Pick == FlowGraph.None && View.Canvas.Selection.Count == 0) { Close(); return true; }
             if (!(ActiveControl is TextBoxBase) && !(ActiveControl is InputBox))
             {
                 if (keyData == (Keys.Control | Keys.Z) && UndoKey != null) { UndoKey(); return true; }

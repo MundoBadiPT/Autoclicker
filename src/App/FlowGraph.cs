@@ -52,6 +52,11 @@ namespace AC
         public int Inside;
         /// <summary>It has an on / off switch (Else and End rows go with their block).</summary>
         public bool HasSwitch;
+        /// <summary>What it looks for or where it acts, drawn on the block: a picture, a color, or spots on a tiny screen (0-1).</summary>
+        public Bitmap Pic;
+        public Color? Swatch;
+        public PointF[] Spots;
+        public bool SpotArea;
         public FlowGraph Graph;
         public bool IsStep { get { return Step >= 0; } }
 
@@ -117,6 +122,72 @@ namespace AC
             if (opt.Vertical) { g.GapX = opt.Compact ? 28 : 38; g.GapY = opt.Compact ? 46 : 58; }
             g.wrapW = Math.Max(g.LA * 2 + g.GA, wrap);
             g.Make(steps ?? new List<MacroStep>(), slotName);
+            return g;
+        }
+
+        /// <summary>
+        /// Every macro you use as a block, with a wire to each macro it runs. Macros that nothing runs start a row;
+        /// the ones they run sit to their right. Macros with no wires at all go in rows under that.
+        /// </summary>
+        public static FlowGraph BuildMap(IList<MacroStep>[] slots, Func<int, string> name, Func<int, string> about, int current, float wrap = 1240)
+        {
+            var g = new FlowGraph { st = new List<MacroStep>(), GapX = 96, GapY = 34 };
+            g.sh = Logic.Build(g.st);
+            g.foldTop = new int[0];
+            int n = slots.Length;
+            var runs = new List<KeyValuePair<int, int>>[n];   // macro -> (macro it runs, how many steps do)
+            var called = new HashSet<int>();
+            for (int i = 0; i < n; i++)
+            {
+                runs[i] = slots[i].Where(s => s.Kind == StepKind.RunMacro && !s.Off && s.Count >= 0 && s.Count < n).GroupBy(s => s.Count)
+                                  .Select(x => new KeyValuePair<int, int>(x.Key, x.Count())).ToList();
+                foreach (var r in runs[i]) called.Add(r.Key);
+            }
+            // a macro that ends up running itself
+            Func<int, bool> circles = from =>
+            {
+                var seen = new HashSet<int>(); var todo = new Stack<int>(runs[from].Select(r => r.Key));
+                while (todo.Count > 0) { int k = todo.Pop(); if (k == from) return true; if (seen.Add(k)) foreach (var r in runs[k]) todo.Push(r.Key); }
+                return false;
+            };
+            for (int i = 0; i < n; i++)
+            {
+                if (slots[i].Count == 0 && !called.Contains(i) && i != current) continue;
+                var node = g.Add(i, name(i), about(i), Theme.Kinds[i % Theme.Kinds.Length], runs[i].Count > 0 ? "branch" : "keyboard");
+                foreach (var r in runs[i]) node.Ports.Add(new FlowPort { Label = r.Value > 1 ? "runs it " + r.Value + "×" : "runs it", Target = r.Key });
+                if (slots[i].Count == 0 && called.Contains(i)) node.Problem = "Another macro runs this one, but it's empty";
+                else if (circles(i)) node.Problem = "It ends up running itself";
+            }
+            var done = new HashSet<int>();
+            float y = 0;
+            Func<FlowNode, float, float, float> place = null;
+            place = (node, x, top) =>
+            {
+                done.Add(node.Step);
+                node.Box = new RectangleF(x, top, g.NodeW, g.BoxH(node));
+                float yy = top;
+                bool any = false;
+                foreach (var p in node.Ports)
+                {
+                    var to = g.Find(p.Target);
+                    if (to == null || done.Contains(p.Target)) continue;
+                    yy = place(to, x + g.NodeW + g.GapX, yy) + g.GapY;
+                    any = true;
+                }
+                return Math.Max(node.Box.Bottom, any ? yy - g.GapY : top);
+            };
+            // the ones nothing else runs first, then whatever is left in circles
+            foreach (var node in g.Nodes.Where(x => x.Ports.Count > 0 && !called.Contains(x.Step)).Concat(g.Nodes.Where(x => x.Ports.Count > 0)).ToList())
+                if (!done.Contains(node.Step)) y = place(node, 0, y) + g.GapY * 1.4f;
+            float cx = 0;
+            foreach (var node in g.Nodes)
+            {
+                if (done.Contains(node.Step)) continue;
+                if (cx > 0 && cx + g.NodeW > Math.Max(400, wrap)) { cx = 0; y += g.NodeH + g.GapY; }
+                node.Box = new RectangleF(cx, y, g.NodeW, g.BoxH(node));
+                cx += g.NodeW + 40;
+            }
+            foreach (var node in g.Nodes) { node.Auto = node.Box.Location; g.Bounds = g.Bounds.IsEmpty ? node.Box : RectangleF.Union(g.Bounds, node.Box); }
             return g;
         }
 

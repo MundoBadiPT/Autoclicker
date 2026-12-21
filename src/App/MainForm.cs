@@ -5637,6 +5637,9 @@ namespace AC
                 BreakForMs = cfg.BreakOn && testStep == null ? (int)(cfg.BreakForMin * 60000) : 0,
                 PauseOnTouch = cfg.PauseOnTouch && testStep == null && !debug   // step by step: you use the mouse to press Next
             };
+            var pausePoints = job.Mode == 4 && testStep == null ? FlowPausesFor(slot) : new List<int>();
+            ClickEngine.SetPausePoints(pausePoints);
+            if (pausePoints.Count > 0) job.PauseOnTouch = false;   // at a pause point you use the mouse to press Next
             if (job.Debug) { job.BreakEveryMs = 0; job.BreakForMs = 0; }
             FitPictures(job, followHwnd);
             StartTouchWatch((job.PauseOnTouch && job.Mode != 0) || job.UsesIdle);   // When idle blocks need to see you use the mouse
