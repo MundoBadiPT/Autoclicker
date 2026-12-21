@@ -2268,6 +2268,7 @@ namespace AC
                 if (cps > 60) { txt += "\nToo fast: most games ignore clicks over 60/s"; hc = Color.FromArgb(255, 196, 77); }
                 else if (cps > 20) { txt += "\nOver 20/s can get you flagged in online games"; hc = Color.FromArgb(255, 196, 77); }
             }
+            if (PlainClicks && cfg.Click.HasKey) txt = txt.Replace("clicks", "presses").Replace("click", "press");
             if (segMode.SelectedIndex == 4) txt = "Not used by macros. Each step has its own timing (Macro tab)";
             speedHint.Color = hc;
             speedHint.Text = txt;
