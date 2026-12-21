@@ -33,6 +33,27 @@ def cpu_ms():
     return (int(f[11]) + int(f[12])) * 10
 
 
+def input_device(has):
+    """The input device that has this, and the text getevent prints about it."""
+    for d in sh('getevent -pl').split('add device')[1:]:
+        if has in d: return re.search(r'/dev/input/event\d+', d)[0], d
+    print('no input device with ' + has); return None, ''
+
+
+def volume_down():
+    dev, _ = input_device('KEY_VOLUMEDOWN')
+    if dev: sh(' ; '.join('sendevent %s %s' % (dev, e) for e in ('1 114 1', '0 0 0', '1 114 0', '0 0 0')))
+
+
+def finger(x, y):
+    dev, d = input_device('ABS_MT_POSITION_X')
+    if not dev: return
+    top = [int(re.search(a + r'.*max (\d+)', d)[1]) for a in ('ABS_MT_POSITION_X', 'ABS_MT_POSITION_Y')]
+    down = ['3 47 0', '3 57 7', '3 53 %d' % (x * top[0] // W), '3 54 %d' % (y * top[1] // H), '3 58 50'] + ['1 330 1'] * ('BTN_TOUCH' in d) + ['0 0 0']
+    up = ['3 47 0', '3 57 4294967295'] + ['1 330 0'] * ('BTN_TOUCH' in d) + ['0 0 0']
+    sh(' ; '.join('sendevent %s %s' % (dev, e) for e in down) + ' ; sleep 0.15 ; ' + ' ; '.join('sendevent %s %s' % (dev, e) for e in up))
+
+
 def run(secs, **data):
     """Starts the app with these settings, presses Start over the test app, and returns the taps it got."""
     sh('am force-stop ' + P)
@@ -82,10 +103,11 @@ speed('50 a second', *run(8, mode=0, interval=10, pressMs=10, stopMode=2, stopSe
 if not os.environ.get('ONLY_MEASURE'):
     taps, _ = run(4, mode=0, interval=20, pressMs=10, stopMode=1, stopCount=33)
     check(len(taps) == 33, 'stops after exactly 33 taps: %d' % len(taps))
-    x, y, w, h = W // 2, H // 2, 301, 201
-    taps, _ = run(6, mode=0, interval=60, pressMs=10, stopMode=1, stopCount=24, useArea=True, areaX=x, areaY=y, areaW=w, areaH=h, areaPath=2, areaGap=100,
+    g = W // 8   # the panel is at the left side
+    x, y, w, h = W * 2 // 5, H // 2, 3 * g + 1, 2 * g + 1
+    taps, _ = run(6, mode=0, interval=60, pressMs=10, stopMode=1, stopCount=24, useArea=True, areaX=x, areaY=y, areaW=w, areaH=h, areaPath=2, areaGap=g,
                   breaks=True, breakAfter=6, breakMs=500)
-    want = [(x + 100 * (c if r % 2 == 0 else 3 - c), y + 100 * r) for r in range(3) for c in range(4)] * 2
+    want = [(x + g * (c if r % 2 == 0 else 3 - c), y + g * r) for r in range(3) for c in range(4)] * 2
     got = [(t[1], t[2]) for t in taps]
     check(len(got) == 24 and all(abs(a[0] - b[0]) <= 1 and abs(a[1] - b[1]) <= 1 for a, b in zip(got, want)), 'zigzag through an area: %s' % got[:13])
     rests = [i + 1 for i, (a, b) in enumerate(zip(taps, taps[1:])) if b[0] - a[0] > 400]
@@ -95,14 +117,17 @@ if not os.environ.get('ONLY_MEASURE'):
     got = ''.join(str(round((t[2] - H // 3) / 100) + 1) for t in taps)
     check(got == '1223' + '221' + '1223' + '221', 'a sequence there and back, spot 3 every 2 rounds: ' + got)
     check(all((t[3] >= 120) == (g == '1') for t, g in zip(taps, got)), 'spot 1 has its own press time: %s' % [t[3] for t in taps])
-    # Volume Down stops a fast run
+    # Stopping a fast run, with presses that come from the (emulated) hardware like a real finger's
+    def still_taps():
+        time.sleep(1); adb('logcat', '-c'); time.sleep(1.5)
+        return adb('logcat', '-d', '-s', 'TapTarget').count(' tap ')
     run(1, mode=0, interval=10, pressMs=10)
-    sh('input keyevent KEYCODE_VOLUME_DOWN'); time.sleep(1); adb('logcat', '-c'); time.sleep(1.5)
-    left = adb('logcat', '-d', '-s', 'TapTarget').count(' tap ')
-    if left:   # keys sent by adb skip the volume filter on some Android versions: use the panel's own button
-        sh('input tap %d %d' % (40 * DPI // 160, H // 5 + 70 * DPI // 160)); time.sleep(1); adb('logcat', '-c'); time.sleep(1.5)
-        left = adb('logcat', '-d', '-s', 'TapTarget').count(' tap ')
-    check(left == 0, 'stops during fast taps')
+    check(still_taps() > 20, 'a run without an end goes on')
+    volume_down()
+    check(still_taps() == 0, 'Volume Down stops fast taps')
+    run(1, mode=0, interval=10, pressMs=10)
+    finger(44 * DPI // 160, H // 5 + 64 * DPI // 160)
+    check(still_taps() == 0, 'touching the stop button stops fast taps')
 crash = adb('logcat', '-d', '-b', 'crash')
 if 'Process: ' + P in crash: print(crash); failed.append('crash')
 if failed: print('::error::Tap test: ' + '; '.join(failed)); sys.exit(1)

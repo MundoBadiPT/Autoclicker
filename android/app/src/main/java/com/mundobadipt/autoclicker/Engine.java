@@ -275,7 +275,7 @@ final class Engine {
         long ms = elapsed();
         if (ms < 1000 || taps < 5) return "";
         double a = taps * 1000.0 / ms;
-        return a < 1 ? "" : "\n" + (a < 10 ? Math.round(a * 10) / 10.0 : Math.round(a)) + "/s";
+        return a < 1 ? "" : "\n" + (a < 9.95 ? String.valueOf(Math.round(a * 10) / 10.0) : String.valueOf(Math.round(a))) + "/s";
     }
 
     private void stepMacro() {
