@@ -12,7 +12,7 @@ namespace AC
         readonly NotifyIcon ni = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         Icon idleIcon, runIcon;
-        readonly ToolStripMenuItem miOpen, miToggle, miMacros, miSessions, miExit;
+        ToolStripMenuItem miOpen, miToggle, miMacros, miSessions, miExit;
         bool shownRunning;
         string lastText = "";
 
@@ -28,10 +28,29 @@ namespace AC
 
         public Tray()
         {
-            idleIcon = MakeIcon(false);
-            runIcon = MakeIcon(true);
-
             ni.BalloonTipClicked += (s, e) => { var h = BalloonClicked; if (h != null) h(); };
+            ni.Text = AppInfo.Name;
+            ni.ContextMenuStrip = menu;
+            ni.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) Fire(OpenRequested); };
+            // the menu is made the first time it opens (an empty one is cancelled by default)
+            ni.MouseDown += (s, e) => { if (e.Button == MouseButtons.Right) BuildMenu(); };
+            menu.Opening += (s, e) => { BuildMenu(); RefreshMenu(); e.Cancel = false; };
+        }
+
+        /// <summary>Puts the icon in the notification area (once the window is up, so it opens sooner).</summary>
+        public void Show()
+        {
+            if (ni.Visible) return;
+            idleIcon = MakeIcon(false);
+            ni.Icon = idleIcon;
+            ni.Visible = true;
+        }
+
+        Icon RunIcon { get { return runIcon ?? (runIcon = MakeIcon(true)); } }
+
+        void BuildMenu()
+        {
+            if (miOpen != null) return;
             menu.Renderer = new DarkRenderer();
             menu.ShowImageMargin = false;
             menu.Font = Theme.F(13f);
@@ -50,13 +69,6 @@ namespace AC
             miOpen.Click += (s, e) => Fire(OpenRequested);
             miToggle.Click += (s, e) => Fire(ToggleRequested);
             miExit.Click += (s, e) => Fire(ExitRequested);
-            menu.Opening += (s, e) => RefreshMenu();
-
-            ni.Icon = idleIcon;
-            ni.Text = AppInfo.Name;
-            ni.ContextMenuStrip = menu;
-            ni.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) Fire(OpenRequested); };
-            ni.Visible = true;
         }
 
         static void Fire(Action a) { if (a != null) a(); }
@@ -96,10 +108,11 @@ namespace AC
         /// <summary>Redraws the tray icon in the current icon colors.</summary>
         public void RefreshIcon()
         {
+            if (!ni.Visible) return;   // not shown yet: Show draws it in the right colors
             Icon oldIdle = idleIcon, oldRun = runIcon;
             idleIcon = MakeIcon(false);
-            runIcon = MakeIcon(true);
-            ni.Icon = shownRunning ? runIcon : idleIcon;
+            runIcon = null;   // made when it's needed
+            ni.Icon = shownRunning ? RunIcon : idleIcon;
             Free(oldIdle);
             Free(oldRun);
         }
@@ -117,13 +130,14 @@ namespace AC
 
         public void SetState(bool running, string tooltip)
         {
-            if (running != shownRunning) { ni.Icon = running ? runIcon : idleIcon; shownRunning = running; }
+            if (running != shownRunning) { Show(); ni.Icon = running ? RunIcon : idleIcon; shownRunning = running; }
             if (tooltip.Length > 63) tooltip = tooltip.Substring(0, 63);
             if (tooltip != lastText) { ni.Text = tooltip; lastText = tooltip; }
         }
 
         public void Balloon(string title, string text)
         {
+            Show();
             try { ni.ShowBalloonTip(4000, title, text, ToolTipIcon.Info); } catch { }
         }
 

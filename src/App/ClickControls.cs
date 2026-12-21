@@ -78,6 +78,45 @@ namespace AC
 
         public override bool Clickable { get { return false; } }
 
+        /// <summary>The real speed of a run in Click mode: shown instead of the sentence.</summary>
+        public class LiveSpeed
+        {
+            public float[] Rates;     // clicks a second, oldest first
+            public float Top;         // the speed that was set
+            public string Now, Line, Unit;
+        }
+        public LiveSpeed Live;
+
+        void DrawLive(Graphics g, RectangleF left)
+        {
+            float x = left.Right + Theme.SF(12), cy = Height / 2f;
+            var big = Theme.F(20f, true);
+            float w = g.MeasureString(Live.Now, big).Width;
+            Theme.DrawText(g, Live.Now, big, Theme.Text, new RectangleF(x, 0, w + Theme.SF(4), cy + Theme.SF(8)), StringAlignment.Near);
+            Theme.DrawText(g, Live.Unit + " a second", Theme.F(12f), Theme.Muted, new RectangleF(x + w + Theme.SF(5), Theme.SF(3), Theme.SF(130), cy + Theme.SF(8)), StringAlignment.Near);
+            Theme.DrawText(g, Live.Line, Theme.F(11f), Theme.Faint, new RectangleF(x + Theme.SF(2), cy + Theme.SF(5), Theme.SF(230), cy - Theme.SF(8)), StringAlignment.Near, StringAlignment.Near);
+
+            // the last seconds, with a dashed line at the speed that was set
+            float gx = x + Theme.SF(236);
+            var box = new RectangleF(gx, Theme.SF(11), Width - gx - Theme.SF(16), Height - Theme.SF(22));
+            if (box.Width < Theme.SF(40) || Live.Rates.Length == 0) return;
+            float top = Live.Top * 1.15f;
+            foreach (var v in Live.Rates) top = Math.Max(top, v * 1.05f);
+            if (top <= 0) return;
+            Func<float, float> y = v => box.Bottom - v / top * box.Height;
+            float step = box.Width / 79f, x0 = box.Right - step * (Live.Rates.Length - 1);
+            using (var pen = new Pen(Theme.Fade(Theme.Muted, 0.5f), 1f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash }) g.DrawLine(pen, box.X, y(Live.Top), box.Right, y(Live.Top));
+            if (Live.Rates.Length < 2) return;
+            var pts = new PointF[Live.Rates.Length];
+            for (int i = 0; i < pts.Length; i++) pts[i] = new PointF(x0 + i * step, y(Live.Rates[i]));
+            var fill = new PointF[pts.Length + 2];
+            pts.CopyTo(fill, 0);
+            fill[pts.Length] = new PointF(box.Right, box.Bottom);
+            fill[pts.Length + 1] = new PointF(x0, box.Bottom);
+            using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.22f))) g.FillPolygon(b, fill);
+            using (var pen = new Pen(Theme.Accent2, Theme.SF(1.8f)) { LineJoin = System.Drawing.Drawing2D.LineJoin.Round }) g.DrawLines(pen, pts);
+        }
+
         struct Word { public string Text; public bool Bold; }
 
         List<Word> Words()
@@ -110,9 +149,19 @@ namespace AC
             using (var b = new SolidBrush(Color.White))
                 g.FillPolygon(b, new[] { new PointF(bx + d * 0.4f, cy - d * 0.22f), new PointF(bx + d * 0.72f, cy), new PointF(bx + d * 0.4f, cy + d * 0.22f) });
 
+            if (Live != null) { DrawLive(g, badge); return; }
+
             // the sentence, word by word
             float x0 = badge.Right + Theme.SF(12), maxW = Width - x0 - Theme.SF(14);
-            var reg = Theme.F(12.5f); var bold = Theme.F(12.5f, true);
+            if (DrawWords(g, x0, maxW, 12.5f, 2)) return;
+            DrawWords(g, x0, maxW, 11f, 99);     // a long one gets smaller letters
+        }
+
+        /// <summary>Draws the sentence, unless it needs more lines than this.</summary>
+        bool DrawWords(Graphics g, float x0, float maxW, float px, int maxLines)
+        {
+            float cy = Height / 2f;
+            var reg = Theme.F(px); var bold = Theme.F(px, true);
             using (var sf = (StringFormat)StringFormat.GenericTypographic.Clone())
             {
                 sf.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
@@ -133,7 +182,8 @@ namespace AC
                     lines[lines.Count - 1].Add(new KeyValuePair<Word, float>(w, x + lead));
                     x += lead + ww;
                 }
-                float lh = reg.GetHeight(g) * 1.12f;
+                if (lines.Count > maxLines) return false;
+                float lh = reg.GetHeight(g) * (lines.Count > 2 ? 1f : 1.12f);
                 float y = cy - lh * lines.Count / 2f;
                 using (var tb = new SolidBrush(Theme.Fade(Theme.Text, Alpha)))
                 using (var mb = new SolidBrush(Theme.Fade(Theme.Muted, Alpha)))
@@ -144,6 +194,7 @@ namespace AC
                         y += lh;
                     }
             }
+            return true;
         }
     }
 }

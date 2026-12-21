@@ -288,6 +288,7 @@ namespace AC
                 if (!bigMap.Map.Dragging) bigMap.Map.SetPoints(pts);
                 bigMap.NameLabel.Text = cfg.SeqName + "  ·  " + n + (n == 1 ? " point" : " points") + (off > 0 ? ", " + off + " off" : "");
                 bigMap.NameLabel.Invalidate();
+                UpdateTimeline();
             }
         }
 
@@ -341,11 +342,12 @@ namespace AC
                 if (!seqLive) return;
                 seqLive = false;
                 pointMap.Progress = -1; pointMap.Invalidate();
-                if (bigMap != null && !bigMap.IsDisposed) { bigMap.Map.Progress = -1; bigMap.Map.Invalidate(); bigMap.Status.Text = ""; bigMap.Status.Invalidate(); }
+                if (bigMap != null && !bigMap.IsDisposed) { bigMap.Map.Progress = -1; bigMap.Map.Invalidate(); bigMap.Status.Text = ""; bigMap.Status.Invalidate(); bigMap.Timeline.Live(-1); }
                 UpdatePointsInfo();
                 return;
             }
             seqLive = true;
+            if (bigMap != null && !bigMap.IsDisposed) bigMap.Timeline.Live(ClickEngine.CurrentPoint);
             long rounds = ClickEngine.Rounds;
             long ms = ClickEngine.RunMs;
             double est = SeqModel.RoundMs(cfg.Points, IntervalMs(), cfg.SeqGapMs, cfg.SeqSpeed);
@@ -414,6 +416,9 @@ namespace AC
             ed.BtnAdd.Pressed += (s, e) => AddPoints();
             ed.BtnRecord.Pressed += (s, e) => StartPointRecording();
             ed.BtnShow.Pressed += (s, e) => StartShowAll();
+            ed.BtnMore.Pressed += (s, e) => ShowSeqMoreMenu(ed.BtnMore);
+            ed.Timeline.RowClicked += i => FindPoints(new[] { i });
+            ed.Timeline.WaitChanged += SetWaitFromTimeline;
             ed.KeyCommand += k => { if (!ClickEngine.IsRunning && !recording) SeqKey(k, ed.List); };
             ed.FormClosed += (s, e) => { var f = bigMap; bigMap = null; if (f != null) f.Dispose(); };
             ed.Start(area);
@@ -454,7 +459,7 @@ namespace AC
             {
                 case "ping":
                     if (row.P.HasSpot) Marker.Ping(new Point(row.P.X, row.P.Y), row.Number.ToString());
-                    else Flash("Point " + row.Number + " presses a key, so it has no spot on screen");
+                    else Flash("Point " + row.Number + (row.P.Kind == 5 ? " types a text" : row.P.Kind == 6 ? " plays another sequence" : " presses a key") + ", so it has no spot on screen");
                     return;
                 case "changed":
                     foreach (var list in PointLists()) foreach (PointRow r in list.Rows) if (r != row && r.Index == i) r.Invalidate();
@@ -506,10 +511,10 @@ namespace AC
                 {
                     if (which.Count == 1) { q.Name = o.Name; q.X = o.X; q.Y = o.Y; }
                     if (q.IsGroup) q.Times = o.Times;
-                    q.ExtraMs = o.ExtraMs; q.WaitMax = o.WaitMax; q.Every = o.Every; q.Chance = o.Chance;
+                    q.ExtraMs = o.ExtraMs; q.WaitMax = o.WaitMax; q.Every = o.Every; q.EverySec = o.EverySec; q.Chance = o.Chance;
                     if (!q.IsGroup)
                     {
-                        if (q.Kind != 1) q.Spread = o.Spread;
+                        if (q.HasSpot && o.HasSpot) q.Spread = o.Spread;
                         if ((q.Kind == 2 || q.Style == 2) && (o.Kind == 2 || o.Style == 2)) q.HoldMs = o.HoldMs;
                         q.ColorMode = o.ColorMode; q.Color = o.Color; q.ColorTol = o.ColorTol; q.ColorWait = o.ColorWait; q.ColorMiss = o.ColorMiss;
                     }
@@ -543,6 +548,9 @@ namespace AC
             AddItem(m, Mark(p.Kind == 2) + "Drag from here to a spot" + (p.Kind == 2 ? "  (to " + p.X2 + ", " + p.Y2 + ")" : "") + "...", () => AskDrag(row.Index));
             AddItem(m, Mark(p.Kind == 3 && p.Count > 0) + "Scroll down here" + (p.Kind == 3 && p.Count > 0 ? "  (" + p.Count + ")" : "") + "...", () => AskScroll(which, true, p));
             AddItem(m, Mark(p.Kind == 3 && p.Count < 0) + "Scroll up here" + (p.Kind == 3 && p.Count < 0 ? "  (" + -p.Count + ")" : "") + "...", () => AskScroll(which, false, p));
+            m.Items.Add(new ToolStripSeparator());
+            AddItem(m, Mark(p.Kind == 5) + "Type a text" + (p.Kind == 5 ? "  (" + SeqModel.ActionText(p).Substring(5) + ")" : "") + "...", () => AskText(which, p));
+            AddItem(m, Mark(p.Kind == 6) + "Play another sequence" + (p.Kind == 6 ? "  (" + p.Text + ")" : "") + "...", () => BeginInvoke(new Action(() => ShowPlayMenu(row, which))));
             m.Show(row, new Point((int)(row.Width - Theme.SF(296)), row.Height));
         }
 
@@ -981,6 +989,8 @@ namespace AC
                 bigMap.BtnRecord.Locked = run || (recording && !recPoints);
                 bigMap.BtnRecord.Text = btnRecPts.Text; bigMap.BtnRecord.Icon = btnRecPts.Icon; bigMap.BtnRecord.Danger = btnRecPts.Danger;
                 bigMap.BtnShow.Locked = !cfg.Points.Any(p => p.HasSpot);
+                bigMap.BtnMore.Locked = run || recording;
+                bigMap.Timeline.Locked = run;
                 bigMap.Map.Editable = !run;
                 foreach (var b in new[] { bigMap.BtnUndo, bigMap.BtnRedo, bigMap.BtnAdd, bigMap.BtnRecord, bigMap.BtnShow }) b.Invalidate();
                 foreach (Control r in bigMap.List.Rows) ((SkControl)r).Locked = run || recording;
@@ -1014,6 +1024,13 @@ namespace AC
             AddItem(m, "Rename this sequence...", RenameSeq);
             AddItem(m, "Delete this sequence", DeleteSeq, cfg.SeqLib.Count > 0);
             m.Show(at, new Point(0, at.Height));
+        }
+
+        /// <summary>A sequence by its name, for points that play another one. The one you're editing counts too.</summary>
+        SavedSeq FindSeq(string name)
+        {
+            if (name == cfg.SeqName) return new SavedSeq { Name = cfg.SeqName, Points = cfg.Points, GapMs = cfg.SeqGapMs, Order = cfg.SeqOrder, Speed = cfg.SeqSpeed };
+            return cfg.SeqLib.FirstOrDefault(q => q.Name == name);
         }
 
         SavedSeq CurrentSeq()
@@ -1077,6 +1094,7 @@ namespace AC
             string name = AskSeqName("Rename sequence", cfg.SeqName);
             if (name == null || name == cfg.SeqName) return;
             if (cfg.SeqLib.Any(q => string.Equals(q.Name, name, StringComparison.CurrentCultureIgnoreCase))) { Flash("There's already a sequence called \"" + name + "\""); return; }
+            foreach (var p in cfg.SeqLib.SelectMany(q => q.Points)) if (p.Kind == 6 && p.Text == cfg.SeqName) p.Text = name;   // the points that play it
             cfg.SeqName = name;
             seqLastName = name;   // a new name isn't a new sequence: keep its undo
             CollectSettings(); cfg.Save();
@@ -1102,6 +1120,12 @@ namespace AC
             if (ClickEngine.IsRunning || recording) return;
             var m = DarkMenu();
             bool any = cfg.Points.Count > 0, code = SeqCodeOnClipboard();
+            AddItem(m, "Add a grid, line or circle...", AddShape);
+            AddItem(m, "Add a key to press...", AddKeyPoint);
+            AddItem(m, "Add a text to type...", AddTextPoint);
+            AddItem(m, "Add another sequence...", () => BeginInvoke(new Action(() => ShowAddPlayMenu(at))));
+            AddItem(m, "Arrange points...", () => BeginInvoke(new Action(() => ShowArrangeMenu(at))), cfg.Points.Any(p => p.HasSpot));
+            m.Items.Add(new ToolStripSeparator());
             AddItem(m, "Copy sequence code", CopySeqCode, any);
             AddItem(m, "Paste code: add to the end", () => PasteSeqCode(false), code);
             AddItem(m, "Paste code: as a new sequence", () => PasteSeqCode(true), code && cfg.SeqLib.Count < 50);

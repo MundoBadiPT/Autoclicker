@@ -12,6 +12,11 @@ namespace AC
     {
         public ClickPoint P;
         public int Index;
+        public List<SeqBlock> Sub;    // Kind 6: the sequence it plays (its points all carry this point's Index)
+        public int SubOrder, SubGap;  // ...that sequence's own order and pause between rounds
+        // the run's own notes (each run works on fresh copies)
+        public double LastAt = -1;    // own clock: when it played last (ms since the start)
+        public long Plays;            // Kind 6: how often it was played
     }
 
     /// <summary>
@@ -21,7 +26,8 @@ namespace AC
     class SeqBlock
     {
         public int Index = -1;        // the group's row, -1 for a point on its own
-        public int Repeat = 1, Every = 1, Chance = 100, AfterMs;
+        public int Repeat = 1, Every = 1, EverySec, Chance = 100, AfterMs;
+        public double LastAt = -1;    // own clock: when it played last
         public readonly List<SeqItem> Items = new List<SeqItem>();
     }
 
@@ -41,28 +47,22 @@ namespace AC
             double speed = job.SeqSpeed > 0.05 ? job.SeqSpeed : 1;
             int settle = (int)Math.Min(50, interval * 0.3 / speed);
             int hold = job.HoldClickMs > 0 ? job.HoldClickMs : (int)Math.Min(40, interval * 0.3);
+            var first = job.Seq.SelectMany(b => b.Items).FirstOrDefault(i => i.Index >= job.SeqStart);
+            if (first != null && (first.P.Kind == 1 || first.P.Kind == 5)) FocusForKeys(job);
             var sw = Stopwatch.StartNew();
             double next = 0;
             int start = job.SeqStart;
-            bool any = job.Seq.Any(b => b.Items.Count > 0);
-            if (!any) return;
+            if (!job.Seq.Any(b => b.Items.Count > 0)) return;
+            // only points on their own clock, and none of them is due: that isn't a round
+            bool clocksOnly = job.Seq.Any(b => b.EverySec > 0 || b.Items.Any(i => i.P.EverySec > 0)) && !job.Seq.Any(b => b.Every > 1 || b.Items.Any(i => i.P.Every > 1));
 
             // waits until 'next', staying responsive to Stop, pause and timers
-            Action waitNext = () =>
-            {
-                while (running && !TimeUp() && !Held())
-                {
-                    double remaining = next - sw.Elapsed.TotalMilliseconds;
-                    if (remaining <= 0) break;
-                    if (remaining > 2) Thread.Sleep(Math.Min((int)(remaining - 1), 50));
-                    else Thread.SpinWait(50);
-                }
-            };
+            Action waitNext = () => WaitUntil(sw, next);
             // after an action: book the next slot (a held or slow action starts counting when it ends)
             Action<double, bool> book = (ms, fromNow) =>
             {
                 double now = sw.Elapsed.TotalMilliseconds;
-                double w = Vary(ms / speed);
+                double w = VaryExact(ms / speed);
                 if (fromNow) next = now + w; else next += w;
                 if (now > next + 250) next = now;   // fell behind: don't burst to catch up
             };
@@ -71,48 +71,15 @@ namespace AC
             {
                 if (PauseGate()) { next = sw.Elapsed.TotalMilliseconds; if (!running) break; }
                 long round = Interlocked.Read(ref rounds) + 1;
-                var blocks = RoundOrder(job, round, start >= 0);
-                bool skipping = start >= 0;
-                bool played = false;
-                foreach (var b in blocks)
-                {
-                    if (!running || TimeUp()) break;
-                    if (!skipping && !job.SeqTest)
-                    {
-                        if (b.Every > 1 && round % b.Every != 0) continue;
-                        if (b.Chance < 100 && rng.Next(100) >= b.Chance) continue;
-                    }
-                    bool groupPlayed = false;
-                    for (int r = 0; r < Math.Max(1, b.Repeat) && running; r++)
-                    {
-                        foreach (var it in b.Items)
-                        {
-                            if (!running || TimeUp()) break;
-                            if (skipping)
-                            {
-                                if (it.Index < start && b.Index != start) continue;
-                                skipping = false;
-                            }
-                            if (PauseGate()) next = sw.Elapsed.TotalMilliseconds;
-                            if (!running) break;
-                            if (PlayPoint(job, it, round, interval, hold, settle, sw, ref next, book, waitNext)) { played = true; groupPlayed = true; }
-                            if (endReason == (int)EndReason.ColorMiss && !running) break;
-                        }
-                        if (skipping) break;   // the start point is in a later block
-                    }
-                    if (groupPlayed && b.Index >= 0 && b.AfterMs > 0 && running)
-                    {
-                        book(b.AfterMs, false);
-                        waitNext();
-                    }
-                }
+                nextRound = false;
+                bool played = PlayBlocks(job, RoundOrder(job, job.Seq, job.SeqOrder, round, start >= 0), round, ref start, interval, hold, settle, sw, ref next, book, waitNext);
                 if (!running || TimeUp()) break;
                 start = -1;
-                Interlocked.Increment(ref rounds);
+                if (played || !clocksOnly) Interlocked.Increment(ref rounds);
                 if (job.MaxRounds > 0 && Rounds >= job.MaxRounds) { End(EndReason.Limit); break; }
                 if (!played)
                 {
-                    // nothing played this round (every N, chance): don't spin
+                    // nothing played this round (every N, chance, own clocks): don't spin
                     next = sw.Elapsed.TotalMilliseconds;
                     SleepI(Math.Max(1, (int)(Math.Max(job.SeqGapMs, interval) / speed)));
                     continue;
@@ -121,12 +88,59 @@ namespace AC
             }
         }
 
-        /// <summary>This round's blocks, in the chosen order. The round a run starts in the middle plays in order.</summary>
-        static List<SeqBlock> RoundOrder(ClickJob job, long round, bool fromStart)
+        [ThreadStatic] static bool nextRound;   // a color didn't show up: leave out the rest of this round
+
+        /// <summary>"Every 60 s": is it due? The first time it always is.</summary>
+        static bool Due(int everySec, double lastAt, double now) { return everySec <= 0 || lastAt < 0 || now - lastAt >= everySec * 1000.0; }
+
+        /// <summary>Plays these blocks once, from the start point on when start is set. False if every one was left out.</summary>
+        static bool PlayBlocks(ClickJob job, List<SeqBlock> blocks, long round, ref int start, double interval, int hold, int settle, Stopwatch sw, ref double next,
+                               Action<double, bool> book, Action waitNext)
         {
-            var list = job.Seq.Where(b => b.Items.Count > 0).ToList();
+            bool skipping = start >= 0, played = false;
+            foreach (var b in blocks)
+            {
+                if (!running || nextRound || TimeUp()) break;
+                if (!skipping && !job.SeqTest)
+                {
+                    if (b.Every > 1 && round % b.Every != 0) continue;
+                    if (!Due(b.EverySec, b.LastAt, sw.Elapsed.TotalMilliseconds)) continue;
+                    if (b.Chance < 100 && rng.Next(100) >= b.Chance) continue;
+                }
+                bool groupPlayed = false;
+                double began = sw.Elapsed.TotalMilliseconds;
+                for (int r = 0; r < Math.Max(1, b.Repeat) && running && !nextRound; r++)
+                {
+                    foreach (var it in b.Items)
+                    {
+                        if (!running || nextRound || TimeUp()) break;
+                        if (skipping)
+                        {
+                            if (it.Index < start && b.Index != start) continue;
+                            skipping = false;
+                        }
+                        if (PauseGate()) next = sw.Elapsed.TotalMilliseconds;
+                        if (!running) break;
+                        if (PlayPoint(job, it, round, interval, hold, settle, sw, ref next, book, waitNext)) { played = true; groupPlayed = true; }
+                    }
+                    if (skipping) break;   // the start point is in a later block
+                }
+                if (groupPlayed) b.LastAt = began;
+                if (groupPlayed && b.Index >= 0 && b.AfterMs > 0 && running)
+                {
+                    book(b.AfterMs, false);
+                    waitNext();
+                }
+            }
+            return played;
+        }
+
+        /// <summary>This round's blocks, in the chosen order. The round a run starts in the middle plays in order.</summary>
+        static List<SeqBlock> RoundOrder(ClickJob job, List<SeqBlock> blocks, int order, long round, bool fromStart)
+        {
+            var list = blocks.Where(b => b.Items.Count > 0).ToList();
             if (fromStart || job.SeqTest) return list;
-            switch (job.SeqOrder)
+            switch (order)
             {
                 case 1:
                     for (int k = list.Count - 1; k > 0; k--)
@@ -149,6 +163,7 @@ namespace AC
             if (!job.SeqTest)
             {
                 if (p.Every > 1 && round % p.Every != 0) return false;
+                if (!Due(p.EverySec, it.LastAt, sw.Elapsed.TotalMilliseconds)) return false;
                 if (p.Chance < 100 && rng.Next(100) >= p.Chance) return false;
             }
             current = it.Index;
@@ -175,9 +190,12 @@ namespace AC
                 {
                     if (p.ColorMiss == 2) { End(EndReason.ColorMiss); running = false; return false; }
                     if (p.ColorMiss == 0) return false;
+                    if (p.ColorMiss == 3) { nextRound = true; return false; }
                 }
             }
 
+            it.LastAt = sw.Elapsed.TotalMilliseconds;
+            bool subPlayed = false;
             int times = Math.Max(1, p.Times);
             for (int k = 0; k < times && running; k++)
             {
@@ -185,6 +203,24 @@ namespace AC
                 bool slow = false;
                 switch (p.Kind)
                 {
+                    case 5:   // types text
+                        TypeText(p.Text ?? "");
+                        slow = true;
+                        break;
+                    case 6:   // another sequence, one round of it
+                    {
+                        if (it.Sub == null || it.Sub.Count == 0) return false;
+                        if (k > 0 && it.SubGap > 0) { book(it.SubGap, false); waitNext(); }
+                        it.Plays++;
+                        int from = -1;
+                        subPlayed |= PlayBlocks(job, RoundOrder(job, it.Sub, it.SubOrder, it.Plays, false), it.Plays, ref from, interval, hold, settle, sw, ref next, book, waitNext);
+                        nextRound = false;   // its round, not ours
+                        current = it.Index;
+                        if (k < times - 1) continue;
+                        double rest = p.WaitMax > p.ExtraMs ? p.ExtraMs + rng.NextDouble() * (p.WaitMax - p.ExtraMs) : p.ExtraMs;
+                        if (rest > 0 && running) { book(rest, false); waitNext(); }
+                        return subPlayed || rest > 0;
+                    }
                     case 1:   // a key
                         slow = p.Style == 2;
                         KeyCombo(p.Vk, p.Mods, p.Style == 2 ? Math.Max(10, Vary(p.HoldMs)) : Vary(40));

@@ -134,13 +134,12 @@ namespace AC
             int job = Interlocked.Increment(ref shortcutJob);
             bool shipped = Theme.LogoIsShipped;
             string key = Theme.LogoKey;
-            byte[] ico = shipped ? null : Theme.IconFile();
             string exe = Application.ExecutablePath;
             var t = new Thread(() =>
             {
                 Thread.Sleep(600);   // clicking through the presets: only the last one is written
                 if (job != shortcutJob) return;
-                try { WriteShortcutIcons(exe, shipped, key, ico); }
+                try { WriteShortcutIcons(exe, shipped, key, shipped ? null : Theme.IconFile()); }
                 catch (Exception ex) { Log.Info("Shortcut icons: " + ex.Message); }
             }) { IsBackground = true, Name = "Shortcut icons" };
             t.SetApartmentState(ApartmentState.STA);

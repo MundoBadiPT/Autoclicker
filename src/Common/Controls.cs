@@ -1041,7 +1041,7 @@ namespace AC
         public string KeyLabel { get { return keyLabel; } set { keyLabel = value ?? ""; Invalidate(); } }
         readonly Timer anim = new Timer { Interval = 16 };
         // a running timer keeps a removed control alive: stop and release it with the control
-        protected override void Dispose(bool disposing) { if (disposing) { anim.Stop(); anim.Dispose(); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { anim.Stop(); anim.Dispose(); FreeLayers(); } base.Dispose(disposing); }
 
         public StartButton()
         {
@@ -1075,6 +1075,7 @@ namespace AC
             }
             mode = m;
             count = countdown;
+            if (m != Mode.Running) FreeLayers();
             anim.Start();
             Invalidate();
         }
@@ -1099,19 +1100,11 @@ namespace AC
 
             // soft glow
             float gr = Math.Min(Width, Height) / 2f - 1;
-            using (var gp = new GraphicsPath())
-            {
-                gp.AddEllipse(cx - gr, cy - gr, gr * 2, gr * 2);
-                using (var pb = new PathGradientBrush(gp))
-                {
-                    float glow = mode == Mode.Idle ? 0.38f + 0.25f * hov : 0.6f;
-                    pb.CenterColor = Theme.Fade(glowC, glow);
-                    pb.SurroundColors = new[] { Theme.Fade(glowC, 0f) };
-                    float f = R0 / gr;
-                    pb.FocusScales = new PointF(f, f);
-                    g.FillPath(pb, gp);
-                }
-            }
+            // while it runs, only the rings move: the rest is drawn once and kept
+            bool keep = mode == Mode.Running && (hov == 0f || hov == 1f) && !pressed;
+            if (keep) DrawLayers();
+            if (keep) DrawLayer(g, under);
+            else DrawGlow(g, cx, cy, R0, gr, glowC);
 
             // pulse rings while running / counting down
             if (mode != Mode.Idle)
@@ -1126,8 +1119,76 @@ namespace AC
                 }
             }
 
+            if (keep) DrawLayer(g, over);
+            else DrawBody(g, cx, cy, R0, danger);
+            if (mode == Mode.Running)
+            {
+                // a spinning comet on the ring
+                float orr = R0 + Theme.SF(9);
+                var orect = new RectangleF(cx - orr, cy - orr, orr * 2, orr * 2);
+                float ang = (Environment.TickCount % 1600) / 1600f * 360f;
+                Color cc = danger ? Theme.Danger2 : Theme.Accent2;
+                for (int i = 0; i < 12; i++)
+                    using (var pen = new Pen(Theme.Fade(cc, (1f - i / 12f) * 0.9f), Theme.SF(3f)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
+                        g.DrawArc(pen, orect, ang - i * 6f, 6f);
+            }
+        }
+
+        // the parts that stay the same during a run
+        Bitmap under, over;
+        string layersKey = "";
+
+        void DrawLayers()
+        {
+            string key = Width + "," + Height + "," + hov + "," + Alpha + "," + keyLabel + "," + Theme.Scale + "," + Theme.Danger1.ToArgb() + "," + Theme.Danger2.ToArgb() + "," + Theme.Chip.ToArgb() + "," + Theme.Line.ToArgb() + "," + Backdrop.Active(this);
+            if (key == layersKey && under != null) return;
+            FreeLayers();
+            layersKey = key;
+            float cx = Width / 2f, cy = Height / 2f;
+            under = Layer(); over = Layer();
+            using (var g = Graphics.FromImage(under)) { Theme.Hi(g); DrawGlow(g, cx, cy, R, Math.Min(Width, Height) / 2f - 1, Theme.Danger1); }
+            using (var g = Graphics.FromImage(over)) { Theme.Hi(g); g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias; DrawBody(g, cx, cy, R, true); }
+        }
+
+        void DrawLayer(Graphics g, Bitmap b)
+        {
+            var im = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;   // one to one
+            g.DrawImage(b, new Rectangle(0, 0, Width, Height), 0, 0, b.Width, b.Height, GraphicsUnit.Pixel);
+            g.InterpolationMode = im;
+        }
+
+        Bitmap Layer() { return new Bitmap(Math.Max(1, Width), Math.Max(1, Height), System.Drawing.Imaging.PixelFormat.Format32bppPArgb); }
+
+        void FreeLayers()
+        {
+            if (under != null) under.Dispose();
+            if (over != null) over.Dispose();
+            under = over = null;
+        }
+
+        void DrawGlow(Graphics g, float cx, float cy, float R0, float gr, Color glowC)
+        {
+            using (var gp = new GraphicsPath())
+            {
+                gp.AddEllipse(cx - gr, cy - gr, gr * 2, gr * 2);
+                using (var pb = new PathGradientBrush(gp))
+                {
+                    float glow = mode == Mode.Idle ? 0.38f + 0.25f * hov : 0.6f;
+                    pb.CenterColor = Theme.Fade(glowC, glow);
+                    pb.SurroundColors = new[] { Theme.Fade(glowC, 0f) };
+                    float f = R0 / gr;
+                    pb.FocusScales = new PointF(f, f);
+                    g.FillPath(pb, gp);
+                }
+            }
+
+        }
+
+        void DrawBody(Graphics g, float cx, float cy, float R0, bool danger)
+        {
             bool glass = Backdrop.Active(this);
-            // orbit ring: a thin track (a frosted halo in glass windows), and a spinning comet while running
+            // orbit ring: a thin track (a frosted halo in glass windows)
             {
                 float orr = R0 + Theme.SF(9);
                 var orect = new RectangleF(cx - orr, cy - orr, orr * 2, orr * 2);
@@ -1139,14 +1200,6 @@ namespace AC
                 }
                 else
                     using (var pen = new Pen(Theme.Fade(Theme.CardBorder, Alpha), Theme.SF(1.5f))) g.DrawEllipse(pen, orect);
-                if (mode == Mode.Running)
-                {
-                    float ang = (Environment.TickCount % 1600) / 1600f * 360f;
-                    Color cc = danger ? Theme.Danger2 : Theme.Accent2;
-                    for (int i = 0; i < 12; i++)
-                        using (var pen = new Pen(Theme.Fade(cc, (1f - i / 12f) * 0.9f), Theme.SF(3f)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
-                            g.DrawArc(pen, orect, ang - i * 6f, 6f);
-                }
             }
 
             // button body

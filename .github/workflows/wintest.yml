@@ -11,6 +11,9 @@ jobs:
       - run: |
           (cd res && for r in app setup; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
           ./build.sh
+          bash tests/build.sh
+          API=/usr/lib/mono/4.8-api
+          mcs -noconfig -nostdlib $(for r in mscorlib System System.Core System.Drawing System.Windows.Forms; do echo -r:$API/$r.dll; done) -target:exe -out:out/modes.exe wintest/Modes.cs
           cp wintest/perf.ps1 out/
       - uses: actions/upload-artifact@v4
         with: { name: t, path: out }
@@ -23,3 +26,18 @@ jobs:
         with: { name: t, path: t }
       - shell: pwsh
         run: cd t; .\perf.ps1
+
+  modes:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: t, path: t }
+      - shell: pwsh
+        run: |
+          cd t
+          .\checks.exe | Select-Object -Last 20
+          .\checks.exe run
+          .\modes.exe "$pwd\Autoclicker.exe"
+          Get-ChildItem "$env:APPDATA\Autoclicker\Logs" -ErrorAction SilentlyContinue | Get-Content | Select-Object -Last 30
