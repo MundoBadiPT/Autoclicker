@@ -15,7 +15,7 @@ import java.util.List;
 
 /** A see-through layer over the whole screen to choose spots: tap to place, drag to move. */
 final class PickerView extends FrameLayout {
-    static final int ONE = 0, MANY = 1, SWIPE = 2;
+    static final int ONE = 0, MANY = 1, SWIPE = 2, AREA = 3;
 
     interface Result { void on(List<int[]> points, boolean ok); }
 
@@ -74,7 +74,7 @@ final class PickerView extends FrameLayout {
     }
 
     private boolean ready() {
-        if (mode == SWIPE) return pts.size() == 2;
+        if (mode == SWIPE || mode == AREA) return pts.size() == 2;
         return !pts.isEmpty();
     }
 
@@ -98,7 +98,7 @@ final class PickerView extends FrameLayout {
             case MotionEvent.ACTION_DOWN:
                 touching = true;
                 if (mode == ONE) { pts.clear(); pts.add(new int[] { x, y }); dragIdx = 0; }
-                else if (mode == SWIPE) { pts.clear(); pts.add(new int[] { x, y }); pts.add(new int[] { x, y }); dragIdx = 1; }
+                else if (mode == SWIPE || mode == AREA) { pts.clear(); pts.add(new int[] { x, y }); pts.add(new int[] { x, y }); dragIdx = 1; }
                 else {
                     dragIdx = -1;
                     double best = Ui.dp(36);
@@ -119,6 +119,8 @@ final class PickerView extends FrameLayout {
                 touching = false;
                 if (mode == SWIPE && pts.size() == 2 && Math.hypot(pts.get(0)[0] - pts.get(1)[0], pts.get(0)[1] - pts.get(1)[1]) < Ui.dp(16))
                     pts.clear();   // too short to be a swipe
+                if (mode == AREA && pts.size() == 2 && (Math.abs(pts.get(0)[0] - pts.get(1)[0]) < Ui.dp(8) || Math.abs(pts.get(0)[1] - pts.get(1)[1]) < Ui.dp(8)))
+                    pts.clear();   // just a tap, not a box
                 dragIdx = -1;
                 refresh();
                 return true;
@@ -142,6 +144,15 @@ final class PickerView extends FrameLayout {
             c.drawLine(x2, y2, (float) (x2 - s * Math.cos(a + 0.5)), (float) (y2 - s * Math.sin(a + 0.5)), p);
             c.drawCircle(x1, y1, r * 0.6f, fill);
             c.drawCircle(x1, y1, r * 0.6f, ring);
+            return;
+        }
+        if (mode == AREA) {
+            if (pts.size() < 2) return;
+            float x1 = pts.get(0)[0] - loc[0], y1 = pts.get(0)[1] - loc[1], x2 = pts.get(1)[0] - loc[0], y2 = pts.get(1)[1] - loc[1];
+            float left = Math.min(x1, x2), top = Math.min(y1, y2), right = Math.max(x1, x2), bottom = Math.max(y1, y2);
+            c.drawRect(left, top, right, bottom, fill);
+            c.drawRect(left, top, right, bottom, ring);
+            c.drawText(Math.round(right - left + 1) + " x " + Math.round(bottom - top + 1), left + Ui.dp(8), top + Ui.dp(20), tag);
             return;
         }
         for (int i = 0; i < pts.size(); i++) {

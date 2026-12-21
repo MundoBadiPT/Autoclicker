@@ -1,6 +1,7 @@
 package com.mundobadipt.autoclicker;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -65,26 +66,33 @@ final class Ui {
 
     /** The window background: the theme color with three soft color glows. */
     static final class Backdrop extends Drawable {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
         private int lastW, lastH;
-        private Shader g1, g2, g3;
+        private Bitmap glow;     // drawn once, small, then stretched: the glows are soft anyway
 
         @Override public void draw(Canvas c) {
             Rect b = getBounds();
             int w = b.width(), h = b.height();
-            c.drawColor(pal.bg);
-            if (w <= 0 || h <= 0) return;
+            if (w <= 0 || h <= 0) { c.drawColor(pal.bg); return; }
             if (w != lastW || h != lastH) {
                 lastW = w; lastH = h;
-                float r = Math.max(w, h) * 0.55f;
-                g1 = new RadialGradient(w * 0.1f, h * 0.06f, r, pal.glow1, pal.glow1 & 0xFFFFFF, Shader.TileMode.CLAMP);
-                g2 = new RadialGradient(w * 0.98f, h * 0.38f, r * 0.85f, pal.glow2, pal.glow2 & 0xFFFFFF, Shader.TileMode.CLAMP);
-                g3 = new RadialGradient(w * 0.25f, h * 0.98f, r * 0.9f, pal.glow3, pal.glow3 & 0xFFFFFF, Shader.TileMode.CLAMP);
+                glow = paint(Math.max(1, w / 4), Math.max(1, h / 4));
             }
-            p.setShader(g1); c.drawRect(b, p);
-            p.setShader(g2); c.drawRect(b, p);
-            p.setShader(g3); c.drawRect(b, p);
-            p.setShader(null);
+            c.drawBitmap(glow, null, b, p);
+        }
+
+        private static Bitmap paint(int w, int h) {
+            float r = Math.max(w, h) * 0.55f;
+            Shader g1 = new RadialGradient(w * 0.1f, h * 0.06f, r, pal.glow1, pal.glow1 & 0xFFFFFF, Shader.TileMode.CLAMP);
+            Shader g2 = new RadialGradient(w * 0.98f, h * 0.38f, r * 0.85f, pal.glow2, pal.glow2 & 0xFFFFFF, Shader.TileMode.CLAMP);
+            Shader g3 = new RadialGradient(w * 0.25f, h * 0.98f, r * 0.9f, pal.glow3, pal.glow3 & 0xFFFFFF, Shader.TileMode.CLAMP);
+            Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(out);
+            Paint p = new Paint();
+            p.setDither(true);
+            c.drawColor(pal.bg);
+            for (Shader g : new Shader[] { g1, g2, g3 }) { p.setShader(g); c.drawRect(0, 0, w, h, p); }
+            return out;
         }
         @Override public void setAlpha(int a) { }
         @Override public void setColorFilter(ColorFilter cf) { }
@@ -117,12 +125,14 @@ final class Ui {
 
     // ---------- text ----------
 
+    private static final Typeface BOLD = Typeface.create("sans-serif-medium", Typeface.BOLD);
+
     static TextView text(Context c, String s, float sp, int color, boolean bold) {
         TextView t = new TextView(c);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        if (bold) t.setTypeface(BOLD);
         return t;
     }
 
@@ -288,7 +298,7 @@ final class Ui {
             edit.setGravity(Gravity.CENTER);
             edit.setTextColor(pal.text);
             edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-            edit.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            edit.setTypeface(BOLD);
             edit.setBackground(shape(pal.light ? 0x99FFFFFF : 0x22000000, pal.line, 0));
             edit.setMinHeight(dp(52));
             edit.setPadding(dp(6), 0, dp(6), 0);

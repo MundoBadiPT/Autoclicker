@@ -44,6 +44,7 @@ final class Looker {
     private Finder.Tpl[] tpls;
     private int[] tplFactor;
     private int forW, forH;
+    private int[] scr = new int[0];   // kept between looks: a new one each time would keep the phone cleaning up memory
     private volatile boolean closed;
 
     /** Loads the pictures (without the ones that are off, unless evenOff). Pictures whose file is gone are skipped. */
@@ -131,7 +132,7 @@ final class Looker {
         int f = tplFactor[0];
         int sw = W / f, sh = H / f;
         Bitmap small = f == 1 ? shot : Bitmap.createScaledBitmap(shot, sw, sh, true);
-        int[] scr = new int[sw * sh];
+        if (scr.length < sw * sh) scr = new int[sw * sh];
         small.getPixels(scr, 0, sw, 0, 0, sw, sh);
         if (small != shot) small.recycle();
         Point real = svc.screen();
