@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.concurrent.Executor;
 
 /**
- * Picture mode's eyes: takes a screenshot through the accessibility service (Android 11 and newer) and looks for
+ * The eyes of Picture mode and of a macro's reactions: takes a screenshot through the accessibility service (Android 11 and newer) and looks for
  * the captured pictures in it. The searching runs on its own thread; answers come back on the main thread.
  * Nothing is saved or sent anywhere: each screenshot is thrown away right after the search.
  */
@@ -46,11 +46,11 @@ final class Looker {
     private int forW, forH;
     private volatile boolean closed;
 
-    /** Loads the pictures that are on. Pictures whose file is gone are skipped. */
-    Looker(ClickService svc, List<Store.Pic> pics) {
+    /** Loads the pictures (without the ones that are off, unless evenOff). Pictures whose file is gone are skipped. */
+    Looker(ClickService svc, List<Store.Pic> pics, boolean evenOff) {
         this.svc = svc;
         for (Store.Pic p : pics) {
-            if (p.off) continue;
+            if (p.off && !evenOff) continue;
             Bitmap b = BitmapFactory.decodeFile(Store.picFile(svc, p).getPath());
             if (b == null) continue;
             originals.add(b);

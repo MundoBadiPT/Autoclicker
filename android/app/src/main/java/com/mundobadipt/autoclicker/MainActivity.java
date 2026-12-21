@@ -39,7 +39,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
     private Store s;
     private int tab = TAB_CLICK;
     private final int[] scrollY = new int[TAB_NAMES.length];
-    private int openSpot = -1, openStep = -1;
+    private int openSpot = -1, openStep = -1, openWhen = -1;
 
     private LinearLayout root;
     private ScrollView scroll;
@@ -254,7 +254,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
     private View setupCard() {
         LinearLayout c = Ui.cardBox(this, "Turn on Autoclicker");
         c.setBackground(Ui.shape(Ui.alpha(Ui.pal.accent(), 0.16f), Ui.pal.accent(), 18));
-        c.addView(Ui.hint(this, "Android only lets an app tap for you through Accessibility. It taps and swipes for you, and only looks at the screen in Picture mode (screenshots never leave your phone)."));
+        c.addView(Ui.hint(this, "Android only lets an app tap for you through Accessibility. It taps and swipes for you, and only looks at the screen in Picture mode and for macro reactions (screenshots never leave your phone)."));
         c.addView(step("1", "Tap Open Accessibility, find Autoclicker (often under \"Downloaded apps\" or \"Installed apps\") and turn it on."));
         c.addView(step("2", "If Android says \"Restricted setting\": tap Open app info, then ⋮ at the top right, then \"Allow restricted settings\". Then do step 1 again."));
         LinearLayout r = Ui.buttonRow(this, Ui.accentButton(this, "Open Accessibility", v -> openAccessibility()),
@@ -476,10 +476,10 @@ public final class MainActivity extends Activity implements Engine.Listener {
                 Ui.button(this, "Rename", v -> ask("Rename macro", m.name, t -> { m.name = t; keepScrollAndShow(); })),
                 Ui.button(this, "Copy", v -> {
                     Store.Macro c = m.copy(); c.name = m.name + " copy";
-                    s.macros.add(c); s.macroIndex = s.macros.size() - 1; openStep = -1; keepScrollAndShow();
+                    s.macros.add(c); s.macroIndex = s.macros.size() - 1; openStep = openWhen = -1; keepScrollAndShow();
                 }),
                 Ui.dangerButton(this, "Delete", v -> confirm("Delete \"" + m.name + "\"?", "Its " + m.steps.size() + " steps are deleted too.", "Delete", () -> {
-                    s.macros.remove(m); s.macroIndex = Math.max(0, s.macroIndex - 1); s.macro(); openStep = -1; keepScrollAndShow();
+                    s.removeMacro(m); s.macroIndex = Math.max(0, s.macroIndex - 1); s.macro(); openStep = openWhen = -1; keepScrollAndShow();
                 }))), Ui.gapTop(8));
         add(top);
 
@@ -510,6 +510,8 @@ public final class MainActivity extends Activity implements Engine.Listener {
         }
         addCard.addView(grid);
         add(addCard);
+
+        add(reactionsCard(m));
 
         LinearLayout rep = Ui.cardBox(this, "Repeat");
         final LinearLayout body = Ui.column(this);
@@ -608,6 +610,148 @@ public final class MainActivity extends Activity implements Engine.Listener {
         return box;
     }
 
+    // ---------- reactions (Macro tab) ----------
+
+    private View reactionsCard(final Store.Macro m) {
+        LinearLayout c = Ui.cardBox(this, "Reactions (" + m.whens.size() + ")");
+        if (Build.VERSION.SDK_INT < 30) {
+            c.addView(Ui.hint(this, "Macros can react to what's on screen, but that needs Android 11 or newer: older Android doesn't let apps like this see the screen."));
+            return c;
+        }
+        c.addView(Ui.hint(this, "While this macro runs, Autoclicker also watches for pictures. When one shows up, it reacts, then goes back to the macro. Example: when \"You died\" shows up, tap Respawn."));
+        for (int i = 0; i < m.whens.size(); i++) c.addView(whenRow(m, i), Ui.gapTop(8));
+        c.addView(Ui.accentButton(this, "+  When I see a picture…", v -> pickPicture(p -> {
+            Store.When w = new Store.When();
+            w.pic = p;
+            m.whens.add(w);
+            openWhen = m.whens.size() - 1;
+        })), Ui.gapTop(10));
+        if (!m.whens.isEmpty()) {
+            c.addView(Ui.caption(this, "Look every"));
+            c.addView(new Ui.NumField(this, m.watch, 400, 600000, 100, "ms", v -> m.watch = v));
+            c.addView(Ui.hint(this, "Slower saves battery. The top picture is checked first. How exact comes from the Picture tab."));
+        }
+        return c;
+    }
+
+    private String whenDetail(Store.When w) {
+        String t = w.act == Store.WHEN_STOP ? "stop" : w.act == Store.WHEN_PLAY ? (w.play == null ? "play a macro (not picked)" : "play " + w.play.name) : "tap it";
+        if (w.act != Store.WHEN_STOP) t += w.restart ? ", then start over" : ", then carry on";
+        return t + (w.off ? " · off" : "");
+    }
+
+    private View whenRow(final Store.Macro m, final int i) {
+        final Store.When w = m.whens.get(i);
+        LinearLayout box = Ui.column(this);
+        box.setBackground(Ui.shape(Ui.pal.chip, Ui.pal.line, 0));
+        LinearLayout head = picHead(w.pic, w.off, "When I see " + (w.pic == null ? "… (no picture)" : w.pic.name), whenDetail(w));
+        TextView chev = Ui.text(this, openWhen == i ? "▲" : "▼", 14, Ui.pal.muted, true);
+        chev.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+        head.addView(chev);
+        head.setOnClickListener(Ui.haptic(v -> { openWhen = openWhen == i ? -1 : i; keepScrollAndShow(); }));
+        box.addView(head);
+        if (openWhen != i) return box;
+        LinearLayout ed = Ui.column(this);
+        ed.setPadding(Ui.dp(10), 0, Ui.dp(10), Ui.dp(10));
+        ed.addView(Ui.switchRow(this, "On", "Off reactions are not looked for.", !w.off, v -> { w.off = !v; keepScrollAndShow(); }));
+        ed.addView(Ui.button(this, "▣  Change the picture", v -> pickPicture(p -> w.pic = p)), Ui.gapTop(6));
+        ed.addView(Ui.caption(this, "Then"));
+        ed.addView(Ui.seg(this, new String[] { "Tap it", "Play a macro", "Stop" }, w.act, v -> { w.act = v; keepScrollAndShow(); }));
+        if (w.act == Store.WHEN_PLAY) {
+            TextView b = Ui.button(this, (w.play == null ? "Pick a macro" : w.play.name) + "   ▾", null);
+            b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            b.setOnClickListener(Ui.haptic(v -> pickReactionMacro(m, w)));
+            ed.addView(b, Ui.gapTop(8));
+            ed.addView(Ui.hint(this, "Plays its steps once."));
+        }
+        if (w.act != Store.WHEN_STOP) {
+            ed.addView(Ui.caption(this, "Wait after"));
+            ed.addView(new Ui.NumField(this, w.rest, 0, 3600000, 100, "ms", v -> w.rest = v));
+            ed.addView(Ui.caption(this, "After that"));
+            ed.addView(Ui.seg(this, new String[] { "Carry on", "Start over" }, w.restart ? 1 : 0, v -> { w.restart = v == 1; keepScrollAndShow(); }));
+            ed.addView(Ui.hint(this, w.restart ? "Goes back to step 1 of this macro." : "Goes on where the macro was."));
+        }
+        ed.addView(Ui.buttonRow(this,
+                Ui.button(this, "↑ Up", v -> { moveItem(m.whens, i, -1); openWhen = Math.max(0, i - 1); keepScrollAndShow(); }),
+                Ui.button(this, "↓ Down", v -> { moveItem(m.whens, i, 1); openWhen = Math.min(m.whens.size() - 1, i + 1); keepScrollAndShow(); }),
+                Ui.dangerButton(this, "Delete", v -> { m.whens.remove(i); openWhen = -1; keepScrollAndShow(); })), Ui.gapTop(12));
+        box.addView(ed);
+        return box;
+    }
+
+    /** A row with a picture's thumbnail, a name and a line below it. */
+    private LinearLayout picHead(Store.Pic p, boolean off, String name, String detail) {
+        LinearLayout head = Ui.row(this);
+        head.setMinimumHeight(Ui.dp(64));
+        head.setPadding(Ui.dp(8), Ui.dp(6), Ui.dp(6), Ui.dp(6));
+        ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        img.setBackground(Ui.shape(Ui.alpha(Color.BLACK, 0.25f), Ui.pal.line, 8));
+        Bitmap thumb = p == null ? null : thumb(p, new int[2]);
+        if (thumb != null) img.setImageBitmap(thumb);
+        img.setAlpha(off ? 0.4f : 1f);
+        head.addView(img, new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(52)));
+        LinearLayout texts = Ui.column(this);
+        texts.setPadding(Ui.dp(10), 0, 0, 0);
+        texts.addView(Ui.text(this, name, 15, off ? Ui.pal.faint : Ui.pal.text, true));
+        if (detail != null) texts.addView(Ui.text(this, detail, 12, Ui.pal.faint, false));
+        head.addView(texts, Ui.weight(1));
+        head.setBackground(Ui.pressable(new ColorDrawable(0), Ui.shape(Ui.pal.chipHover, 0, 0)));
+        return head;
+    }
+
+    /** Picks a captured picture for a reaction, or captures a new one over your game. */
+    private void pickPicture(final ClickService.PicDone cb) {
+        LinearLayout c = Ui.cardBox(this, "Which picture?");
+        c.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 18));
+        c.addView(Ui.hint(this, "Open your game where the picture shows first, then come back and capture it. Or use one you already have."));
+        final Dialog d = dialog(c);
+        c.addView(Ui.accentButton(this, "▣  Capture a new picture", v -> {
+            d.dismiss();
+            if (goPick()) ClickService.instance.capturePicture(true, p -> { cb.done(p); s.save(this); });
+        }), Ui.gapTop(10));
+        if (!s.pics.isEmpty()) {
+            LinearLayout list = Ui.column(this);
+            for (final Store.Pic p : s.pics) {
+                LinearLayout row = picHead(p, false, p.name, null);
+                row.setOnClickListener(Ui.haptic(v -> { d.dismiss(); cb.done(p); keepScrollAndShow(); }));
+                list.addView(row, Ui.gapTop(4));
+            }
+            addScrolling(c, list, s.pics.size() * 68);
+        }
+        c.addView(Ui.button(this, "Cancel", v -> d.dismiss()), Ui.gapTop(12));
+        d.show();
+    }
+
+    private void pickReactionMacro(Store.Macro m, final Store.When w) {
+        LinearLayout c = Ui.cardBox(this, "Play which macro?");
+        c.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 18));
+        final Dialog d = dialog(c);
+        LinearLayout list = Ui.column(this);
+        int n = 0;
+        for (final Store.Macro o : s.macros) {
+            if (o == m) continue;
+            n++;
+            TextView row = Ui.button(this, (o == w.play ? "✓  " : "") + o.name + "   ·   " + o.steps.size() + " steps", v -> { d.dismiss(); w.play = o; keepScrollAndShow(); });
+            row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            list.addView(row, Ui.gapTop(4));
+        }
+        if (n == 0) c.addView(Ui.hint(this, "This is your only macro. Tap its name at the top, then New macro, and record what to do when the picture shows up. Then pick it here."));
+        else addScrolling(c, list, n * 56);
+        c.addView(Ui.button(this, "Cancel", v -> d.dismiss()), Ui.gapTop(12));
+        d.show();
+    }
+
+    /** Adds a list that scrolls once it is taller than about half the screen. */
+    private void addScrolling(LinearLayout to, View list, int aboutDp) {
+        ScrollView sv = new ScrollView(this);
+        sv.addView(list);
+        int max = (int) (getResources().getDisplayMetrics().heightPixels * 0.45f);
+        LinearLayout.LayoutParams p = Ui.gapTop(8);
+        p.height = Ui.dp(aboutDp) > max ? max : ViewGroup.LayoutParams.WRAP_CONTENT;
+        to.addView(sv, p);
+    }
+
     private void addStep(int kind) {
         Store.Step st = new Store.Step(kind);
         if (st.hasSpot()) { pickForStep(st, true); return; }
@@ -666,7 +810,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
             final int idx = i;
             Store.Macro m = s.macros.get(i);
             TextView row = Ui.button(this, (i == s.macroIndex ? "✓  " : "     ") + m.name + "   ·   " + m.steps.size() + " steps", v -> {
-                pop.dismiss(); s.macroIndex = idx; openStep = -1; scrollY[TAB_MACRO] = 0; keepScrollAndShow();
+                pop.dismiss(); s.macroIndex = idx; openStep = openWhen = -1; scrollY[TAB_MACRO] = 0; keepScrollAndShow();
             });
             row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
             if (i == s.macroIndex) row.setTextColor(Ui.pal.accent());
@@ -676,7 +820,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
             pop.dismiss();
             Store.Macro m = new Store.Macro();
             m.name = "Macro " + (s.macros.size() + 1);
-            s.macros.add(m); s.macroIndex = s.macros.size() - 1; openStep = -1; keepScrollAndShow();
+            s.macros.add(m); s.macroIndex = s.macros.size() - 1; openStep = openWhen = -1; keepScrollAndShow();
         }), Ui.gapTop(4));
         ScrollView sv = new ScrollView(this);
         sv.addView(list, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -690,7 +834,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         if (cm == null) return;
         cm.setPrimaryClip(ClipData.newPlainText("Autoclicker macro", Store.toText(m, screenSize()[0], screenSize()[1])));
-        Toast.makeText(this, "Copied \"" + m.name + "\" as text.", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Copied \"" + m.name + "\" as text." + (m.whens.isEmpty() ? "" : " Its reactions stay on this phone."), Toast.LENGTH_SHORT).show();
     }
 
     private void pasteMacro() {
@@ -787,6 +931,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         c.addView(Ui.hint(this, "This opens a GitHub form in your browser with the macro filled in" + (fits ? "" : " (it's long: the macro is copied, paste it in the Macro box)")
                 + ". You need a free GitHub account. Add the game and what it does, then tap Create. It's checked before it shows up in the Gallery."));
         c.addView(Ui.hint(this, "Please don't share macros that cheat, spam other players or break a game's rules."));
+        if (!m.whens.isEmpty()) c.addView(Ui.hint(this, "Its reactions aren't shared: their pictures and macros stay on this phone. Say in the form if the macro needs them."));
         final Dialog d = dialog(c);
         c.addView(Ui.buttonRow(this, Ui.button(this, "Cancel", v -> d.dismiss()), Ui.accentButton(this, "Open GitHub", v -> {
             d.dismiss();
@@ -1016,7 +1161,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
                     Ui.button(this, "↑ Up", v -> { moveItem(s.pics, i, -1); openPic = Math.max(0, i - 1); keepScrollAndShow(); }),
                     Ui.button(this, "↓ Down", v -> { moveItem(s.pics, i, 1); openPic = Math.min(s.pics.size() - 1, i + 1); keepScrollAndShow(); })), Ui.gapTop(8));
             ed.addView(Ui.dangerButton(this, "Delete", v -> confirm("Delete \"" + p.name + "\"?", "The captured picture is deleted from this phone.", "Delete", () -> {
-                s.pics.remove(p);
+                s.removePic(p);
                 Store.picFile(this, p).delete();
                 openPic = -1;
                 keepScrollAndShow();
