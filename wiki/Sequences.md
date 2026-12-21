@@ -36,7 +36,7 @@ Open **⋯ > Options** (or double-click a point's name):
 
 1. **Play from here** and **Test this point** (right-click a point).
 2. **Big editor:** a large map and the full list side by side. Drag points on the map, arrow keys nudge 1 px (Shift for 10 px).
-   Under it, the **timeline** shows one round as a picture: drag a point to change the wait before it, scroll to zoom, and watch it move while the sequence plays.
+   Under it, the **timeline** shows one round as a picture: drag the end of a wait to change it, scroll to zoom, and watch it move while the sequence plays.
 3. **Turn into a macro:** ⋯ > "Turn into a macro" builds a macro with the same clicks, waits and rules.
 4. **Grid, line or circle:** ⋯ > adds many points at once inside a box you draw.
 5. **Arrange:** ⋯ > move points together, fit them into a new box, flip them, spread them evenly, or find the shortest way for the mouse.

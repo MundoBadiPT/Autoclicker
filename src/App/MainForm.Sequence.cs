@@ -522,7 +522,7 @@ namespace AC
             }
         }
 
-        /// <summary>What a point does: the mouse button and click, a key, a drag or a scroll.</summary>
+        /// <summary>What a point does: the mouse button and click, a key, a drag, a scroll, a text or another sequence.</summary>
         void ShowPointClickMenu(PointRow row)
         {
             if (ClickEngine.IsRunning) return;

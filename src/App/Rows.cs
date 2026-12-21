@@ -55,7 +55,7 @@ namespace AC
         {
             "Drag to move it. Ctrl or Shift click to pick several.",
             "Click: show it on screen. Double-click: its options (name, random wait, every N rounds, chance, spread, color). Right-click: menu.",
-            "What it does: a click (left, right, middle, single, double, hold), a key, a drag or a scroll",
+            "What it does: a click (left, right, middle, single, double, hold), a key, a drag, a scroll, a text or another sequence",
             "How many times it clicks here each round",
             "On or off. An off point is skipped but kept.",
             "Options, test, play from here, move, copy, group, delete..."
