@@ -14,6 +14,7 @@ jobs:
           bash tests/build.sh
           API=/usr/lib/mono/4.8-api
           mcs -noconfig -nostdlib $(for r in mscorlib System System.Core System.Drawing System.Windows.Forms; do echo -r:$API/$r.dll; done) -target:exe -out:out/modes.exe wintest/Modes.cs
+          mcs -noconfig -nostdlib $(for r in mscorlib System System.Core System.Drawing System.Windows.Forms; do echo -r:$API/$r.dll; done) -target:exe -out:out/film.exe wintest/Film.cs
           cp wintest/perf.ps1 out/
       - uses: actions/upload-artifact@v4
         with: { name: t, path: out }
@@ -28,7 +29,8 @@ jobs:
       - shell: pwsh
         run: |
           cd t
-          .\checks.exe | Select-Object -Last 20
-          .\checks.exe run
-          .\modes.exe "$pwd\Autoclicker.exe"
-          Get-ChildItem "$env:APPDATA\Autoclicker\Logs" -ErrorAction SilentlyContinue | Get-Content | Select-Object -Last 30
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Start-Sleep 2; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
+          Invoke-WebRequest https://github.com/MundoBadiPT/Autoclicker/releases/download/v1.53.0/Autoclicker-Portable.exe -OutFile rel.exe
+          New-Item -ItemType Directory rel | Out-Null; Move-Item rel.exe rel\Autoclicker.exe
+          .\film.exe "$pwd\rel\Autoclicker.exe"

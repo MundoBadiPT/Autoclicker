@@ -386,7 +386,10 @@ namespace AC
             startHidden = startInTray;
             Backdrop.Track(this);   // repaint glass controls when they move (Windows copies their old pixels)
             cfg = Settings.Load();
+<<<<<<< HEAD
             Log.Mark("load2");
+=======
+>>>>>>> origin/main
             SeqModel.Library = FindSeq;
             if (AppInfo.PortableDir == null && !StoreApp.IsStore) ShareLinks.Register(Application.ExecutablePath);   // .acsession files and "Open in Autoclicker" links (a portable copy leaves no trace)
             Log.Mark("register");
