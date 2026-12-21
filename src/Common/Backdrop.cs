@@ -62,7 +62,8 @@ namespace AC
         /// <summary>The theme color with three soft glows, sized for a window.</summary>
         public static Bitmap Render(Size s)
         {
-            var bmp = new Bitmap(Math.Max(1, s.Width), Math.Max(1, s.Height));
+            // this kind of bitmap is drawn many times faster, and every control's background comes from it
+            var bmp = new Bitmap(Math.Max(1, s.Width), Math.Max(1, s.Height), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             using (var g = Graphics.FromImage(bmp))
             {
                 g.Clear(Theme.Bg);

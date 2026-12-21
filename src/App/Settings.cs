@@ -683,7 +683,16 @@ namespace AC
         public static string BinDir { get { return Path.Combine(SessionsDir, "Recently deleted"); } }
         static string FilePath { get { return Path.Combine(Folder, "settings.ini"); } }
 
-        public static Settings Load() { return LoadFrom(FilePath); }
+        public static Settings Load()
+        {
+            var s = early;
+            early = null;
+            return s ?? LoadFrom(FilePath);
+        }
+
+        static Settings early;
+        /// <summary>The settings, before the window exists (for the theme and the size). The window's own Load gets the same ones.</summary>
+        public static Settings LoadEarly() { return early = LoadFrom(FilePath); }
 
         public static Settings LoadFrom(string path)
         {

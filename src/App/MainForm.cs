@@ -2085,7 +2085,17 @@ namespace AC
         }
 
         /// <summary>Push the clicking setup (cfg) into the controls.</summary>
+        bool settingUp, summaryLater;
+
         void ApplySession()
+        {
+            settingUp = true;
+            try { ApplySessionNow(); }
+            finally { settingUp = false; }
+            if (summaryLater) { summaryLater = false; RefreshClickSummary(); }
+        }
+
+        void ApplySessionNow()
         {
             segMode.SelectedIndex = cfg.Mode;
             unitNow = cfg.Unit;
@@ -2400,6 +2410,7 @@ namespace AC
 
         void RefreshClickSummary()
         {
+            if (settingUp) { summaryLater = true; return; }   // once at the end, not for every control
             if (startSummary == null || cardWin == null || segMode == null || stopAtBox == null) return;
             startSummary.Sentence = StartSentence();
             RefreshMacroSummary();
@@ -5948,6 +5959,7 @@ namespace AC
 
         void Tick()
         {
+            tray.Show();
             ClickEngine.UiBeat();   // crash guard: the window is alive
             CheckHookAlive();
             if (!keys.Active)

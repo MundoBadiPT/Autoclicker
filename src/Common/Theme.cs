@@ -351,26 +351,10 @@ namespace AC
             }
         }
 
-        // ---------- App icon (embedded resources) ----------
-        static byte[] iconBytes;
-
-        static byte[] ReadRes(string name)
-        {
-            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
-            {
-                if (s == null) return null;
-                var ms = new MemoryStream();
-                s.CopyTo(ms);
-                return ms.ToArray();
-            }
-        }
-
-        /// <summary>The icon file that ships in the exe (the default purple look).</summary>
+        /// <summary>The icon in the exe (the default purple look).</summary>
         static Icon ShippedIcon()
         {
-            if (iconBytes == null) iconBytes = ReadRes("app.ico");
-            if (iconBytes == null) return SystemIcons.Application;
-            try { return new Icon(new MemoryStream(iconBytes)); }
+            try { return Icon.ExtractAssociatedIcon(System.Windows.Forms.Application.ExecutablePath) ?? SystemIcons.Application; }
             catch { return SystemIcons.Application; }
         }
     }

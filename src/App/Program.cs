@@ -61,7 +61,7 @@ namespace AC
                 Log.Startup(AppInfo.Name + " started:");
                 try
                 {
-                    var st = Settings.Load();
+                    var st = Settings.LoadEarly();
                     Log.Mark("settings");
                     Theme.Scale = Theme.Dpi * st.UiZoom / 100f;
                     Theme.UseTheme(st.EffectiveTheme());

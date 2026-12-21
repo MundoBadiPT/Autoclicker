@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 
 namespace AC
 {
@@ -38,7 +39,7 @@ namespace AC
         /// <summary>The window and taskbar icon, in the current icon colors.</summary>
         public static Icon AppIcon()
         {
-            try { return new Icon(new MemoryStream(IconFile())); }
+            try { return new Icon(new MemoryStream(IconFile(false))); }
             catch { return ShippedIcon(); }
         }
 
@@ -52,16 +53,20 @@ namespace AC
 
         static readonly Dictionary<int, byte[]> icoCache = new Dictionary<int, byte[]>();
 
-        /// <summary>A whole .ico file (16 to 256 pixels) in the current icon colors.</summary>
-        public static byte[] IconFile()
+        /// <summary>
+        /// An .ico file in the current icon colors: every size (16 to 256 pixels, for shortcuts), or only the ones a
+        /// window shows, which take a tenth of the time to draw.
+        /// </summary>
+        public static byte[] IconFile(bool all = true)
         {
             Color a, b;
             LogoColors(out a, out b);
-            int key = (a.ToArgb() & 0xFFFFFF) ^ ((b.ToArgb() & 0xFFFFFF) * 31);
+            int key = (a.ToArgb() & 0xFFFFFF) ^ ((b.ToArgb() & 0xFFFFFF) * 31) ^ (all ? 1 << 30 : 0);
             byte[] ico;
-            if (!icoCache.TryGetValue(key, out ico))
+            lock (icoCache) if (icoCache.TryGetValue(key, out ico)) return ico;
+            ico = MakeIco(a, b, all ? IcoSizes : IcoSizes.Where(s => s <= (Dpi > 1.25f ? 64 : 48)).ToArray());
+            lock (icoCache)
             {
-                ico = MakeIco(a, b);
                 if (icoCache.Count > 20) icoCache.Clear();
                 icoCache[key] = ico;
             }
@@ -185,10 +190,10 @@ namespace AC
         static readonly int[] IcoSizes = { 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 };
 
         /// <summary>Writes an .ico like make_icon.py: 32-bit frames, and the 256 one as PNG.</summary>
-        static byte[] MakeIco(Color top, Color bottom)
+        static byte[] MakeIco(Color top, Color bottom, int[] sizes)
         {
             var frames = new List<byte[]>();
-            foreach (int s in IcoSizes)
+            foreach (int s in sizes)
                 using (var im = Logo(s, top, bottom))
                 {
                     if (s == 256)
@@ -202,7 +207,7 @@ namespace AC
                 int offset = 6 + 16 * frames.Count;
                 for (int i = 0; i < frames.Count; i++)
                 {
-                    int s = IcoSizes[i];
+                    int s = sizes[i];
                     w.Write((byte)(s >= 256 ? 0 : s)); w.Write((byte)(s >= 256 ? 0 : s));
                     w.Write((byte)0); w.Write((byte)0);
                     w.Write((short)1); w.Write((short)32);
