@@ -3182,7 +3182,9 @@ namespace AC
             to.Add(CloneSteps(cfg.Steps));
             var prev = from[from.Count - 1];
             from.RemoveAt(from.Count - 1);
+            var before = cfg.Steps;
             cfg.Steps = CloneSteps(prev);
+            FlowCarryMarks(before, cfg.Steps);
             stepSnap = CloneSteps(prev);
             lastEditRow = -1;
             RebuildSteps();

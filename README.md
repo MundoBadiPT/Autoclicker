@@ -29,6 +29,7 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, made with
 - **Click modes:** follow the mouse, a fixed spot, a sequence of points, or find an image on screen and click its center.
 - **Keyboard & mouse macros:** record keys, clicks, drags and scrolls with their real timing, or build steps by hand (press, hold, type, wait, click, move, scroll, drag, repeat, if, counter, wait for a color or picture).
 - **Loop finder:** do something a few times while recording, and it turns the repeat into a loop.
+- **Macro graph (Beta tab):** see your macro as blocks and wires, try it with a ghost run that clicks nothing, rewind real runs, and see a forecast of what it does in an hour.
 - **30 macros per session,** each with its own name, hotkey, note, tag and star. Type to search them. Drag steps to reorder them, pick several with Ctrl or Shift, and fold steps into named groups.
 - **Logic blocks:** if / else, loops, waits, variables, reading numbers on screen, and steps that run when you're away (when idle).
 - **Quick search:** press **Ctrl+K** and type to jump to any setting, macro, session, theme or action. The whole app works with the keyboard alone.

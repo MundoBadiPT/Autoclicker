@@ -59,6 +59,12 @@ The whole app works with the keyboard alone. Global hotkeys work even when Autoc
 | **Ctrl+C / Ctrl+V / Ctrl+D** | Copy / paste on the wire under the mouse / duplicate |
 | **Delete** | Delete the block |
 | **M** | Show or hide the mini map |
+| **G** | Start or stop a ghost run |
+| **P** | Show or hide the forecast |
+| **L** | Next lens (Time, Traffic, Reach, off) |
+| **B** | Pause point on the picked block |
+| **/** or **T** | Type steps |
+| **A** | Map of all macros |
 | **Alt** (while dragging) | Place freely, no snapping |
 
 ## Android

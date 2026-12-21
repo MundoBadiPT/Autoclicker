@@ -136,7 +136,7 @@ namespace AC
             s = s.Trim();
             if (s.Length == 0) return s;
             var m = System.Text.RegularExpressions.Regex.Match(s, @"^\d+([.]\d+)?(-\d+([.]\d+)?)?\s*(ms|s)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (m.Success) return "wait " + s.Replace(" ", "");
+            if (m.Success) return s.Length == 1 ? "press " + s : "wait " + s.Replace(" ", "");   // "5" is the key, "50" is a pause
             m = System.Text.RegularExpressions.Regex.Match(s, @"^(click|move)\s+(left\s+|right\s+|middle\s+)?(at\s+)?(-?\d+)\s*[, ]\s*(-?\d+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (m.Success)
             {

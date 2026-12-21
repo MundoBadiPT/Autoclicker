@@ -58,6 +58,11 @@ namespace AC
             add("Action", "Find in the macro", "find search steps macro", "search", () => { SelectTab(TabKeys); OpenFind(); });
             keys("Ctrl+F");
             add("Action", "Find a repeat and loop it", "loop finder repeat pattern shorten macro steps laps", "loop", () => { SelectTab(TabKeys); LoopTheRepeat(); });
+            Action<Action> graph = go => { SelectTab(TabFlow); BeginInvoke(go); };
+            add("Action", "Ghost run (play the macro without clicking)", "beta graph simulate simulation test try preview dry", "play", () => graph(() => FlowGhostRun(0)));
+            add("Action", "Rewind the last run", "beta graph replay timeline history time travel what happened", "undo", () => graph(FlowRewind));
+            add("Action", "Macro forecast", "beta graph predict per hour rounds time estimate slow never", "chart", () => graph(FlowShowForecast));
+            add("Action", "Map of all macros", "beta graph overview run each other", "map", () => graph(() => FlowSetMap(true)));
             add("Action", "Bigger app", "zoom size larger scale", "plus", () => SetZoom(SnapZoom(cfg.UiZoom) + ZoomStep));
             keys("Ctrl+Plus");
             add("Action", "Smaller app", "zoom size smaller scale", "down", () => SetZoom(SnapZoom(cfg.UiZoom) - ZoomStep));

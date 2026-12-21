@@ -54,7 +54,7 @@ namespace AC
             }
         }
 
-        static readonly float[] ToolW = { 92, 84, 72, 64, 94 };
+        static readonly float[] ToolW = { 88, 82, 66, 62, 92 };
 
         RectangleF ToolRect(int k)
         {
@@ -166,6 +166,7 @@ namespace AC
                     double share = lensData.Total > 0 ? ms / lensData.Total : 0;
                     c = Heat(lensMaxMs > 0 ? Math.Sqrt(ms / lensMaxMs) : 0);
                     if (runs == 0) { c = Theme.Mix(Theme.Track, Theme.Faint, 0.45f); return "not run"; }
+                    if (ms / rounds < 5) return "no time";
                     return Share(share) + "  ·  " + MacroEstimate.Text(ms / rounds) + " a round";
                 }
                 case FlowLens.Traffic:
@@ -370,8 +371,10 @@ namespace AC
 
         public void SetCard(string title, List<FlowCardLine> lines)
         {
+            bool open = (card == null) != (lines == null), fits = open && graph != null && graph.Nodes.Count > 1 && Area().Contains(Rectangle.Round(ToScreen(AllBounds())));
             cardTitle = title; card = lines;
             hovLine = -1;
+            if (fits && Big) FitView(true);   // it all showed: keep it that way next to the card
             Invalidate();
         }
 

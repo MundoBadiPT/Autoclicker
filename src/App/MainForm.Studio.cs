@@ -63,7 +63,13 @@ namespace AC
                 else if (e.KeyCode == Keys.Down) { pick = Math.Min(fits.Count - 1, pick + 1); show(); }
                 else if (e.KeyCode == Keys.Up) { pick = Math.Max(0, pick - 1); show(); }
                 else if (e.KeyCode == Keys.Tab) { if (fits.Count > 0) { box.Text = FlowTyping.Complete(box.Text, fits[Math.Max(0, Math.Min(fits.Count - 1, pick))].Key); box.SelectionStart = box.Text.Length; } }
-                else if (e.KeyCode == Keys.Enter) { if (FlowTypeAdd(v)) show(); }
+                else if (e.KeyCode == Keys.Enter)
+                {
+                    List<MacroStep> st; string err;
+                    // words that aren't a step yet: Enter fills in the command that's marked, like Tab
+                    if (box.Text.Trim().Length > 0 && fits.Count > 0 && !FlowTyping.TryRead(box.Text, out st, out err)) { box.Text = FlowTyping.Complete(box.Text, fits[Math.Max(0, Math.Min(fits.Count - 1, pick))].Key); box.SelectionStart = box.Text.Length; }
+                    else if (FlowTypeAdd(v)) show();
+                }
                 else return;
                 e.Handled = e.SuppressKeyPress = true;
             };
@@ -288,13 +294,14 @@ namespace AC
                 add("A round never ends", 0);
                 l.Add(new FlowCardLine { Text = f.LoopAt >= 0 ? "It stays in the loop at #" + (f.LoopAt + 1) : "It keeps going round", Tone = 3, Step = f.LoopAt });
             }
+            else if (f.StuckAt >= 0) add("A round never finishes", 2);
             if (f.EndsBy.Length > 0 && f.EndsAfterMs > 0) add("Ends by itself after about " + MacroEstimate.Text(f.EndsAfterMs), 1);
-            if (f.ActionsPerHour > 0) add(num(f.ActionsPerHour) + " clicks and keys an hour", 0);
+            if (f.ActionsPerHour > 0 && (f.Rounds > 0 || f.StuckAt < 0)) add(num(f.ActionsPerHour) + " clicks and keys an hour", 0);
             if (f.EndsBy.Length == 0)
                 foreach (var kv in f.VarsPerRound) add(kv.Key + ": " + (kv.Value > 0 ? "+" : "") + num(kv.Value) + " a round, " + (kv.Value > 0 ? "+" : "") + num(kv.Value * f.RoundsPerHour) + " an hour", 1);
 
             // where the time goes
-            var top = f.Stats.Ms.Select((ms, i) => new { ms, i }).Where(x => x.ms > 0).OrderByDescending(x => x.ms).Take(3).ToList();
+            var top = f.Stats.Ms.Select((ms, i) => new { ms, i }).Where(x => x.ms > 0).OrderByDescending(x => x.ms).Take(3).Where((x, k) => k == 0 || x.ms >= f.Stats.Total * 0.01).ToList();
             if (top.Count > 0 && f.Stats.Total > 0)
             {
                 add("WHERE THE TIME GOES", 4);
@@ -306,7 +313,7 @@ namespace AC
             }
             var never = f.Never(cfg.Steps);
             if (f.StuckAt >= 0 || never.Count > 0) add("WATCH OUT", 4);
-            if (f.StuckAt >= 0) l.Add(new FlowCardLine { Text = "#" + (f.StuckAt + 1) + " can wait forever: give it a limit", Tone = 2, Step = f.StuckAt });
+            if (f.StuckAt >= 0) l.Add(new FlowCardLine { Text = "#" + (f.StuckAt + 1) + (f.NoReturn ? " never comes back (its macro loops)" : " can wait forever: give it a limit"), Tone = 2, Step = f.StuckAt });
             foreach (int i in never.Take(3)) l.Add(new FlowCardLine { Text = "#" + (i + 1) + " was never reached", Tone = 2, Step = i });
             if (never.Count > 3) add("and " + (never.Count - 3) + " more (see the Reach lens)", 2);
             add((f.Rounds > 0 ? "From " + f.Rounds + " ghost rounds" : "From a ghost run") + (flowSeenMs.Count > 0 ? " and your real runs" : ""), 3);

@@ -203,8 +203,8 @@ namespace AC
             var node = graph == null ? null : graph.Shown(key);
             if (node == null) return;
             var r = ToScreen(node.Box);
-            var area = Area();
-            if (area.Contains(Rectangle.Round(r))) return;
+            var area = Free();
+            if (area.Contains(Rectangle.Round(r)) && !MiniRect().IntersectsWith(r)) return;
             panX += area.Left + area.Width / 2f - (r.Left + r.Width / 2f);
             panY += area.Top + area.Height / 2f - (r.Top + r.Height / 2f);
             Invalidate();
@@ -220,6 +220,15 @@ namespace AC
 
         /// <summary>The part where blocks show (the buttons strip sits at the bottom).</summary>
         Rectangle Area() { return exporting ? exportArea : new Rectangle(0, 0, Width, Math.Max(10, Height - Theme.S(BarH))); }
+
+        /// <summary>The part of it that isn't under the tools strip or the forecast card.</summary>
+        Rectangle Free()
+        {
+            var a = Area();
+            if (exporting) return a;
+            var card = CardRect();
+            return Rectangle.FromLTRB(a.Left, Math.Min(a.Bottom - 10, a.Top + Theme.S(24)), card.IsEmpty || card.Left < a.Width / 2f ? a.Right : (int)card.Left, a.Bottom);
+        }
 
         /// <summary>Everything, frames included (graph units).</summary>
         RectangleF AllBounds()
@@ -238,12 +247,12 @@ namespace AC
             fitted = true;
             var b = AllBounds();
             if (Vert) b.Height += 30; else b.Width += 64;   // room for the wire labels
-            var a = Area();
+            var a = Free();
             float pad = Theme.SF(26);
             float k = Math.Min((a.Width - 2 * pad) / Math.Max(1f, b.Width), (a.Height - 2 * pad) / Math.Max(1f, b.Height));
             z = Math.Max(MinZ, Math.Min(1.1f, k / Theme.Scale));
             float readable = 0.62f;
-            if (!all && z < readable) { z = readable; panX = a.Left + Theme.SF(34) - b.X * K; panY = a.Top + Theme.SF(40) - b.Y * K; Invalidate(); return; }
+            if (!all && z < readable) { z = readable; panX = a.Left + Theme.SF(34) - b.X * K; panY = a.Top + Theme.SF(16) - b.Y * K; Invalidate(); return; }
             panX = a.Left + (a.Width - b.Width * K) / 2f - b.X * K;
             panY = a.Top + (a.Height - b.Height * K) / 2f - b.Y * K;
             Invalidate();
@@ -1082,7 +1091,7 @@ namespace AC
             if (!ShowMini || graph == null || exporting) return RectangleF.Empty;
             var a = Area();
             float w = Theme.SF(Big ? 240 : 168), h = Theme.SF(Big ? 150 : 104);
-            if (a.Width < w * 2.2f || a.Height < h * 1.8f) return RectangleF.Empty;   // too small to be of use
+            if (a.Width < w * 2.2f || a.Height < h * 2.3f) return RectangleF.Empty;   // too small to be of use
             // only when the graph doesn't fit the view
             var b = ToScreen(AllBounds());
             if (a.Contains(Rectangle.Round(b))) return RectangleF.Empty;

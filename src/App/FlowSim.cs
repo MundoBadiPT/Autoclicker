@@ -38,7 +38,9 @@ namespace AC
         readonly Random rng;
         readonly Stack<Ctx> up = new Stack<Ctx>();
         Ctx c;
-        int mainAt, instant;
+        int mainAt, instant, subSteps;
+        double subStart;
+        const int SubMax = 200000;   // steps in another macro before it's taken as one that never comes back
         bool failed;
         double roundStart;
         readonly Dictionary<string, double> vars = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -55,6 +57,8 @@ namespace AC
         public string EndText = "";
         /// <summary>The step that would wait forever (no time limit, and it never happens), or -1.</summary>
         public int StuckAt = -1;
+        /// <summary>StuckAt is a Run macro step, and the macro it runs loops for good.</summary>
+        public bool NoReturn;
         /// <summary>Clicks and key presses it would have made.</summary>
         public long Actions;
         public FlowTape Tape;
@@ -260,8 +264,10 @@ namespace AC
             if (c.Sh.Any) { int w = Watcher(); if (w >= 0) c.Idx = w; }
             int i = c.Idx, n = c.St.Length;
             var st = c.St[i];
+            if (!Top && ++subSteps > SubMax) { NeverBack(); return false; }
             if (Top)
             {
+                subSteps = 0; subStart = Now;
                 mainAt = i;
                 if (st.Kind != StepKind.End && (st.Kind != StepKind.Branch || Logic.RT(st) == BranchType.ElseIf))
                 {
@@ -332,6 +338,19 @@ namespace AC
             Charge(at, t0);
             return true;
         }
+
+        /// <summary>The macro it's in was run by another one and goes round for good: the run ends.</summary>
+        void NeverBack()
+        {
+            StuckAt = mainAt; NoReturn = true;
+            Stats.Ms[mainAt] -= Now - subStart;
+            Now = subStart + 1000;   // the hours it went round in there say nothing
+            Charge(mainAt, subStart);
+            End("Step " + (mainAt + 1) + " never comes back: the macro it runs loops forever");
+        }
+
+        /// <summary>For when there's no more time to play it: thousands of steps inside another macro count as never coming back.</summary>
+        public void GiveUp() { if (!Over && !Top && subSteps > 5000) NeverBack(); }
 
         void Charge(int step, double t0)
         {
@@ -726,6 +745,7 @@ namespace AC
         public bool NeverEnds;            // no round ever finishes (a loop with no way out)
         public int LoopAt = -1;
         public int StuckAt = -1;
+        public bool NoReturn;             // it's a Run macro step whose macro loops for good
         public double StuckShare;         // how many of its runs ended waiting forever
         public string EndsBy = "";        // it stops by itself, and why
         public double EndsAfterMs;
@@ -741,13 +761,18 @@ namespace AC
             var all = new List<double>();
             var gain = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             var stuck = new Dictionary<int, int>();
-            double time = 0, ended = 0; long acts = 0; int loops = 0, endCount = 0;
+            double time = 0, ended = 0; long acts = 0; int loops = 0, endCount = 0, gained = 0;
             for (int run = 0; run < 60 && f.Rounds < rounds && (run == 0 || sw.ElapsedMilliseconds < budgetMs); run++)
             {
                 var sim = new FlowSim(steps, opt, seed + run * 7919, false);
-                var first = new Dictionary<string, double>(sim.VarsNow, StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, double> first = null;   // after the first round: what a round sets up isn't something it earns
                 int moves = 0;
-                while (f.Rounds + sim.Rounds < rounds && moves++ < 200000 && ((moves & 255) != 0 || sw.ElapsedMilliseconds < budgetMs)) if (!sim.Next()) break;
+                while (f.Rounds + sim.Rounds < rounds && moves++ < 200000 && ((moves & 255) != 0 || sw.ElapsedMilliseconds < budgetMs))
+                {
+                    if (!sim.Next()) break;
+                    if (first == null && sim.Rounds > 0) first = new Dictionary<string, double>(sim.VarsNow, StringComparer.OrdinalIgnoreCase);
+                }
+                if (sim.Rounds == 0) sim.GiveUp();
                 f.Runs++;
                 f.Rounds += sim.Rounds;
                 time += sim.Now; acts += sim.Actions;
@@ -758,13 +783,14 @@ namespace AC
                     f.Stats.Ms[i] += sim.Stats.Ms[i];
                     f.Stats.RoundHits[i] += sim.Stats.RoundHits[i];
                 }
-                foreach (var kv in sim.VarsNow) { double a, g; first.TryGetValue(kv.Key, out a); gain.TryGetValue(kv.Key, out g); gain[kv.Key] = g + kv.Value - a; }
+                if (sim.Rounds > 1) gained += sim.Rounds - 1;
+                if (sim.Rounds > 1) foreach (var kv in sim.VarsNow) { double a, g; first.TryGetValue(kv.Key, out a); gain.TryGetValue(kv.Key, out g); gain[kv.Key] = g + kv.Value - a; }
                 if (!sim.Over)
                 {
                     if (sim.Rounds == 0) { loops++; f.LoopAt = sim.LoopAt; }
                     break;   // it would go on like this
                 }
-                if (sim.StuckAt >= 0) { int k; stuck.TryGetValue(sim.StuckAt, out k); stuck[sim.StuckAt] = k + 1; }
+                if (sim.StuckAt >= 0) { int k; stuck.TryGetValue(sim.StuckAt, out k); stuck[sim.StuckAt] = k + 1; f.NoReturn |= sim.NoReturn; }
                 else { endCount++; ended += sim.Now; f.EndsBy = sim.EndText; }
             }
             f.Stats.Total = time;
@@ -780,8 +806,8 @@ namespace AC
                 f.StuckAt = worst.Key;
                 f.StuckShare = stuck.Values.Sum() / (double)f.Runs;
             }
-            if (f.Rounds > 0)
-                f.VarsPerRound = gain.Select(kv => new KeyValuePair<string, double>(kv.Key, kv.Value / f.Rounds)).Where(kv => Math.Abs(kv.Value) >= 0.005)
+            if (gained > 0)
+                f.VarsPerRound = gain.Select(kv => new KeyValuePair<string, double>(kv.Key, kv.Value / gained)).Where(kv => Math.Abs(kv.Value) >= 0.005)
                                      .OrderByDescending(kv => Math.Abs(kv.Value)).Take(3).ToList();
             return f;
         }

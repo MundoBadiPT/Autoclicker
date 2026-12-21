@@ -183,8 +183,10 @@ namespace AC
             return i < Tape.Moves.Count;
         }
 
+        bool Finished { get { return Sim == null || Sim.Over; } }
+
         /// <summary>The run is over and the head is at its end.</summary>
-        public bool AtEnd { get { return At >= Tape.Moves.Count - 1 && (Sim == null || Sim.Over) && shown >= ShowMs(At) - 0.001; } }
+        public bool AtEnd { get { return At >= Tape.Moves.Count - 1 && Finished && shown >= ShowMs(At) - 0.001; } }
 
         double ShowMs(int i)
         {
@@ -230,7 +232,7 @@ namespace AC
             HitStop = false;
             if (At < 0)
             {
-                if (!Ensure(0)) { Playing = false; return true; }
+                if (!Ensure(0)) { Playing = !Finished; return true; }
                 Enter(0);
                 if (Stops(0)) return true;
             }
@@ -240,7 +242,7 @@ namespace AC
                 double left = ShowMs(At) - shown;
                 if (ms < left) { shown += ms; return true; }
                 ms -= Math.Max(0, left);
-                if (!Ensure(At + 1)) { shown = ShowMs(At); Playing = false; return true; }
+                if (!Ensure(At + 1)) { shown = ShowMs(At); Playing = !Finished; return true; }   // still busy in another macro: go on next time
                 shown = 0;
                 Enter(At + 1);
                 if (Stops(At)) return true;
@@ -265,7 +267,7 @@ namespace AC
             if (Tape.Moves.Count == 0) return;
             if (i < At) Reset();
             while (At < i) Enter(At + 1);
-            shown = 0;
+            shown = Finished && At == Tape.Moves.Count - 1 ? ShowMs(At) : 0;   // on the last step: the end
         }
 
         public void SeekMs(double ms)

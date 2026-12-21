@@ -512,7 +512,20 @@ namespace AC
         void ShowFlowMenu(ContextMenuStrip m, Control anchor, Point screen)
         {
             m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            DressSubmenus(m.Items, m.Renderer);
             m.Show(anchor, anchor.PointToClient(screen));
+        }
+
+        /// <summary>Menus inside a menu look like it.</summary>
+        static void DressSubmenus(ToolStripItemCollection items, ToolStripRenderer look)
+        {
+            foreach (var it in items.OfType<ToolStripMenuItem>().Where(i => i.HasDropDownItems))
+            {
+                it.DropDown.Renderer = look;
+                var dd = it.DropDown as ToolStripDropDownMenu;
+                if (dd != null) dd.ShowImageMargin = false;
+                DressSubmenus(it.DropDownItems, look);
+            }
         }
 
         static string Check(bool on, string text) { return (on ? "✓   " : "      ") + text; }
@@ -802,7 +815,7 @@ namespace AC
             if (flowTab == null) return;
             FlowWatchRun(running);
             if (!FlowShowing) return;
-            if (flowPlay != null && !running) return;   // the timeline shows a run now
+            if (flowPlay != null && !running) { FlowSeeLock(); return; }   // the timeline shows a run now
             // the wires the run takes: counted, and the newest ones glow
             int hv = ClickEngine.HopVersion;
             if (hv != flowHopSeen && runSlot == cfg.CurSlot && (running || flowHopSlot == cfg.CurSlot || flowHops == null))
@@ -813,7 +826,7 @@ namespace AC
                 foreach (var fv in FlowViews()) fv.Canvas.SetHops(flowHops, flowTrail);
             }
             foreach (var fv in FlowViews()) fv.Canvas.Tick();
-            if (flowMapOn) { if (FlowLocked != flowLockSeen) { flowLockSeen = FlowLocked; RefreshFlow(); } return; }
+            if (flowMapOn) { FlowSeeLock(); return; }
             int v = running ? ClickEngine.LiveVersion : -2;
             bool locked = FlowLocked;
             if (activeStep == flowActiveSeen && v == flowLiveSeen && locked == flowLockSeen) return;
@@ -831,6 +844,14 @@ namespace AC
             if (lockChanged) RefreshFlow();
         }
 
+        /// <summary>A run or a recording started or ended: the buttons lock or work again.</summary>
+        void FlowSeeLock()
+        {
+            if (FlowLocked == flowLockSeen) return;
+            flowLockSeen = FlowLocked;
+            RefreshFlow();
+        }
+
         // ---------------- saving where blocks sit ----------------
 
         /// <summary>Loads the hand-placed blocks, folds and frames for the macro shown now, and keeps them by step number in the settings.</summary>
@@ -846,6 +867,71 @@ namespace AC
                 return;
             }
             SaveFlowPlaces();
+        }
+
+        /// <summary>Undo and Redo put other copies of the steps in the macro: places, folds, frames, pause points and guesses go along to the matching ones.</summary>
+        void FlowCarryMarks(List<MacroStep> old, List<MacroStep> now)
+        {
+            if (!ReferenceEquals(flowPosList, old) || flowSlot != cfg.CurSlot) return;
+            var to = MatchSteps(old, now);
+            MacroStep n;
+            foreach (var d in new[] { flowPos, flowPosV }) CarryMarks(d, to);
+            CarryMarks(flowGuess, to); CarryMarks(flowSeenPct, to); CarryMarks(flowSeenMs, to);
+            foreach (var set in new[] { flowFold, flowPauses })
+            {
+                var had = set.ToList();
+                set.Clear();
+                foreach (var s in had) if (to.TryGetValue(s, out n)) set.Add(n);
+            }
+            foreach (var f in flowFrames) f.Steps = f.Steps.Where(to.ContainsKey).Select(s => to[s]).ToList();
+            flowFrames.RemoveAll(f => f.Steps.Count == 0);
+            flowSel.Clear();
+            flowPosList = now;
+        }
+
+        static void CarryMarks<T>(Dictionary<MacroStep, T> d, Dictionary<MacroStep, MacroStep> to)
+        {
+            var had = d.ToList();
+            MacroStep n;
+            d.Clear();
+            foreach (var kv in had) if (to.TryGetValue(kv.Key, out n)) d[n] = kv.Value;
+        }
+
+        /// <summary>Which step of a macro is which in a changed copy of it: the same ones in the same order, then ones that moved, then ones that were edited.</summary>
+        static Dictionary<MacroStep, MacroStep> MatchSteps(List<MacroStep> old, List<MacroStep> now)
+        {
+            var map = new Dictionary<MacroStep, MacroStep>();
+            Func<MacroStep, string> key = s => Settings.StepsText(new List<MacroStep> { s });
+            var a = old.Select(key).ToArray();
+            var b = now.Select(key).ToArray();
+            // the longest run of steps both have in the same order
+            var len = new int[a.Length + 1, b.Length + 1];
+            for (int i = a.Length - 1; i >= 0; i--)
+                for (int j = b.Length - 1; j >= 0; j--)
+                    len[i, j] = a[i] == b[j] ? len[i + 1, j + 1] + 1 : Math.Max(len[i + 1, j], len[i, j + 1]);
+            var freeA = new List<int>(); var freeB = new List<int>();
+            int x = 0, y = 0;
+            while (x < a.Length || y < b.Length)
+            {
+                if (x < a.Length && y < b.Length && a[x] == b[y]) map[old[x++]] = now[y++];
+                else if (y >= b.Length || (x < a.Length && len[x + 1, y] >= len[x, y + 1])) freeA.Add(x++);
+                else freeB.Add(y++);
+            }
+            foreach (int i in freeA.ToList())
+            {
+                int j = freeB.FindIndex(k => b[k] == a[i]);
+                if (j < 0) continue;
+                map[old[i]] = now[freeB[j]];
+                freeA.Remove(i); freeB.RemoveAt(j);
+            }
+            foreach (int i in freeA)
+            {
+                int j = freeB.FindIndex(k => now[k].Kind == old[i].Kind);
+                if (j < 0) continue;
+                map[old[i]] = now[freeB[j]];
+                freeB.RemoveAt(j);
+            }
+            return map;
         }
 
         static void LoadFlowPlaces(string text, List<MacroStep> steps, Dictionary<MacroStep, PointF> into)
