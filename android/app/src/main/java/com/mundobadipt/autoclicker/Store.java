@@ -26,6 +26,12 @@ final class Store {
     int holdMs = 500;            // hold length for tapType 2
     int spread = 0;              // random offset in px around the spot
     int clickX = -1, clickY = -1;
+    boolean useArea;             // tap all over an area instead of one spot
+    int areaX, areaY, areaW, areaH;   // areaW 0: not picked yet
+    int areaPath = Taps.RANDOM;  // the way through the area
+    int areaGap = 120;           // px between two places (rows and zigzag)
+    boolean breaks;              // rest now and then
+    int breakAfter = 20, breakMs = 1000;
     int stopMode = 0;            // 0 never, 1 after N taps, 2 after N seconds
     int stopCount = 100, stopSecs = 60;
 
@@ -33,6 +39,7 @@ final class Store {
     final List<Spot> spots = new ArrayList<>();
     int seqRounds = 0;           // 0 forever
     int seqGap = 0;              // ms between rounds
+    int seqOrder = Taps.IN_ORDER;
 
     // Macro tab
     final List<Macro> macros = new ArrayList<>();
@@ -63,6 +70,8 @@ final class Store {
 
     static final class Spot {
         int x, y, wait = 100, times = 1;
+        int every = 1;           // has its turn every this many rounds
+        int press = 0;           // ms the finger is down (0: the press time of the Click tab)
         boolean off;
         Spot() {}
         Spot(int x, int y) { this.x = x; this.y = y; }
@@ -153,6 +162,13 @@ final class Store {
         for (Macro o : macros) for (When w : o.whens) if (w.pic == p) w.pic = null;
     }
 
+    boolean hasArea() { return useArea && areaW > 0 && areaH > 0; }
+
+    /** The real ms from tap to tap in Click mode. A tap can't start before the one before it ended. */
+    int periodMs() {
+        return Taps.period(intervalMs(), tapType == 2 ? holdMs : tapType == 1 ? pressMs * 2 + Engine.DOUBLE_GAP_MS : pressMs);
+    }
+
     int intervalMs() {
         long ms = unit == 2 ? interval * 60000L : unit == 1 ? interval * 1000L : interval;
         return (int) Math.max(Engine.MIN_GAP_MS, Math.min(ms, 24L * 3600 * 1000));
@@ -185,8 +201,15 @@ final class Store {
         return s;
     }
 
+    private String saved;        // what is on disk, so nothing is written when nothing changed
+
     synchronized void save(Context c) {
-        try { prefs(c).edit().putString("data", write().toString()).apply(); } catch (Exception ignored) { }
+        try {
+            String json = write().toString();
+            if (json.equals(saved)) return;
+            prefs(c).edit().putString("data", json).apply();
+            saved = json;
+        } catch (Exception ignored) { }
     }
 
     private void read(JSONObject o) throws Exception {
@@ -195,6 +218,10 @@ final class Store {
         holdMs = o.optInt("holdMs", holdMs); spread = o.optInt("spread", spread);
         clickX = o.optInt("clickX", clickX); clickY = o.optInt("clickY", clickY);
         stopMode = o.optInt("stopMode", stopMode); stopCount = o.optInt("stopCount", stopCount); stopSecs = o.optInt("stopSecs", stopSecs);
+        useArea = o.optBoolean("useArea"); areaX = o.optInt("areaX"); areaY = o.optInt("areaY"); areaW = o.optInt("areaW"); areaH = o.optInt("areaH");
+        areaPath = Math.max(Taps.RANDOM, Math.min(Taps.ZIGZAG, o.optInt("areaPath"))); areaGap = Math.max(1, o.optInt("areaGap", areaGap));
+        breaks = o.optBoolean("breaks"); breakAfter = Math.max(1, o.optInt("breakAfter", breakAfter)); breakMs = Math.max(0, o.optInt("breakMs", breakMs));
+        seqOrder = Math.max(Taps.IN_ORDER, Math.min(Taps.THERE_AND_BACK, o.optInt("seqOrder")));
         seqRounds = o.optInt("seqRounds", seqRounds); seqGap = o.optInt("seqGap", seqGap);
         macroIndex = o.optInt("macroIndex", 0);
         theme = o.optInt("theme", 0); startDelay = o.optInt("startDelay", startDelay);
@@ -219,6 +246,7 @@ final class Store {
             JSONObject p = a.getJSONObject(i);
             Spot sp = new Spot(p.optInt("x"), p.optInt("y"));
             sp.wait = p.optInt("wait", 100); sp.times = p.optInt("times", 1); sp.off = p.optBoolean("off");
+            sp.every = Math.max(1, p.optInt("every", 1)); sp.press = Math.max(0, p.optInt("press"));
             spots.add(sp);
         }
         JSONArray m = o.optJSONArray("macros");
@@ -262,7 +290,9 @@ final class Store {
         o.put("mode", mode).put("interval", interval).put("unit", unit).put("randomMs", randomMs).put("tapType", tapType)
          .put("pressMs", pressMs).put("holdMs", holdMs).put("spread", spread).put("clickX", clickX).put("clickY", clickY)
          .put("stopMode", stopMode).put("stopCount", stopCount).put("stopSecs", stopSecs)
-         .put("seqRounds", seqRounds).put("seqGap", seqGap).put("macroIndex", macroIndex)
+         .put("useArea", useArea).put("areaX", areaX).put("areaY", areaY).put("areaW", areaW).put("areaH", areaH)
+         .put("areaPath", areaPath).put("areaGap", areaGap).put("breaks", breaks).put("breakAfter", breakAfter).put("breakMs", breakMs)
+         .put("seqOrder", seqOrder).put("seqRounds", seqRounds).put("seqGap", seqGap).put("macroIndex", macroIndex)
          .put("theme", theme).put("startDelay", startDelay).put("volumeStop", volumeStop).put("showSpots", showSpots)
          .put("vibrate", vibrate).put("backToApp", backToApp).put("panelSize", panelSize).put("panelX", panelX).put("panelY", panelY)
          .put("totalTaps", totalTaps).put("seenIntro", seenIntro)
@@ -273,7 +303,8 @@ final class Store {
         for (Pic p : pics) pa.put(new JSONObject().put("name", p.name).put("file", p.file).put("capW", p.capW).put("capH", p.capH).put("off", p.off));
         o.put("pics", pa);
         JSONArray a = new JSONArray();
-        for (Spot sp : spots) a.put(new JSONObject().put("x", sp.x).put("y", sp.y).put("wait", sp.wait).put("times", sp.times).put("off", sp.off));
+        for (Spot sp : spots) a.put(new JSONObject().put("x", sp.x).put("y", sp.y).put("wait", sp.wait).put("times", sp.times).put("off", sp.off)
+                .put("every", sp.every).put("press", sp.press));
         o.put("spots", a);
         JSONArray m = new JSONArray();
         for (Macro mac : macros) {

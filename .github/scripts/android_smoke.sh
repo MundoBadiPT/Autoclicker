@@ -26,6 +26,10 @@ if adb logcat -d -b crash | grep -q "Process: $P"; then echo "::error::Autoclick
 if [ -z "$(adb shell pidof $P)" ]; then echo "::error::Autoclicker isn't running"; exit 1; fi
 echo "No crash."
 
+# Real taps, counted and timed by a small test app.
+adb install -r TapTarget.apk
+python3 "$(dirname "$0")/android_taps.py" || exit 1
+
 # Reactions (Android 11+): a macro that only waits, with one reaction. Its picture is cut out of the home screen, so the
 # only way a tap can be counted is: screenshot, picture found, reaction ran. Needs root (the emulator images have it).
 [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 30 ] || exit 0

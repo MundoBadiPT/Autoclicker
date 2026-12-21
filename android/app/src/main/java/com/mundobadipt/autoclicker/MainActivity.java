@@ -45,6 +45,8 @@ public final class MainActivity extends Activity implements Engine.Listener {
     private ScrollView scroll;
     private LinearLayout page;
     private TextView startBtn, serviceChip;
+    private TextView styled;             // the Start button as it was last drawn
+    private boolean styledRunning;
     private final TextView[] tabViews = new TextView[TAB_NAMES.length];
 
     @Override protected void onCreate(Bundle b) {
@@ -162,6 +164,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
     private void pickTab(int t) {
         saveScroll();
+        listMax = LIST_PART;
         tab = t;
         // The Start mode follows the Click, Sequence and Macro tabs (like the Windows app). Settings keeps it.
         if (t != TAB_SETTINGS && !(ClickService.instance != null && ClickService.instance.engine.running)) { s.mode = t; s.save(this); }
@@ -207,7 +210,9 @@ public final class MainActivity extends Activity implements Engine.Listener {
         ClickService svc = ClickService.instance;
         boolean running = svc != null && svc.engine.running;
         String mode = TAB_NAMES[s.mode];
-        startBtn.setText(running ? "■  Stop  ·  " + svc.engine.status : "▶  Start " + mode);
+        startBtn.setText(running ? "■  Stop  ·  " + svc.engine.status.replace("\n", " · ") : "▶  Start " + mode);
+        if (startBtn == styled && running == styledRunning) return;   // only the text changes during a run
+        styled = startBtn; styledRunning = running;
         startBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, running ? 17 : 20);
         Ui.styleStart(startBtn, running);
     }
@@ -233,6 +238,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
     }
 
     private String check(int mode) {
+        if (mode == Store.MODE_CLICK && s.useArea && !s.hasArea()) return "Pick an area first: tap \"Pick area on screen\".";
         if (mode == Store.MODE_SEQUENCE) {
             for (Store.Spot p : s.spots) if (!p.off) return null;
             return "Add a spot first: tap \"Add or move spots on screen\".";
@@ -303,13 +309,10 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
     private void buildClick() {
         LinearLayout where = Ui.cardBox(this, "Where to tap");
-        where.addView(Ui.hint(this, s.clickX >= 0 ? "Spot: " + s.clickX + ", " + s.clickY : "Not picked yet: taps the middle of the screen."));
-        where.addView(Ui.accentButton(this, "◎  Pick spot on screen", v -> {
-            if (goPick()) ClickService.instance.pickClickOrSequence(Store.MODE_CLICK, s.backToApp);
-        }), Ui.gapTop(10));
-        where.addView(Ui.caption(this, "Random spread"));
-        where.addView(new Ui.NumField(this, s.spread, 0, 500, 1, "px", v -> s.spread = v));
-        where.addView(Ui.hint(this, "Each tap lands up to this far from the spot, so it looks more human. Also used by Sequence."));
+        final LinearLayout whereBody = Ui.column(this);
+        where.addView(Ui.seg(this, new String[] { "One spot", "An area" }, s.useArea ? 1 : 0, v -> { s.useArea = v == 1; fillWhere(whereBody); }), Ui.gapTop(10));
+        where.addView(whereBody);
+        fillWhere(whereBody);
         add(where);
 
         LinearLayout fast = Ui.cardBox(this, "How fast");
@@ -323,13 +326,17 @@ public final class MainActivity extends Activity implements Engine.Listener {
         fast.addView(Ui.caption(this, "Random extra wait"));
         fast.addView(new Ui.NumField(this, s.randomMs, 0, 600000, 10, "ms", v -> s.randomMs = v));
         fast.addView(Ui.hint(this, "Adds 0 to this many ms to each wait."));
+        final LinearLayout breakBody = Ui.column(this);
+        fast.addView(Ui.switchRow(this, "Take breaks", "Tap a few times, rest, and go on.", s.breaks, v -> { s.breaks = v; fillBreaks(breakBody); }), Ui.gapTop(8));
+        fast.addView(breakBody);
+        fillBreaks(breakBody);
         add(fast);
 
         LinearLayout type = Ui.cardBox(this, "Tap type");
         final LinearLayout typeBody = Ui.column(this);
-        type.addView(Ui.seg(this, new String[] { "Tap", "Double tap", "Hold" }, s.tapType, v -> { s.tapType = v; fillTapType(typeBody); }), Ui.gapTop(10));
+        type.addView(Ui.seg(this, new String[] { "Tap", "Double tap", "Hold" }, s.tapType, v -> { s.tapType = v; fillTapType(typeBody, rate); rate.setText(rateText()); }), Ui.gapTop(10));
         type.addView(typeBody);
-        fillTapType(typeBody);
+        fillTapType(typeBody, rate);
         add(type);
 
         LinearLayout stop = Ui.cardBox(this, "Stop after");
@@ -341,19 +348,61 @@ public final class MainActivity extends Activity implements Engine.Listener {
     }
 
     private String rateText() {
-        int ms = s.intervalMs();
+        int ms = s.periodMs();
+        if (ms > s.intervalMs())
+            return String.format(java.util.Locale.US, "About %.1f a second. That is the fastest with this press time: a shorter one goes faster.", 1000.0 / ms);
         if (ms < 1000) return String.format(java.util.Locale.US, "About %.1f taps a second.", 1000.0 / ms);
         return String.format(java.util.Locale.US, "One tap every %.1f seconds.", ms / 1000.0);
     }
 
-    private void fillTapType(LinearLayout b) {
+    private void fillWhere(LinearLayout b) {
+        b.removeAllViews();
+        if (s.useArea) {
+            b.addView(Ui.hint(this, s.hasArea() ? "Area: " + s.areaW + " x " + s.areaH + " px at " + s.areaX + ", " + s.areaY : "Not picked yet. Tap the button and drag a box over your game."));
+            b.addView(Ui.accentButton(this, "▢  Pick area on screen", v -> {
+                if (goPick()) ClickService.instance.pickClickOrSequence(Store.MODE_CLICK, s.backToApp);
+            }), Ui.gapTop(10));
+            b.addView(Ui.caption(this, "Way through the area"));
+            b.addView(Ui.seg(this, new String[] { "Random", "Row by row", "Zigzag" }, s.areaPath, v -> { s.areaPath = v; fillWhere(b); }));
+            if (s.areaPath == Taps.RANDOM) { b.addView(Ui.hint(this, "Every tap lands somewhere else in the area.")); return; }
+            final TextView count = Ui.hint(this, areaText());
+            b.addView(Ui.caption(this, "Distance between taps"));
+            b.addView(new Ui.NumField(this, s.areaGap, 1, 2000, 10, "px", v -> { s.areaGap = v; count.setText(areaText()); }));
+            b.addView(count);
+            return;
+        }
+        b.addView(Ui.hint(this, s.clickX >= 0 ? "Spot: " + s.clickX + ", " + s.clickY : "Not picked yet: taps the middle of the screen."));
+        b.addView(Ui.accentButton(this, "◎  Pick spot on screen", v -> {
+            if (goPick()) ClickService.instance.pickClickOrSequence(Store.MODE_CLICK, s.backToApp);
+        }), Ui.gapTop(10));
+        b.addView(Ui.caption(this, "Random spread"));
+        b.addView(new Ui.NumField(this, s.spread, 0, 500, 1, "px", v -> s.spread = v));
+        b.addView(Ui.hint(this, "Each tap lands up to this far from the spot, so it looks more human. Also used by Sequence."));
+    }
+
+    private String areaText() {
+        if (!s.hasArea()) return "Covers the whole area evenly, then starts over.";
+        long n = (long) Taps.across(s.areaW, s.areaGap) * Taps.across(s.areaH, s.areaGap);
+        return n + (n == 1 ? " place" : " places") + " to tap, then it starts over.";
+    }
+
+    private void fillBreaks(LinearLayout b) {
+        b.removeAllViews();
+        if (!s.breaks) return;
+        b.addView(Ui.caption(this, "Taps before a break"));
+        b.addView(new Ui.NumField(this, s.breakAfter, 1, 1000000, 1, null, v -> s.breakAfter = v));
+        b.addView(Ui.caption(this, "Break"));
+        b.addView(new Ui.NumField(this, s.breakMs, 0, 3600000, 100, "ms", v -> s.breakMs = v));
+    }
+
+    private void fillTapType(LinearLayout b, final TextView rate) {
         b.removeAllViews();
         if (s.tapType == 2) {
             b.addView(Ui.caption(this, "Hold for"));
-            b.addView(new Ui.NumField(this, s.holdMs, 1, 59000, 10, "ms", v -> s.holdMs = v));
+            b.addView(new Ui.NumField(this, s.holdMs, 1, 59000, 10, "ms", v -> { s.holdMs = v; rate.setText(rateText()); }));
         } else {
             b.addView(Ui.caption(this, "Press time"));
-            b.addView(new Ui.NumField(this, s.pressMs, 1, 1000, 1, "ms", v -> s.pressMs = v));
+            b.addView(new Ui.NumField(this, s.pressMs, 1, 1000, 1, "ms", v -> { s.pressMs = v; rate.setText(rateText()); }));
             b.addView(Ui.hint(this, "How long each tap touches the screen. Some games need 30 ms or more."));
         }
     }
@@ -375,11 +424,12 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
     private void buildSequence() {
         LinearLayout c = Ui.cardBox(this, "Spots (" + s.spots.size() + ")");
-        c.addView(Ui.hint(this, "Taps each spot in order, then starts over."));
+        c.addView(Ui.hint(this, "Taps your spots one after the other, then starts over."));
         c.addView(Ui.accentButton(this, "◎  Add or move spots on screen", v -> {
             if (goPick()) ClickService.instance.pickClickOrSequence(Store.MODE_SEQUENCE, s.backToApp);
         }), Ui.gapTop(10));
-        for (int i = 0; i < s.spots.size(); i++) c.addView(spotRow(i), Ui.gapTop(8));
+        for (int i = 0; i < shown(s.spots.size(), openSpot); i++) c.addView(spotRow(i), Ui.gapTop(8));
+        moreRow(c, s.spots.size(), openSpot);
         if (!s.spots.isEmpty())
             c.addView(Ui.dangerButton(this, "Clear all spots", v -> confirm("Clear all spots?", "This removes all " + s.spots.size() + " spots.", "Clear", () -> {
                 s.spots.clear(); openSpot = -1; s.save(this); showPage();
@@ -394,6 +444,8 @@ public final class MainActivity extends Activity implements Engine.Listener {
         }), Ui.gapTop(10));
         r.addView(body);
         fillRounds(body);
+        r.addView(Ui.caption(this, "Order"));
+        r.addView(Ui.seg(this, new String[] { "In order", "Shuffle", "There and back" }, s.seqOrder, v -> s.seqOrder = v));
         r.addView(Ui.caption(this, "Pause between rounds"));
         r.addView(new Ui.NumField(this, s.seqGap, 0, 3600000, 10, "ms", v -> s.seqGap = v));
         r.addView(Ui.hint(this, "Press time and random spread come from the Click tab."));
@@ -406,6 +458,22 @@ public final class MainActivity extends Activity implements Engine.Listener {
             b.addView(Ui.caption(this, "Rounds"));
             b.addView(new Ui.NumField(this, s.seqRounds, 1, 1000000, 1, null, v -> s.seqRounds = v));
         }
+    }
+
+    // A long recording has hundreds of steps: showing them all at once makes the page slow to open.
+    private static final int LIST_PART = 60;
+    private int listMax = LIST_PART;
+
+    /** How many rows of a list to show (always up to the open one). */
+    private int shown(int count, int open) {
+        int n = Math.max(listMax, open + 1);
+        return count <= n + 5 ? count : n;
+    }
+
+    private void moreRow(LinearLayout c, int count, int open) {
+        int left = count - shown(count, open);
+        if (left <= 0) return;
+        c.addView(Ui.button(this, "Show " + Math.min(left, LIST_PART) + " more  (" + left + " hidden)", v -> { listMax = shown(count, open) + LIST_PART; keepScrollAndShow(); }), Ui.gapTop(8));
     }
 
     private View spotRow(final int i) {
@@ -422,7 +490,8 @@ public final class MainActivity extends Activity implements Engine.Listener {
         LinearLayout texts = Ui.column(this);
         texts.setPadding(Ui.dp(10), 0, 0, 0);
         texts.addView(Ui.text(this, p.x + ", " + p.y, 15, p.off ? Ui.pal.faint : Ui.pal.text, true));
-        texts.addView(Ui.text(this, "wait " + p.wait + " ms" + (p.times > 1 ? " · " + p.times + "×" : "") + (p.off ? " · off" : ""), 12, Ui.pal.faint, false));
+        texts.addView(Ui.text(this, "wait " + p.wait + " ms" + (p.times > 1 ? " · " + p.times + "×" : "")
+                + (p.every > 1 ? " · every " + p.every + " rounds" : "") + (p.press > 0 ? " · press " + p.press + " ms" : "") + (p.off ? " · off" : ""), 12, Ui.pal.faint, false));
         head.addView(texts, Ui.weight(1));
         TextView chev = Ui.text(this, openSpot == i ? "▲" : "▼", 14, Ui.pal.muted, true);
         chev.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
@@ -438,6 +507,12 @@ public final class MainActivity extends Activity implements Engine.Listener {
             ed.addView(new Ui.NumField(this, p.wait, 0, 3600000, 10, "ms", v -> p.wait = v));
             ed.addView(Ui.caption(this, "Times in a row"));
             ed.addView(new Ui.NumField(this, p.times, 1, 10000, 1, "×", v -> p.times = v));
+            ed.addView(Ui.caption(this, "Once every"));
+            ed.addView(new Ui.NumField(this, p.every, 1, 1000, 1, "rounds", v -> p.every = v));
+            ed.addView(Ui.hint(this, "1 = every round. With 5, this spot is only tapped in round 1, 6, 11 and so on."));
+            ed.addView(Ui.caption(this, "Press time"));
+            ed.addView(new Ui.NumField(this, p.press, 0, 59000, 10, "ms", v -> p.press = v));
+            ed.addView(Ui.hint(this, "0 = the press time of the Click tab. Use 500 or more to hold."));
             ed.addView(Ui.buttonRow(this,
                     Ui.button(this, "↑ Up", v -> { moveItem(s.spots, i, -1); openSpot = Math.max(0, i - 1); keepScrollAndShow(); }),
                     Ui.button(this, "↓ Down", v -> { moveItem(s.spots, i, 1); openSpot = Math.min(s.spots.size() - 1, i + 1); keepScrollAndShow(); }),
@@ -486,7 +561,8 @@ public final class MainActivity extends Activity implements Engine.Listener {
         LinearLayout st = Ui.cardBox(this, "Steps (" + m.steps.size() + ")");
         st.addView(Ui.accentButton(this, "●  Record my taps", v -> record()), Ui.gapTop(10));
         st.addView(Ui.hint(this, "Play normally while it records each tap, hold and swipe with its timing."));
-        for (int i = 0; i < m.steps.size(); i++) st.addView(stepRow(m, i), Ui.gapTop(8));
+        for (int i = 0; i < shown(m.steps.size(), openStep); i++) st.addView(stepRow(m, i), Ui.gapTop(8));
+        moreRow(st, m.steps.size(), openStep);
         if (!m.steps.isEmpty())
             st.addView(Ui.dangerButton(this, "Clear all steps", v -> confirm("Clear all steps?", "This removes all " + m.steps.size() + " steps of this macro.", "Clear", () -> {
                 m.steps.clear(); openStep = -1; keepScrollAndShow();

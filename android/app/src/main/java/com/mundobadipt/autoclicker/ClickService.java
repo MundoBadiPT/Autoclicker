@@ -95,6 +95,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
+        size = null;
         if (panel != null && panelLp != null) keepOnScreen(panel, panelLp);
     }
 
@@ -112,8 +113,17 @@ public final class ClickService extends AccessibilityService implements Engine.L
 
     // ---------- screen ----------
 
-    @SuppressWarnings("deprecation")
+    private Point size;          // the last known screen size: asking Android for every tap is slow
+    private long sizeAt;
+
     Point screen() {
+        long now = SystemClock.uptimeMillis();
+        if (size == null || now - sizeAt > 1000) { size = readScreen(); sizeAt = now; }
+        return new Point(size);
+    }
+
+    @SuppressWarnings("deprecation")
+    private Point readScreen() {
         Point p = new Point();
         if (Build.VERSION.SDK_INT >= 30) {
             Rect b = wm.getMaximumWindowMetrics().getBounds();
@@ -131,6 +141,15 @@ public final class ClickService extends AccessibilityService implements Engine.L
         if (s.clickX >= 0 && s.clickY >= 0) return new int[] { s.clickX, s.clickY };
         Point p = screen();
         return new int[] { p.x / 2, p.y / 2 };
+    }
+
+    /** True where the floating panel (or bubble) is: a tap there would press its buttons. */
+    boolean onOurWindow(int x, int y) {
+        View v = panel != null ? panel : bubble;
+        WindowManager.LayoutParams lp = panel != null ? panelLp : bubbleLp;
+        if (v == null || lp == null || v.getVisibility() != View.VISIBLE) return false;
+        int m = Ui.dp(8);
+        return x >= lp.x - m && y >= lp.y - m && x < lp.x + v.getWidth() + m && y < lp.y + v.getHeight() + m;
     }
 
     private WindowManager.LayoutParams overlayParams(int w, int h, boolean touchable) {
@@ -216,7 +235,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
     @Override public void onEngine() {
         if (!engine.running) { showSpots(false); store.save(this); }
         long now = SystemClock.uptimeMillis();
-        if (!engine.running || now - lastUiTick > 60) {
+        if (!engine.running || now - lastUiTick > 100) {
             lastUiTick = now;
             updatePanel();
             tellUi();
@@ -260,6 +279,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
             if (engine.running || countdown >= 0) stopRun();
             else startRun(store.mode, 0);
         }));
+        playBtn.setOnTouchListener(stopOnTouch);
         panel.addView(playBtn, new LinearLayout.LayoutParams(bw, Ui.dp(64 * f)));
 
         statusText = Ui.text(this, "", 11 * f, Ui.pal.muted, true);
@@ -311,8 +331,38 @@ public final class ClickService extends AccessibilityService implements Engine.L
         return b;
     }
 
+    private boolean swallow;     // the rest of the touch that stopped the run
+
+    /**
+     * Stops as soon as a finger lands on the button. Waiting until it lifts isn't enough: during fast taps, Android
+     * cancels the touch of a real finger when the next tap starts, so the press would get lost.
+     */
+    private final View.OnTouchListener stopOnTouch = (v, e) -> {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN && (engine.running || countdown >= 0)) {
+            swallow = true;
+            stopRun();
+            return true;
+        }
+        if (!swallow) return false;
+        if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) swallow = false;
+        return true;
+    };
+
+    // what the panel shows now, so only real changes are drawn (this runs many times a second)
+    private TextView shownOn;
+    private boolean shownBusy;
+    private int shownMode = -1;
+
+    private static void setText(TextView t, String s) { if (!s.contentEquals(t.getText())) t.setText(s); }
+
     private void updatePanel() {
         boolean busy = engine.running || countdown >= 0;
+        TextView main = bubble != null ? bubble : playBtn;
+        boolean same = main == shownOn && busy == shownBusy && store.mode == shownMode;
+        if (statusText != null && countdown < 0)
+            setText(statusText, engine.running ? engine.status : engine.lastResult.isEmpty() ? "Ready" : engine.lastResult);
+        if (same) return;
+        shownOn = main; shownBusy = busy; shownMode = store.mode;
         if (playBtn != null) {
             playBtn.setText(busy ? "■" : "▶");
             Ui.styleStart(playBtn, busy);
@@ -322,10 +372,6 @@ public final class ClickService extends AccessibilityService implements Engine.L
             modeBtn.setAlpha(busy ? 0.5f : 1f);
         }
         if (spotsBtn != null) spotsBtn.setText(store.mode == Store.MODE_PICTURE ? "▣\nCapture" : "◎\nSpots");
-        if (statusText != null && countdown < 0) {
-            if (engine.running) statusText.setText(engine.status);
-            else statusText.setText(engine.lastResult.isEmpty() ? "Ready" : engine.lastResult);
-        }
         if (bubble != null) {
             bubble.setText(busy ? "■" : "▶");
             bubble.setBackground(Ui.gradient(busy ? Pal.DANGER : Ui.pal.accent(), busy ? Pal.DANGER2 : Ui.pal.accent2(), 999));
@@ -366,9 +412,11 @@ public final class ClickService extends AccessibilityService implements Engine.L
         int m = Ui.dp(8);
         int[][] tries = { { lp.x, lp.y }, { s.x - w - m, lp.y }, { m, lp.y }, { s.x - w - m, m * 6 }, { m, m * 6 },
                 { s.x - w - m, s.y - hh - m * 6 }, { m, s.y - hh - m * 6 }, { s.x - w - m, (s.y - hh) / 2 }, { m, (s.y - hh) / 2 } };
+        Rect area = store.mode == Store.MODE_CLICK && store.hasArea()
+                ? new Rect(store.areaX, store.areaY, store.areaX + store.areaW, store.areaY + store.areaH) : null;
         for (int[] t : tries) {
             Rect r = new Rect(t[0] - Ui.dp(20), t[1] - Ui.dp(20), t[0] + w + Ui.dp(20), t[1] + hh + Ui.dp(20));
-            boolean hit = false;
+            boolean hit = area != null && Rect.intersects(r, area);
             for (int[] p : pts) if (r.contains(p[0], p[1])) { hit = true; break; }
             if (!hit) {
                 if (t[0] != lp.x || t[1] != lp.y) {
@@ -384,7 +432,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
     private List<int[]> runSpots() {
         List<int[]> pts = new ArrayList<>();
         if (store.mode == Store.MODE_PICTURE) return pts;   // found on screen while running
-        if (store.mode == Store.MODE_CLICK) pts.add(clickSpot(store));
+        if (store.mode == Store.MODE_CLICK) { if (!store.hasArea()) pts.add(clickSpot(store)); }
         else if (store.mode == Store.MODE_SEQUENCE) { for (Store.Spot p : store.spots) if (!p.off) pts.add(new int[] { p.x, p.y }); }
         else for (Store.Step st : store.macro().steps) {
             if (st.off || !st.hasSpot()) continue;
@@ -402,6 +450,8 @@ public final class ClickService extends AccessibilityService implements Engine.L
         List<int[]> pts = runSpots();
         for (int i = 0; i < pts.size(); i++) spotsView.points.add(pts.get(i));
         spotsView.numbered = store.mode != Store.MODE_CLICK;
+        if (store.mode == Store.MODE_CLICK && store.hasArea())
+            spotsView.area = new Rect(store.areaX, store.areaY, store.areaX + store.areaW, store.areaY + store.areaH);
         add(spotsView, overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, false));
     }
 
@@ -414,7 +464,20 @@ public final class ClickService extends AccessibilityService implements Engine.L
 
     /** Opens the picker for the Click spot or the Sequence spots and saves the result. */
     void pickClickOrSequence(int mode, boolean returnToApp) {
-        if (mode == Store.MODE_CLICK) {
+        if (mode == Store.MODE_CLICK && store.useArea) {
+            List<int[]> start = new ArrayList<>();
+            if (store.hasArea()) {
+                start.add(new int[] { store.areaX, store.areaY });
+                start.add(new int[] { store.areaX + store.areaW - 1, store.areaY + store.areaH - 1 });
+            }
+            pick(PickerView.AREA, start, "Drag a box over the area to tap in.", pts -> {
+                int[] a = pts.get(0), b = pts.get(1);
+                store.areaX = Math.min(a[0], b[0]); store.areaY = Math.min(a[1], b[1]);
+                store.areaW = Math.abs(a[0] - b[0]) + 1; store.areaH = Math.abs(a[1] - b[1]) + 1;
+                store.save(this);
+                if (returnToApp) openApp(Store.MODE_CLICK);
+            });
+        } else if (mode == Store.MODE_CLICK) {
             List<int[]> start = new ArrayList<>();
             if (store.clickX >= 0) start.add(new int[] { store.clickX, store.clickY });
             pick(PickerView.ONE, start, "Tap where Autoclicker should tap. Drag to fine-tune.", pts -> {
@@ -625,6 +688,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     sx = e.getRawX(); sy = e.getRawY(); ox = lp.x; oy = lp.y; moved = false;
+                    if (win == bubble && (engine.running || countdown >= 0)) stopRun();   // it shows a stop sign then
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
