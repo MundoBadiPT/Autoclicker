@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.view.View;
 
 import java.util.ArrayList;
@@ -13,6 +14,7 @@ import java.util.List;
 final class SpotsView extends View {
     final List<int[]> points = new ArrayList<>();
     boolean numbered;
+    Rect area;
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG), num = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int[] loc = new int[2];
 
@@ -30,6 +32,7 @@ final class SpotsView extends View {
 
     @Override protected void onDraw(Canvas c) {
         getLocationOnScreen(loc);
+        if (area != null) c.drawRect(area.left - loc[0], area.top - loc[1], area.right - loc[0], area.bottom - loc[1], ring);
         float r = Ui.dp(14);
         for (int i = 0; i < points.size(); i++) {
             float x = points.get(i)[0] - loc[0], y = points.get(i)[1] - loc[1];

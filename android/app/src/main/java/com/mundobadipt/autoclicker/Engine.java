@@ -3,6 +3,7 @@ package com.mundobadipt.autoclicker;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
+import android.graphics.Point;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,9 +20,13 @@ import java.util.Random;
 final class Engine {
     /** The fastest gap between two taps. Faster than this, phones drop taps or lag. */
     static final int MIN_GAP_MS = 10;
+    static final int DOUBLE_GAP_MS = 80;
     private static final int GLOBAL_ACTION_WAIT = 350;
     /** Android allows about 3 screenshots a second (333 ms apart). */
     private static final int SHOT_GAP_MS = 360;
+
+    /** A step that starts this late is still counted from its planned time. */
+    private static final int CATCH_UP_MS = 60;
 
     interface Listener { void onEngine(); }
 
@@ -39,10 +44,14 @@ final class Engine {
 
     // what this run uses (copied at start, so edits in the app don't change a run halfway)
     private Store cfg;
-    private final List<Store.Spot> spots = new ArrayList<>();
     private final List<Store.Step> steps = new ArrayList<>();
-    private int rounds, gap, interval;
+    private int rounds, gap;
     private int round, idx, rep, fails;
+    private Taps.Source source;                    // Click and Sequence mode: where the taps come from
+    private final Taps.Tap[] ahead = new Taps.Tap[1];
+    private Taps.Pack pack;                        // the taps going on right now
+    private long packAt;
+    private long due;                              // when the next step should start, so small delays don't add up (0: whenever)
     private int seq;          // id of the current wait; callbacks from older gestures are ignored
     private Looker looker;    // Picture mode
     private long lastSeen;
@@ -69,7 +78,10 @@ final class Engine {
         stop(null);
         cfg = s;
         this.mode = mode;
-        spots.clear();
+        source = null;
+        ahead[0] = null;
+        pack = null;
+        due = 0;
         steps.clear();
         reacts.clear();
         pending = null;
@@ -78,11 +90,12 @@ final class Engine {
         shotFails = reactions = 0;
         round = idx = rep = fails = 0;
         taps = 0;
-        interval = s.intervalMs();
-        if (mode == Store.MODE_SEQUENCE) {
-            for (Store.Spot p : s.spots) if (!p.off) spots.add(p);
-            if (spots.isEmpty()) return "Add a spot in the Sequence tab first.";
-            rounds = s.seqRounds; gap = s.seqGap;
+        if (mode == Store.MODE_CLICK) {
+            source = clicks(s);
+        } else if (mode == Store.MODE_SEQUENCE) {
+            Taps.Sequence q = sequence(s);
+            if (q.spots.isEmpty()) return "Add a spot in the Sequence tab first.";
+            source = q;
         } else if (mode == Store.MODE_MACRO) {
             Store.Macro m = s.macro();
             for (Store.Step st : m.steps) if (!st.off) steps.add(st.copy());
@@ -143,6 +156,7 @@ final class Engine {
     void stop(String why) {
         if (!running) return;
         running = false;
+        dropUnfinished();
         seq++;
         h.removeCallbacksAndMessages(null);
         if (looker != null) { looker.close(); looker = null; }
@@ -162,40 +176,106 @@ final class Engine {
     private void step() {
         if (!running) return;
         switch (mode) {
-            case Store.MODE_SEQUENCE: stepSequence(); break;
             case Store.MODE_MACRO: stepMacro(); break;
             case Store.MODE_PICTURE: stepPicture(); break;
-            default: stepClick(); break;
+            default: stepTaps(); break;
         }
     }
 
-    private void stepClick() {
-        if (cfg.stopMode == 1 && taps >= cfg.stopCount) { stop("Done: " + taps + " taps"); return; }
-        if (cfg.stopMode == 2 && elapsed() >= cfg.stopSecs * 1000L) { stop("Done: " + cfg.stopSecs + " s, " + taps + " taps"); return; }
-        int[] pt = svc.clickSpot(cfg);
-        int x = jitter(pt[0], cfg.spread, svc.screenW()), y = jitter(pt[1], cfg.spread, svc.screenH());
+    private Taps.Source clicks(Store s) {
+        Taps.Click c = new Taps.Click();
+        c.press = s.tapType == 2 ? s.holdMs : s.tapType == 1 ? s.pressMs * 2 + DOUBLE_GAP_MS : s.pressMs;
+        c.interval = s.intervalMs(); c.extra = s.randomMs; c.spread = s.spread;
+        c.limit = s.stopMode == 1 ? s.stopCount : 0;
+        if (s.breaks) { c.burst = s.breakAfter; c.rest = s.breakMs; }
+        if (s.hasArea()) {
+            c.area = true;
+            c.ax = s.areaX; c.ay = s.areaY; c.aw = s.areaW; c.ah = s.areaH;
+            c.path = s.areaPath; c.gap = s.areaGap;
+            c.blocked = svc::onOurWindow;
+        }
+        return c;
+    }
+
+    private Taps.Sequence sequence(Store s) {
+        Taps.Sequence q = new Taps.Sequence();
+        for (int i = 0; i < s.spots.size(); i++) {
+            Store.Spot p = s.spots.get(i);
+            if (p.off) continue;
+            Taps.Spot t = new Taps.Spot();
+            t.x = p.x; t.y = p.y; t.wait = p.wait; t.times = p.times; t.every = p.every;
+            t.press = p.press > 0 ? p.press : s.pressMs;
+            t.nr = q.spots.size() + 1;
+            q.spots.add(t);
+        }
+        q.extra = s.randomMs; q.spread = s.spread; q.rounds = s.seqRounds; q.gap = s.seqGap; q.order = s.seqOrder;
+        return q;
+    }
+
+    /** The phone may have been turned: taps stay on the screen, and without a picked spot in the middle of it. */
+    private void fitScreen() {
+        Point size = svc.screen();
+        if (source instanceof Taps.Click) {
+            Taps.Click c = (Taps.Click) source;
+            int[] pt = svc.clickSpot(cfg);
+            c.x = pt[0]; c.y = pt[1];
+            c.maxX = size.x; c.maxY = size.y;
+        } else {
+            Taps.Sequence q = (Taps.Sequence) source;
+            q.maxX = size.x; q.maxY = size.y;
+        }
+    }
+
+    /** Click and Sequence mode: sends the next pack of taps (often just one). */
+    private void stepTaps() {
+        pack = null;
+        boolean click = mode == Store.MODE_CLICK;
+        long left = Long.MAX_VALUE;
+        if (click && cfg.stopMode == 2) {
+            left = cfg.stopSecs * 1000L - elapsed();
+            if (left <= 0) { stop("Done: " + cfg.stopSecs + " s, " + taps + " taps"); return; }
+        }
+        fitScreen();
+        Taps.Pack p = Taps.pack(source, ahead, left);
+        if (p == null) {
+            if (!click) { int n = ((Taps.Sequence) source).round + 1; stop("Done: " + n + (n == 1 ? " round" : " rounds")); }
+            else if (cfg.stopMode == 1 && taps >= cfg.stopCount) stop("Done: " + taps + " taps");
+            else stop("The panel covers the whole area. Move it, or pick a bigger area.");
+            return;
+        }
+        int n = p.taps.size();
+        if (click) status = taps + n + " taps" + speed();
+        else status = p.taps.get(n - 1).label;
         GestureDescription g;
-        int dur;
-        if (cfg.tapType == 1) { dur = cfg.pressMs * 2 + 80; g = doubleTap(x, y, cfg.pressMs); }
-        else if (cfg.tapType == 2) { dur = cfg.holdMs; g = press(x, y, cfg.holdMs); }
-        else { dur = cfg.pressMs; g = press(x, y, cfg.pressMs); }
-        int wait = interval + (cfg.randomMs > 0 ? rnd.nextInt(cfg.randomMs + 1) : 0);
-        status = taps + 1 + " taps";
-        fire(g, dur, wait, 1);
+        if (click && cfg.tapType == 1) g = doubleTap(p.taps.get(0).x, p.taps.get(0).y, cfg.pressMs);
+        else {
+            GestureDescription.Builder b = new GestureDescription.Builder();
+            for (int i = 0; i < n; i++) {
+                Taps.Tap t = p.taps.get(i);
+                b.addStroke(new GestureDescription.StrokeDescription(spot(t.x, t.y), p.at.get(i), dur(t.press)));
+            }
+            g = b.build();
+        }
+        pack = p;
+        packAt = SystemClock.uptimeMillis();
+        fire(g, p.length, p.next, n);
     }
 
-    private void stepSequence() {
-        if (idx >= spots.size()) {
-            idx = 0; rep = 0; round++;
-            if (rounds > 0 && round >= rounds) { stop("Done: " + round + (round == 1 ? " round" : " rounds")); return; }
-            if (gap > 0) { waitThen(gap); return; }
-        }
-        Store.Spot p = spots.get(idx);
-        int x = jitter(p.x, cfg.spread, svc.screenW()), y = jitter(p.y, cfg.spread, svc.screenH());
-        status = "Round " + (round + 1) + " · spot " + (idx + 1) + "/" + spots.size();
-        if (++rep >= Math.max(1, p.times)) { rep = 0; idx++; }
-        int wait = Math.max(MIN_GAP_MS, p.wait) + (cfg.randomMs > 0 ? rnd.nextInt(cfg.randomMs + 1) : 0);
-        fire(press(x, y, cfg.pressMs), cfg.pressMs, wait, 1);
+    /** The pack was cut short: takes the taps that never happened off the count. The first one surely touched the screen. */
+    private void dropUnfinished() {
+        if (pack == null) return;
+        int lost = pack.taps.size() - Math.max(1, pack.doneAfter(SystemClock.uptimeMillis() - packAt));
+        pack = null;
+        taps -= lost;
+        if (source instanceof Taps.Click && ((Taps.Click) source).limit > 0) ((Taps.Click) source).limit += lost;
+    }
+
+    /** The real speed so far, once there is something to measure. */
+    private String speed() {
+        long ms = elapsed();
+        if (ms < 1000 || taps < 5) return "";
+        double a = taps * 1000.0 / ms;
+        return a < 1 ? "" : "\n" + (a < 9.95 ? String.valueOf(Math.round(a * 10) / 10.0) : String.valueOf(Math.round(a))) + "/s";
     }
 
     private void stepMacro() {
@@ -345,25 +425,35 @@ final class Engine {
 
     private void waitThen(long ms) {
         final int id = ++seq;
+        due = SystemClock.uptimeMillis() + ms;
         changed();
         h.postDelayed(() -> { if (running && id == seq) step(); }, ms);
     }
 
+    private Runnable lost = () -> { };
+
     /** Sends a gesture, then waits until "wait" ms after it started (and at least until it ended). */
     private void fire(GestureDescription g, int durMs, final int wait, int count) {
         final int id = ++seq;
-        final long t0 = SystemClock.uptimeMillis();
+        final long now = SystemClock.uptimeMillis();
+        // A few ms late? Count from when it should have started, so the speed stays exact.
+        final long t0 = due > 0 && now >= due && now - due < CATCH_UP_MS ? due : now;
         boolean ok;
         try {
             ok = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
                 @Override public void onCompleted(GestureDescription d) { next(id, t0, wait); }
-                @Override public void onCancelled(GestureDescription d) { next(id, t0, wait); }
+                @Override public void onCancelled(GestureDescription d) {
+                    // Someone touched the screen: the rest of the pack never happened.
+                    if (running && id == seq) dropUnfinished();
+                    next(id, t0, wait);
+                }
             }, h);
         } catch (RuntimeException e) {
             ok = false;
         }
         if (!ok) {
             if (++fails >= 5) { stop("Android refused the taps. Turn Autoclicker off and on again in Accessibility settings."); return; }
+            pack = null;
             h.postDelayed(() -> next(id, t0, wait), 200);
             return;
         }
@@ -371,14 +461,19 @@ final class Engine {
         taps += count;
         changed();
         // Some phones never call back: go on anyway once the gesture surely ended.
-        h.postDelayed(() -> next(id, t0, wait), durMs + 1500L);
+        h.removeCallbacks(lost);
+        lost = () -> next(id, t0, wait);
+        h.postDelayed(lost, durMs + 1500L);
     }
 
     private void next(int id, long t0, int wait) {
         if (!running || id != seq) return;
         final int nid = ++seq;
-        long left = wait - (SystemClock.uptimeMillis() - t0);
-        h.postDelayed(() -> { if (running && nid == seq) step(); }, Math.max(MIN_GAP_MS, left));
+        h.removeCallbacks(lost);
+        pack = null;
+        long now = SystemClock.uptimeMillis();
+        due = Math.max(now + Taps.LIFT_MS, t0 + wait);
+        h.postDelayed(() -> { if (running && nid == seq) step(); }, due - now);
     }
 
     // ---------- gestures ----------
@@ -390,25 +485,27 @@ final class Engine {
 
     private static long dur(long ms) { return Math.max(1, Math.min(ms, GestureDescription.getMaxGestureDuration() - 100)); }
 
-    static GestureDescription press(int x, int y, int ms) {
+    private static Path spot(int x, int y) {
         Path p = new Path();
         p.moveTo(Math.max(0, x), Math.max(0, y));
-        return new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, dur(ms))).build();
+        return p;
+    }
+
+    static GestureDescription press(int x, int y, int ms) {
+        return new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(spot(x, y), 0, dur(ms))).build();
     }
 
     static GestureDescription doubleTap(int x, int y, int ms) {
-        Path p = new Path();
-        p.moveTo(Math.max(0, x), Math.max(0, y));
+        Path p = spot(x, y);
         long d = dur(ms);
         return new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(p, 0, d))
-                .addStroke(new GestureDescription.StrokeDescription(p, d + 80, d))
+                .addStroke(new GestureDescription.StrokeDescription(p, d + DOUBLE_GAP_MS, d))
                 .build();
     }
 
     static GestureDescription swipe(int x, int y, int x2, int y2, int ms) {
-        Path p = new Path();
-        p.moveTo(Math.max(0, x), Math.max(0, y));
+        Path p = spot(x, y);
         p.lineTo(Math.max(0, x2), Math.max(0, y2));
         return new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, dur(ms))).build();
     }

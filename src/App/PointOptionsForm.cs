@@ -14,7 +14,7 @@ namespace AC
     {
         public readonly ClickPoint P;
         readonly InputBox name;
-        readonly Stepper waitMin, waitMax, every, chance, spread, hold, tol, limit, times;
+        readonly Stepper waitMin, waitMax, every, clock, chance, spread, hold, tol, limit, times;
         readonly Segmented colorMode, colorMiss;
         readonly Panel swatch;
         readonly TextLabel hex;
@@ -99,6 +99,13 @@ namespace AC
             Hint("1 = every round", cx + 190, y);
             y += 46;
 
+            label("Own clock (s)", "Plays at the start, then once every so many seconds, however short a round is. Like selling every 5 minutes. 0 = off.");
+            clock = Put(new Stepper { Decimals = 0, StepFn = v => v < 10 ? 1 : v < 60 ? 5 : v < 600 ? 30 : 300 }, cx, y, 180, 34);
+            clock.SetRange(0, 86400);
+            clock.Value = Math.Max(0, p.EverySec);
+            Hint("0 = off (every round)", cx + 190, y);
+            y += 46;
+
             label("Chance (%)", "Only plays this % of the time. 100 = always.");
             chance = Put(stepper(1, 100, v => 5), cx, y, 180, 34);
             chance.Value = Math.Max(1, Math.Min(100, p.Chance));
@@ -107,7 +114,7 @@ namespace AC
 
             if (!p.IsGroup)
             {
-                if (p.Kind != 1)
+                if (p.HasSpot)
                 {
                     label("Spread (px)", "Clicks a random spot up to this far from the point, every time (0 = the exact spot)");
                     spread = Put(stepper(0, 500, v => v < 10 ? 1 : 5), cx, y, 180, 34);
@@ -115,7 +122,7 @@ namespace AC
                     Hint("0 = the exact spot", cx + 190, y);
                     y += 46;
                 }
-                bool showHold = p.Kind == 2 || p.Style == 2;
+                bool showHold = p.Kind == 2 || (p.Kind < 2 && p.Style == 2);
                 if (showHold)
                 {
                     label(p.Kind == 2 ? "Drag takes (ms)" : "Hold (ms)", null);
@@ -135,8 +142,8 @@ namespace AC
                 swatch = Put(new Panel(), cx, y + 2, 30, 30);
                 swatch.BackColor = Color.FromArgb(255, Color.FromArgb(p.Color));
                 hex = Put(new TextLabel { Text = Hex(p.Color), TextFont = Theme.F(12f, true), Align = StringAlignment.Near }, cx + 38, y, 84, 34);
-                readBtn = Put(new PillButton { Text = p.Kind == 1 ? "Pick a spot" : "Read it now", Icon = "crosshair", FontPx = 12f }, cx + 124, y, 140, 34);
-                tips.SetToolTip(readBtn, p.Kind == 1 ? "Click the spot to watch. Its color now is the one to wait for." : "Reads the color at the point's spot right now (this window hides for a moment)");
+                readBtn = Put(new PillButton { Text = !p.HasSpot ? "Pick a spot" : "Read it now", Icon = "crosshair", FontPx = 12f }, cx + 124, y, 140, 34);
+                tips.SetToolTip(readBtn, !p.HasSpot ? "Click the spot to watch. Its color now is the one to wait for." : "Reads the color at the point's spot right now (this window hides for a moment)");
                 readBtn.Pressed += (s, e) => ReadColor();
                 var tl = Put(new TextLabel { Text = "±", Color = Theme.Muted, Align = StringAlignment.Center }, cx + 268, y, 20, 34);
                 tol = Put(stepper(0, 255, v => 4), cx + 290, y, cw - 290, 34);
@@ -144,12 +151,12 @@ namespace AC
                 tips.SetToolTip(tol, "How close a color counts as the same (0 = exact)");
                 y += 46;
                 var ll = label("Give up after (s)", "0 = wait forever");
-                limit = Put(new Stepper { Decimals = 1, StepFn = v => v < 5 ? 0.5 : v < 30 ? 1 : 5 }, cx, y, 150, 34);
+                limit = Put(new Stepper { Decimals = 1, StepFn = v => v < 5 ? 0.5 : v < 30 ? 1 : 5 }, cx, y, 104, 34);
                 limit.SetRange(0, 3600);
                 limit.Value = p.ColorWait / 1000.0;
-                colorMiss = Put(new Segmented("Skip it", "Click anyway", "Stop") { FontPx = 11f }, cx + 160, y, cw - 160, 34);
-                colorMiss.SelectedIndex = Math.Max(0, Math.Min(2, p.ColorMiss));
-                colorMiss.Tooltips = new[] { "Skip this point this time", "Click it anyway", "Stop the run" };
+                colorMiss = Put(new Segmented("Skip it", p.HasSpot ? "Click anyway" : "Go on", "New round", "Stop") { FontPx = 10.5f }, cx + 112, y, cw - 112, 34);
+                colorMiss.SelectedIndex = p.ColorMiss == 3 ? 2 : p.ColorMiss == 2 ? 3 : Math.Max(0, Math.Min(1, p.ColorMiss));
+                colorMiss.Tooltips = new[] { "Skip this point this time", "Do it anyway", "Leave the rest and start the next round", "Stop the run" };
                 y += 46;
                 colorParts = new Control[] { cl, swatch, hex, readBtn, tl, tol, ll, limit, colorMiss };
                 colorMode.Changed += (s, e) => ShowColor();
@@ -202,7 +209,7 @@ namespace AC
             try
             {
                 Point at = new Point(P.X, P.Y);
-                if (P.Kind == 1)
+                if (!P.HasSpot)
                 {
                     var picked = PickOverlay.Pick("Click the spot to watch.     Esc to cancel");
                     if (!picked.HasValue) return;
@@ -228,12 +235,13 @@ namespace AC
 
         void Save()
         {
-            foreach (var s in new[] { waitMin, waitMax, every, chance, spread, hold, tol, limit, times }) if (s != null) s.Commit();
+            foreach (var s in new[] { waitMin, waitMax, every, clock, chance, spread, hold, tol, limit, times }) if (s != null) s.Commit();
             if (name != null) P.Name = name.Box.Text.Trim().Length > 24 ? name.Box.Text.Trim().Substring(0, 24) : name.Box.Text.Trim();
             if (times != null) P.Times = (int)times.Value;
             P.ExtraMs = (int)waitMin.Value;
             P.WaitMax = waitMax != null && waitMax.Value > waitMin.Value ? (int)waitMax.Value : 0;
             P.Every = (int)every.Value;
+            P.EverySec = (int)clock.Value;
             P.Chance = (int)chance.Value;
             if (spread != null) P.Spread = (int)spread.Value;
             if (hold != null) P.HoldMs = (int)hold.Value;
@@ -242,7 +250,7 @@ namespace AC
                 P.ColorMode = colorMode.SelectedIndex;
                 P.ColorTol = (int)tol.Value;
                 P.ColorWait = (int)Math.Round(limit.Value * 1000);
-                P.ColorMiss = colorMiss.SelectedIndex;
+                P.ColorMiss = new[] { 0, 1, 3, 2 }[colorMiss.SelectedIndex];
             }
             DialogResult = DialogResult.OK;
             Close();

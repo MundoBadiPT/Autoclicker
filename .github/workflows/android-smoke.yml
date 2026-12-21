@@ -1,10 +1,10 @@
 name: Android smoke test
 
 # Builds the APK from this commit, starts it on an emulator, opens every tab, turns the
-# accessibility service on, and prints any crash from the log.
+# accessibility service on, taps on a small test app to check the taps, and prints any crash from the log.
 on:
   pull_request:
-    paths: ['android/**']
+    paths: ['android/**', '.github/scripts/android_*', '.github/workflows/android-smoke.yml']
   workflow_dispatch:
 
 jobs:
@@ -31,6 +31,12 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../Autoclicker-Android.apk
+      - name: Check where and when it taps, and build the app to tap on
+        working-directory: android
+        run: |
+          javac -d "$RUNNER_TEMP/taps" app/src/main/java/com/mundobadipt/autoclicker/Taps.java tests/TapsCheck.java
+          java -cp "$RUNNER_TEMP/taps" com.mundobadipt.autoclicker.TapsCheck
+          bash tests/target/build.sh "$GITHUB_WORKSPACE/TapTarget.apk"
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}

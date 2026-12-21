@@ -1,8 +1,8 @@
 1 ICON "app.ico"
 1 24 "app.manifest"
 1 VERSIONINFO
-FILEVERSION 1,52,0,0
-PRODUCTVERSION 1,52,0,0
+FILEVERSION 1,53,0,0
+PRODUCTVERSION 1,53,0,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -12,11 +12,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "MundoBadi"
       VALUE "FileDescription", "Autoclicker Setup"
-      VALUE "FileVersion", "1.52.0.0"
+      VALUE "FileVersion", "1.53.0.0"
       VALUE "InternalName", "Autoclicker Setup.exe"
       VALUE "OriginalFilename", "Autoclicker Setup.exe"
       VALUE "ProductName", "Autoclicker"
-      VALUE "ProductVersion", "1.52.0"
+      VALUE "ProductVersion", "1.53.0"
     END
   END
   BLOCK "VarFileInfo"

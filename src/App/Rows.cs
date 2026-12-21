@@ -55,7 +55,7 @@ namespace AC
         {
             "Drag to move it. Ctrl or Shift click to pick several.",
             "Click: show it on screen. Double-click: its options (name, random wait, every N rounds, chance, spread, color). Right-click: menu.",
-            "What it does: a click (left, right, middle, single, double, hold), a key, a drag or a scroll",
+            "What it does: a click (left, right, middle, single, double, hold), a key, a drag, a scroll, a text or another sequence",
             "How many times it clicks here each round",
             "On or off. An off point is skipped but kept.",
             "Options, test, play from here, move, copy, group, delete..."
@@ -265,7 +265,7 @@ namespace AC
                 // its extras when it has some (they matter more than where it is; the tooltip has both), else where it is
                 string ex = SeqModel.Extras(P);
                 bool wide = nc.Width > Theme.SF(260);
-                string where = P.Kind == 1 ? "a key" : P.Kind == 2 ? P.X + ", " + P.Y + " → " + P.X2 + ", " + P.Y2 : P.X + ", " + P.Y;
+                string where = P.Kind == 1 ? "a key" : P.Kind == 5 ? "a text" : P.Kind == 6 ? "a sequence" : P.Kind == 2 ? P.X + ", " + P.Y + " → " + P.X2 + ", " + P.Y2 : P.X + ", " + P.Y;
                 string line = ex.Length == 0 ? where : wide ? where + "  ·  " + ex : ex;
                 Theme.DrawText(g, line + (P.Off ? "  ·  off" : ""), Theme.F(10.5f), F(ex.Length > 0 ? Theme.Accent2 : Theme.Faint),
                     new RectangleF(nc.X, cy + Theme.SF(1), nc.Width, cy - Theme.SF(2)), StringAlignment.Near, StringAlignment.Near);

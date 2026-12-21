@@ -585,7 +585,8 @@ namespace AC
     {
         public readonly PointMap Map;
         public readonly ScrollList List;
-        public readonly PillButton BtnUndo, BtnRedo, BtnAdd, BtnRecord, BtnShow, BtnMax, BtnClose;
+        public readonly PillButton BtnUndo, BtnRedo, BtnAdd, BtnRecord, BtnShow, BtnMore, BtnMax, BtnClose;
+        public readonly SeqTimeline Timeline;
         public readonly TextLabel Status, NameLabel;
         readonly Segmented views;
         readonly TextLabel title, hint;
@@ -602,7 +603,7 @@ namespace AC
             DoubleBuffered = true;
             KeyPreview = true;
             ShowInTaskbar = true;
-            MinimumSize = new Size(Theme.S(820), Theme.S(520));
+            MinimumSize = new Size(Theme.S(980), Theme.S(560));
 
             title = Add(new TextLabel { TextFont = Theme.F(15f, true), Text = "Sequence editor", Align = StringAlignment.Near });
             NameLabel = Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near });
@@ -611,6 +612,7 @@ namespace AC
             BtnShow = Add(new PillButton { Text = "Show all", Icon = "eye", FontPx = 12.5f });
             BtnRecord = Add(new PillButton { Text = "Record clicks", Icon = "record", FontPx = 12.5f });
             BtnAdd = Add(new PillButton { Text = "Add points", Icon = "plus", Primary = true, FontPx = 12.5f });
+            BtnMore = Add(new PillButton { Text = "More", Icon = "more", FontPx = 12.5f });
             BtnMax = Add(new PillButton { Icon = "expand", FontPx = 12f });
             BtnClose = Add(new PillButton { Text = "Close", FontPx = 12.5f });
             tips.SetToolTip(BtnUndo, "Undo (Ctrl+Z)");
@@ -618,6 +620,7 @@ namespace AC
             tips.SetToolTip(BtnShow, "Flash every point on screen, in order");
             tips.SetToolTip(BtnRecord, "Click in your game like normal. Each click becomes a point. Esc or your Start key stops.");
             tips.SetToolTip(BtnAdd, "Click spots on screen one after another");
+            tips.SetToolTip(BtnMore, "Add a grid, line or circle, arrange the points, find the shortest way, sequence codes, groups...");
             tips.SetToolTip(BtnMax, "Fill the screen (double-click the title does it too)");
             BtnClose.Pressed += (s, e) => Close();
             BtnMax.Pressed += (s, e) => ToggleMax();
@@ -643,6 +646,7 @@ namespace AC
                 EmptyText = "No points yet.\nAdd points, Record clicks, or press F8 over a spot.",
                 Reorderable = true
             });
+            Timeline = Add(new SeqTimeline());
             hint = Add(new TextLabel
             {
                 Text = "Map: drag a point to move it, arrow keys nudge the picked one (Shift = 10 px), scroll to zoom, drag empty space to move around, double-click to go back. Ctrl+Z undoes.",
@@ -673,24 +677,27 @@ namespace AC
             int W = ClientSize.Width, H = ClientSize.Height;
             if (W <= 0 || H <= 0 || List == null || hint == null) return;   // still being built
             int m = S(20), top = S(16), bh = S(44);
-            title.SetBounds(m, top, S(190), S(24));
-            NameLabel.SetBounds(m, top + S(24), S(260), S(20));
             int x = W - m;
             Func<int, Control, int> right = (w, c) => { x -= w; c.SetBounds(x, top, w, bh); x -= S(8); return x; };
-            right(S(100), BtnClose);
+            bool tight = W < S(1100);   // on a small screen the buttons leave room for the title
+            right(S(tight ? 84 : 100), BtnClose);
             right(S(48), BtnMax);
-            right(S(150), BtnAdd);
-            right(S(156), BtnRecord);
-            right(S(120), BtnShow);
+            right(S(tight ? 132 : 150), BtnAdd);
+            right(S(tight ? 138 : 156), BtnRecord);
+            right(S(tight ? 84 : 96), BtnMore);
+            right(S(tight ? 104 : 120), BtnShow);
             right(S(48), BtnRedo);
             right(S(48), BtnUndo);
+            title.SetBounds(m, top, Math.Min(S(190), x - m), S(24));
+            NameLabel.SetBounds(m, top + S(24), Math.Min(S(260), x - m), S(20));
 
             int listW = Math.Max(S(540), (int)(W * 0.40));
             int mapW = W - 2 * m - S(16) - listW;
             int y2 = top + bh + S(14);
             views.SetBounds(m, y2, Math.Min(mapW, S(Math.Min(6, views.Items.Length) * 118)), S(38));
             Status.SetBounds(m + mapW + S(16), y2, listW, S(38));
-            int bodyY = y2 + S(50), bodyH = H - bodyY - S(48);
+            int bodyY = y2 + S(50), tlH = S(H > S(640) ? 104 : 84), bodyH = H - bodyY - S(48) - tlH - S(12);
+            Timeline.SetBounds(m, bodyY + bodyH + S(12), W - 2 * m, tlH);
             Map.SetBounds(m, bodyY, mapW, bodyH);
             int lx = m + mapW + S(16);
             // captions line up with the row columns (placed from the right, like the rows)

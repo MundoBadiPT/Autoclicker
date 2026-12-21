@@ -6,6 +6,7 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
+| **1.53** | **Click and Sequence modes rebuilt:** areas, rhythms, keys, color triggers, hold to run, live speed, a timeline, shapes and sequences inside sequences. Exact speeds, a smaller and lighter app |
 | **1.52** | **Beta tab workshop:** ghost runs, rewind, a lab (forecast, goals, stress test, tune-up, compare), GIFs, lenses, pause points, typing, blueprints and a map of all macros |
 | **1.51** | **Loop finder:** record something a few times and it becomes a loop |
 | **1.49** | Gallery macros fit any screen: pictures resize to the game at the start of a run |
@@ -30,6 +31,7 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
+| **1.5** | Exact fast taps, tap an area, breaks, sequence orders, a press time for each spot, and a lighter app |
 | **1.4** | Reactions: while a macro runs, "when I see this picture" tap it, play another macro, or stop (Android 11+) |
 | **1.3.1** | Fix: the app closed right after opening (1.2.0 and 1.3.0) |
 | **1.3** | Android Gallery: get macros shared from phones (fitted to your screen), vote, and share yours |

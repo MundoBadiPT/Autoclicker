@@ -18,7 +18,7 @@ namespace AC
         public int HoldMs = 500;   // Style 2: how long the button (or key) stays down. A drag: how long the drag takes
         public bool Off;           // skipped, but kept
         // ---- v1.38: more kinds of points and smarter rounds ----
-        public int Kind;           // 0 click, 1 press a key, 2 drag to X2,Y2, 3 scroll, 4 a group (the points below it, up to the next group)
+        public int Kind;           // 0 click, 1 press a key, 2 drag to X2,Y2, 3 scroll, 4 a group (the points below it, up to the next group), 5 type text, 6 play another sequence
         public int Vk, Mods;       // Kind 1: the key, with 1 Ctrl, 2 Shift, 4 Alt, 8 Win
         public int X2, Y2;         // Kind 2: where the drag ends
         public int Count = 3;      // Kind 3: scroll ticks, down (above 0) or up (below 0)
@@ -29,15 +29,18 @@ namespace AC
         public int ColorMode;      // 0 off, 1 wait until the spot is Color, 2 wait until it changes from Color
         public int Color;          // RGB
         public int ColorWait = 5000;   // give up after this long (0 = wait forever)
-        public int ColorMiss;      // when it gives up: 0 skip the point, 1 click anyway, 2 stop the run
+        public int ColorMiss;      // when it gives up: 0 skip the point, 1 click anyway, 2 stop the run, 3 start the next round
         public int ColorTol = 36;  // how close a color counts as the same (0-255 per channel)
         public bool Folded;        // a group: its points are folded away in the list
         public string Pic = "";    // its snapshot (PointPics), "" = none
         public bool Grouped;       // in the group above it (the points right under a group that have this set)
+        // ---- v1.53 ----
+        public int EverySec;       // own clock: at most once every so many seconds (0 = off)
+        public string Text = "";   // Kind 5: what it types. Kind 6: the name of the sequence it plays
 
         public bool IsGroup { get { return Kind == 4; } }
-        /// <summary>It's at a spot on screen (a group or a key isn't).</summary>
-        public bool HasSpot { get { return Kind != 4 && Kind != 1; } }
+        /// <summary>It's at a spot on screen (a group, a key, a text or another sequence isn't).</summary>
+        public bool HasSpot { get { return Kind == 0 || Kind == 2 || Kind == 3; } }
 
         public ClickPoint Clone()
         {
@@ -46,7 +49,8 @@ namespace AC
 
         /// <summary>
         /// Saved as x,y,button,wait (all that versions before 1.17 read) then times,style,hold,off,name (1.17),
-        /// then kind,vk,mods,x2,y2,count,waitMax,every,chance,spread,colorMode,color,colorWait,colorMiss,colorTol,realOff,folded,pic,grouped (1.38).
+        /// then kind,vk,mods,x2,y2,count,waitMax,every,chance,spread,colorMode,color,colorWait,colorMiss,colorTol,realOff,folded,pic,grouped (1.38),
+        /// then everySec,text,kind,off (1.53; kinds older versions don't know are a key point that's off for them).
         /// Older versions ignore the rest, so a session saved here still opens there. Points they can't do
         /// (keys, drags, scrolls, groups) are saved as off for them, and the real on/off comes later.
         /// </summary>
@@ -55,11 +59,14 @@ namespace AC
             bool oldOff = Off || Kind != 0;
             var s = X + "," + Y + "," + Button + "," + ExtraMs + "," + Times + "," + Style + "," + HoldMs + "," + (oldOff ? 1 : 0) + ","
                 + Convert.ToBase64String(Encoding.UTF8.GetBytes(Name ?? ""));
-            bool plain = Kind == 0 && WaitMax <= ExtraMs && Every <= 1 && Chance >= 100 && Spread == 0 && ColorMode == 0 && string.IsNullOrEmpty(Pic) && !Grouped;
+            bool plain = Kind == 0 && WaitMax <= ExtraMs && Every <= 1 && Chance >= 100 && Spread == 0 && ColorMode == 0 && string.IsNullOrEmpty(Pic) && !Grouped && EverySec == 0;
             if (plain) return s;   // nothing new: keep the line as short as before
-            return s + "," + Kind + "," + Vk + "," + Mods + "," + X2 + "," + Y2 + "," + Count + "," + WaitMax + "," + Every + "," + Chance + "," + Spread
-                + "," + ColorMode + "," + Color + "," + ColorWait + "," + ColorMiss + "," + ColorTol + "," + (Off ? 1 : 0) + "," + (Folded ? 1 : 0)
+            bool newKind = Kind > 4;
+            s += "," + (newKind ? 1 : Kind) + "," + Vk + "," + Mods + "," + X2 + "," + Y2 + "," + Count + "," + WaitMax + "," + Every + "," + Chance + "," + Spread
+                + "," + ColorMode + "," + Color + "," + ColorWait + "," + ColorMiss + "," + ColorTol + "," + (Off || newKind ? 1 : 0) + "," + (Folded ? 1 : 0)
                 + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(Pic ?? "")) + "," + (Grouped ? 1 : 0);
+            if (!newKind && EverySec == 0) return s;
+            return s + "," + EverySec + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(Text ?? "")) + "," + Kind + "," + (Off ? 1 : 0);
         }
     }
 
@@ -535,6 +542,7 @@ namespace AC
         public double StartDelaySec = 0;         // extra countdown before starting
         public bool RunForOn = false;
         public double RunForMin = 30;
+        public ClickExtras Click = new ClickExtras();   // Click mode: area, rhythm, key, color, run while held
         public bool StopAtOn = false;
         public string StopAt = "18:00";
         public bool HumanOn = false;             // humanize
@@ -675,7 +683,16 @@ namespace AC
         public static string BinDir { get { return Path.Combine(SessionsDir, "Recently deleted"); } }
         static string FilePath { get { return Path.Combine(Folder, "settings.ini"); } }
 
-        public static Settings Load() { return LoadFrom(FilePath); }
+        public static Settings Load()
+        {
+            var s = early;
+            early = null;
+            return s ?? LoadFrom(FilePath);
+        }
+
+        static Settings early;
+        /// <summary>The settings, before the window exists (for the theme and the size). The window's own Load gets the same ones.</summary>
+        public static Settings LoadEarly() { return early = LoadFrom(FilePath); }
 
         public static Settings LoadFrom(string path)
         {
@@ -763,6 +780,7 @@ namespace AC
                 if (slot >= 0) { FlowPos[slot] = v.Length > 20000 ? "" : v; continue; }
                 slot = SlotOf(k, "flowMeta", false);
                 if (slot >= 0) { FlowMeta[slot] = v.Length > 40000 ? "" : v; continue; }
+                if (Click.Read(k, v)) continue;
                 switch (k)
                 {
                     case "mode": if (isInt) Mode = Math.Max(0, Math.Min(4, n)); break;
@@ -996,11 +1014,18 @@ namespace AC
                     p.ColorMode = Math.Max(0, Math.Min(2, num(19, 0)));
                     p.Color = num(20, 0) & 0xFFFFFF;
                     p.ColorWait = Math.Max(0, Math.Min(3600000, num(21, 5000)));
-                    p.ColorMiss = Math.Max(0, Math.Min(2, num(22, 0)));
+                    p.ColorMiss = Math.Max(0, Math.Min(3, num(22, 0)));
                     p.ColorTol = Math.Max(0, Math.Min(255, num(23, 36)));
                     p.Off = num(24, 0) == 1;
                     p.Folded = num(25, 0) == 1;
                     p.Pic = B64(f, 26);
+                    if (f.Length > 31)
+                    {
+                        p.EverySec = Math.Max(0, Math.Min(86400, num(28, 0)));
+                        p.Text = B64(f, 29);
+                        p.Kind = Math.Max(0, Math.Min(6, num(30, 0)));
+                        p.Off = num(31, 0) == 1;
+                    }
                     p.Grouped = num(27, 0) == 1 && p.Kind != 4;
                     if (p.Kind == 4) p.Times = Math.Max(1, Math.Min(1000, times));
                 }
@@ -1163,6 +1188,7 @@ namespace AC
                 "macroGap=" + MacroGapMs.ToString(Inv), "macroSpeed=" + MacroSpeed.ToString(Inv),
                 "stuckOn=" + (StuckOn ? 1 : 0), "stuckMin=" + StuckMin, "stuckSlot=" + StuckSlot
             };
+            lines.AddRange(Click.Lines());
             for (int i = 0; i < SlotCount; i++)
             {
                 if (i >= OldSlotCount && SlotUnused(i)) continue;   // the library only keeps what you use
@@ -1416,6 +1442,7 @@ namespace AC
             ImgOpts = new Dictionary<string, PicOpt>(StringComparer.OrdinalIgnoreCase);
             foreach (var kv in s.ImgOpts) ImgOpts[kv.Key] = kv.Value.Clone();
             HoldOn = s.HoldOn; HoldSec = s.HoldSec; StartDelaySec = s.StartDelaySec;
+            Click = s.Click.Clone();
             RunForOn = s.RunForOn; RunForMin = s.RunForMin; StopAtOn = s.StopAtOn; StopAt = s.StopAt;
             HumanOn = s.HumanOn; HumanPct = s.HumanPct; HumanPx = s.HumanPx; Glide = s.Glide; ScrLayout = s.ScrLayout;
             BreakOn = s.BreakOn; BreakEveryMin = s.BreakEveryMin; BreakForMin = s.BreakForMin;
@@ -1437,7 +1464,7 @@ namespace AC
             string m = Mode == 4 ? SlotNames[CurSlot] + ", " + Steps.Count + (Steps.Count == 1 ? " step" : " steps")
                      : Mode == 3 ? "Find image"
                      : Mode == 2 ? "Sequence, " + Points.Count + (Points.Count == 1 ? " point" : " points")
-                     : Mode == 1 ? "Fixed spot" : "Follow mouse";
+                     : Mode == 1 ? (Click.HasArea ? "Area" : "Fixed spot") : "Follow mouse";
             return Mode == 4 ? m : m + "  ·  " + SpeedText();
         }
 

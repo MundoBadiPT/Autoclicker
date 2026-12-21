@@ -67,7 +67,7 @@ namespace AC
             {
                 if (s.Mode == 3) parts.Add(PicturesText(s));
                 else if (s.Mode == 2) parts.Add(Plural(SeqModel.PointCount(s.Points), "point", "points"));
-                else if (s.Mode == 1) parts.Add("fixed spot");
+                else if (s.Mode == 1) parts.Add(s.Click.HasArea ? "in an area" : "fixed spot");
                 else parts.Add("follows the mouse");
                 parts.Add(s.SpeedText());
             }
@@ -127,9 +127,13 @@ namespace AC
                 new Group { Label = "Mode", Has = k => k == "mode", Say = s => ModeName(s.Mode) },
                 new Group { Label = "Speed", Has = k => Is(k, "speed", "unit", "speedRangeOn", "speedTo"),
                             Say = s => s.SpeedText() + (s.SpeedRangeOn ? " (random)" : "") },
-                new Group { Label = "Click", Has = k => Is(k, "button", "double"),
-                            Say = s => new[] { "Left", "Right", "Middle" }[Math.Max(0, Math.Min(2, s.Button))] + (s.Double ? ", double" : "") },
+                new Group { Label = "Click", Has = k => Is(k, "button", "double", "clickKey"),
+                            Say = s => s.Click.HasKey ? "key " + Settings.KeyName(s.Click.KeyVk) : new[] { "Left", "Right", "Middle" }[Math.Max(0, Math.Min(2, s.Button))] + (s.Double ? ", double" : "") },
                 new Group { Label = "Fixed spot", Has = k => Is(k, "x", "y"), Say = s => s.X < 0 ? "not set" : s.X + ", " + s.Y },
+                new Group { Label = "Area", Has = k => k == "clickArea", Say = s => s.Click.HasArea ? s.Click.Area.Width + " x " + s.Click.Area.Height : "off" },
+                new Group { Label = "Rhythm", Has = k => k == "clickRhythm", Say = s => new[] { "steady", "bursts", "warm up", "waves" }[s.Click.Rhythm] },
+                new Group { Label = "Only click when", Has = k => k == "clickWatch", Say = s => new[] { "always", "color is there", "color appears", "color is gone" }[s.Click.Watch] },
+                new Group { Label = "Start key", Has = k => k == "holdKey", Say = s => s.Click.HoldKey ? "hold" : "press" },
                 new Group { Label = "Points", Has = k => Is(k, "points", "seqGap", "seqShuffle", "seqOrder", "seqSpeed", "seqName", "seqLib"),
                             Say = s => Plural(SeqModel.PointCount(s.Points), "point", "points") + (s.SeqShuffle ? ", shuffled" : "") },
                 new Group { Label = "Pictures on", Has = k => Is(k, "imgOn", "imgEnSet", "imgOff", "imgGroup", "imgOrder"),
