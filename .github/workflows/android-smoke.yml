@@ -20,6 +20,8 @@ jobs:
           - { api: 34, what: slide, rest: 17, n: 2 }
           - { api: 34, what: slide, rest: 17, n: 3 }
           - { api: 34, what: slide, rest: 17, n: 4 }
+          - { api: 34, what: slide, rest: 17, n: 5 }
+          - { api: 34, what: slide, rest: 17, n: 6 }
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
