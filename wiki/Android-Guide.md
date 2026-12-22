@@ -1,13 +1,13 @@
 # Android guide
 
-Autoclicker for Android (version 1.5.0) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
+Autoclicker for Android (version 1.6.0) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
 
 ## The five tabs
 
 | Tab | What it's for |
 | --- | --- |
 | **Click** | Tap one spot, or all over an area |
-| **Sequence** | Tap a list of spots in order |
+| **Sequence** | Tap, slide and press many spots, in order, together or on their own clock |
 | **Macro** | Record or build steps: taps, holds, swipes, waits and buttons |
 | **Picture** | Tap a button wherever it shows up on screen (Android 11+) |
 | **Settings** | Countdown, floating panel, theme, vibration, Volume Down |
@@ -23,9 +23,27 @@ Autoclicker for Android (version 1.5.0) brings the Windows app's ideas to your p
 
 ## Sequence mode
 
+**The quick way:** tap **★ Ready-made**, pick one (like **Clicker game** or **Many fingers**), and show it the spots it asks for.
+
+**Your own:**
+
 1. Tap **◎ Add or move spots on screen**, then tap to add spots in order. Drag a spot to move it.
-2. Open a spot to set its **Wait after this tap** and **Times in a row**, **Once every** so many rounds, and its own **Press time** (500 ms or more holds). Move it **Up** or **Down**, or turn it off (off spots are skipped).
-3. Set **Rounds** (**Forever** or a number), the **Order** (**In order**, **Shuffle** or **There and back**) and the **Pause between rounds**.
+2. Open a spot to change what it does (see below). Move it **Up** or **Down**, **Duplicate** it, give it a **Name**, or turn it off.
+3. Set how long it goes on (**Forever**, a **Set number** of rounds or **For a time**), the **Order** (**In order**, **Shuffle**, **There and back**, or **Any one** at random each round), the **Speed** and the **Pause between rounds**.
+4. Tap **◌ Rehearse** to see it play with its real timing. Nothing is tapped.
+
+Keep many sequences: tap the name at the top to switch or add one.
+
+What a spot can do:
+
+1. **Tap** or **Slide** (draw the slide with your finger).
+2. **Together with the spot above:** both go down at the very same moment, like two thumbs. Up to 10 fingers.
+3. **When it plays:** **In turn**, once at the **Start**, once at the **End** (not when you press Stop), or on its **Own clock** (every so many seconds, in between the others, even while they wait).
+4. **Waits:** a wait after it, or a random wait between two times. **Times in a row**, **Once every** so many rounds, and a **Chance**.
+5. **Press time:** 500 ms or more holds.
+6. **Picture** (Android 11 or newer): **Find it** taps the picture wherever it is, **If seen** and **If not** tap the spot only when the picture is, or isn't, on the screen. **Keep looking for** says how long it looks before the spot is left out this time.
+
+After a run, each spot shows how often it was tapped, and how often its picture was missed.
 
 ## Macro mode
 
