@@ -2372,13 +2372,14 @@ namespace AC
                 what = m == 0 ? (key ? verb : verb + " wherever your mouse is")
                      : AreaMode ? verb + " in a " + AreaText()
                      : m == 1 ? verb + " at " + cfg.X + ", " + cfg.Y
-                     : m == 2 ? verb + " " + n + (n == 1 ? " point" : " points") + (cfg.SeqShuffle ? " in random order" : " in order")
+                     : m == 2 ? verb + " " + n + (n == 1 ? " point" : " points") + (OnBeat ? " on the beat" : cfg.SeqShuffle ? " in random order" : " in order")
                      : verb + " " + tn + (tn == 1 ? " picture" : " pictures");
                 if (m == 3) after = " when " + (tn == 1 ? "it shows" : "they show") + " up";
                 double ms = IntervalMs(), maxMs = IntervalMaxMs();
                 rate = maxMs > ms ? Num(1000.0 / maxMs, "0.#") + " to " + Num(1000.0 / ms, "0.#") + " per second"
                      : segUnit.SelectedIndex == 0 ? Num(1000.0 / ms, "0.##") + " per second"
                      : "every " + Num(ms, "#,##0") + " ms";
+                if (m == 2 && OnBeat) rate = Num(Beats.Bpm(cfg.SeqMore.StepMs / Math.Max(0.05, cfg.SeqSpeed)), "0") + " beats a minute";
                 if (PlainClicks && cfg.Click.Watch == 2) rate = null;   // the color sets the pace
             }
             var stops = StopRules(true);
@@ -2500,6 +2501,7 @@ namespace AC
             int n = SeqModel.PointCount(cfg.Points);
             string mode = m == 3 ? "Find image" : m == 2 ? "Sequence, " + n + (n == 1 ? " point" : " points") : AreaMode ? "Area" : m == 1 ? "Fixed spot" : "Follow mouse";
             string speed = segUnit.SelectedIndex == 0 ? Num(stepSpeed.Value, "0.#") + " per second" : "every " + Num(stepSpeed.Value, "#,##0") + " ms";
+            if (m == 2 && OnBeat) speed = Num(Beats.Bpm(cfg.SeqMore.StepMs / Math.Max(0.05, cfg.SeqSpeed)), "0") + " beats a minute";
             int sc = cfg.Steps.Count;
             modeLbl.Text = m == 4 ? "Keyboard macro, " + sc + (sc == 1 ? " step" : " steps") : mode + "  ·  " + speed;
             RefreshClickSummary();

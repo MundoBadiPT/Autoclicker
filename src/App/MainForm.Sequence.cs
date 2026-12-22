@@ -112,10 +112,10 @@ namespace AC
                 card.Add(new TextLabel { Text = t, TextFont = Theme.F(10.5f, true), Color = Theme.Faint, Align = a }, 16 + x, 188, w, 16);
             cap("#", 8, 24, StringAlignment.Center);
             cap("NAME", 44, 80, StringAlignment.Near);
-            cap("DOES", rw - 296 + 4, 96, StringAlignment.Near);
-            capTimes = cap("TIMES", rw - 192, 42, StringAlignment.Center);
-            capWait = cap("WAIT (MS)", rw - 148, 82, StringAlignment.Center);
-            cap("ON", rw - 64, 36, StringAlignment.Center);
+            seqCaps[0] = cap("DOES", rw - 296 + 4, 96, StringAlignment.Near);
+            seqCaps[1] = capTimes = cap("TIMES", rw - 192, 42, StringAlignment.Center);
+            seqCaps[2] = capWait = cap("WAIT (MS)", rw - 148, 82, StringAlignment.Center);
+            seqCaps[3] = cap("ON", rw - 64, 36, StringAlignment.Center);
 
             pointList = card.Add(new ScrollList
             {
@@ -125,6 +125,7 @@ namespace AC
                 Reorderable = true
             }, 16, 206, 440, 192);
             pointList.Reordered += (a, b) => MovePoints(a, b, pointList);
+            pointList.SizeChanged += (s, e) => PlaceSeqCaps();
 
             btnAdd.Pressed += (s, e) => AddPoints();
             btnShow.Pressed += (s, e) => OpenStage();
@@ -134,6 +135,21 @@ namespace AC
             btnSeqMore.Pressed += (s, e) => ShowSeqMoreMenu(btnSeqMore);
             seqPicker.Pressed += (s, e) => ShowSeqLibrary(seqPicker);
             btnRecPts.Pressed += (s, e) => StartPointRecording();
+        }
+
+        readonly TextLabel[] seqCaps = new TextLabel[4];
+
+        /// <summary>The captions stay over their columns, which are counted from the right side of the rows (the scroll bar and the window's size move it).</summary>
+        void PlaceSeqCaps()
+        {
+            if (pointList == null || seqCaps[3] == null) return;
+            var row = pointList.Rows.Cast<Control>().FirstOrDefault();
+            int right = pointList.Left + (row != null && row.Width > Theme.S(300) ? row.Width : pointList.Width - Theme.S(14));
+            int[] off = { 292, 192, 148, 64 };
+            for (int i = 0; i < off.Length; i++) seqCaps[i].Left = right - Theme.S(off[i]);
+            if (OnBeat) capWait.Left = capTimes.Left;   // the point's steps take both columns
+            capWait.Width = Theme.S(OnBeat ? 126 : 82);
+            capTimes.Visible = !OnBeat;
         }
 
         void StartPointRecording()
@@ -177,6 +193,7 @@ namespace AC
             btnSeqSpeed.FontPx = cfg.SeqMore.Smart ? 11f : 12f;
             btnSeqSpeed.Primary = Math.Abs(cfg.SeqSpeed - 1) > 0.001 || cfg.SeqMore.Smart;
             btnSeqSpeed.Invalidate();
+            if (OnBeat) UpdateModeLbl();
         }
 
         void ShowSpeedMenu()
@@ -252,6 +269,7 @@ namespace AC
         void RebuildPoints()
         {
             pointList.SetRows(MakePointRows());
+            PlaceSeqCaps();
             if (stage != null) stage.Renew();   // a point was added with a key
             if (bigMap != null && !bigMap.IsDisposed) bigMap.List.SetRows(MakePointRows());
             lastActive = -1;

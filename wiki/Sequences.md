@@ -44,7 +44,7 @@ Speed menu > **Smart waits**. The sequence looks at the small picture of the nex
 
 ## A key for each sequence (combos)
 
-In the picker at the top: **Give it a key**. The key plays that sequence **once**, by itself or **on top of the sequence that's running**: the round goes on around it. So one key heals, another does your big combo, and your farm never stops.
+In the picker at the top: **Give it a key**. The key plays that sequence **once**, by itself or **on top of the sequence that's running**: that one stands still for a moment, and goes on right where it was. So one key heals, another does your big combo, and your farm doesn't have to start over.
 
 ## When a point plays
 
