@@ -144,6 +144,21 @@ func drive(_ t: Target, _ cx: Double, _ cy: Double) {
     move(cx, cy); pause(1)
     check(t.hits.count == stopped, "the top left corner stops it")
 
+    print("== Emergency stop while a fixed spot holds the mouse")
+    open("{\"click\":{\"rate\":50,\"place\":1,\"spot\":{\"x\":\(cx),\"y\":\(cy)}}}")
+    t.clear(); key(F6); pause(1)
+    // like a hand that pushes up and to the left
+    for _ in 0..<60 {
+        let p = CGEvent(source: nil)!.location
+        let e = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: max(p.x - 40, 0), y: max(p.y - 40, 0)), mouseButton: .left)
+        e?.setIntegerValueField(.mouseEventDeltaX, value: -40); e?.setIntegerValueField(.mouseEventDeltaY, value: -40)
+        e?.post(tap: .cghidEventTap); pause(0.01)
+    }
+    pause(0.5)
+    let held = t.hits.count
+    pause(1)
+    check(held > 30 && t.hits.count == held, "pushing the mouse to the corner stops it (\(held) clicks)")
+
     print("== Sequence")
     open("{\"tab\":1}")
     let spots = [(cx - 80, cy - 40), (cx, cy), (cx + 80, cy + 40)]

@@ -20,6 +20,8 @@ enum Player {
                     end = CGPoint(x: to.x, y: to.y)
                     if !glide(from: p, to: end, ms: max(tap.press, 50), run, hands) { return }
                 } else if !run.clock.wait(until: run.clock.now + tap.press, evenPaused: true) { return }
+                // The mouse may have moved on while the button was down: it isn't pulled back.
+                if tap.place == nil { end = Hands.mouse }
                 hands.up(tap.button, end, click: i)
                 if i < tap.clicks, !run.clock.wait(until: run.clock.now + Tap.doubleGap(tap.press), evenPaused: true) { return }
             }

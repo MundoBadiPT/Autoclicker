@@ -5,8 +5,7 @@ import AppKit
 /// It hears events before the app in front gets them. A monitor of NSEvent is simpler, but it missed keys in the test
 /// (MacDrive), so it's only used when macOS refuses the first way.
 final class Recorder {
-    private var tap: CFMachPort?
-    private var loop: CFRunLoopSource?
+    private let listener = Listener()
     private var monitor: Any?
     /// Is this spot on one of our own windows?
     var isOurs: (CGPoint) -> Bool = { _ in false }
@@ -15,7 +14,6 @@ final class Recorder {
     /// Keys to leave out (the ones that start and stop things).
     var skip: [Hotkey] = []
 
-    var isOn: Bool { tap != nil || monitor != nil }
     var count: Int { events.count }
 
     func start() {
@@ -23,17 +21,8 @@ final class Recorder {
         heldMods = []
         let what: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
                                            .scrollWheel, .keyDown, .keyUp, .flagsChanged]
-        tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: CGEventMask(what.rawValue), callback: { _, type, event, me in
-            let r = Unmanaged<Recorder>.fromOpaque(me!).takeUnretainedValue()
-            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { if let t = r.tap { CGEvent.tapEnable(tap: t, enable: true) } }
-            else if let e = NSEvent(cgEvent: event) { r.heardAnywhere(e, event.location) }
-            return Unmanaged.passUnretained(event)
-        }, userInfo: Unmanaged.passUnretained(self).toOpaque())
-        if let tap {
-            loop = CFMachPortCreateRunLoopSource(nil, tap, 0)
-            CFRunLoopAddSource(CFRunLoopGetMain(), loop, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
-        } else {
+        let listens = listener.start(what) { [weak self] _, event in if let e = NSEvent(cgEvent: event) { self?.heardAnywhere(e, event.location) } }
+        if !listens {
             monitor = NSEvent.addGlobalMonitorForEvents(matching: what) { [weak self] in self?.heard($0) }
         }
     }
@@ -58,10 +47,7 @@ final class Recorder {
     }
 
     func stop() -> [Step] {
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
-        if let loop { CFRunLoopRemoveSource(CFRunLoopGetMain(), loop, .commonModes) }
-        tap = nil
-        loop = nil
+        listener.stop()
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         return Tidy.steps(events)

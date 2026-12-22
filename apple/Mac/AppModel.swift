@@ -38,6 +38,7 @@ final class AppModel: ObservableObject {
     private let recorder = Recorder()
     private let picker = PlacePicker()
     private let markers = Markers()
+    private let corner = CornerWatch()
     private var saving: DispatchWorkItem?
     private var watch: Timer?
     private let frames = Frames()
@@ -153,6 +154,7 @@ final class AppModel: ObservableObject {
         save()
         runner.start(in: atOnce ? 0 : set.startDelay) { [self] in
             frames.update()
+            if set.corner { corner.start() }
             let hands = hands
             switch set.tab {
             case .click, .settings:
@@ -170,13 +172,11 @@ final class AppModel: ObservableObject {
 
     private func duringRun() {
         frames.update()
-        if set.corner, let screen = NSScreen.screens.first {
-            let m = NSEvent.mouseLocation
-            if m.x <= screen.frame.minX + 2 && m.y >= screen.frame.maxY - 2 { runner.stop("Emergency stop: the mouse was in the top left corner") }
-        }
+        if set.corner && corner.isHit { runner.stop("Emergency stop: the mouse was in the top left corner") }
     }
 
     private func runEnded() {
+        corner.stop()
         set.total += runner.count
         message = ""
     }
