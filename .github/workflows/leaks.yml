@@ -2,36 +2,64 @@ name: Windows leaks (temporary)
 on: { push: { branches: [test/leaks-win] } }
 permissions: { contents: read }
 jobs:
-  exit:
+  real:
     runs-on: windows-latest
     timeout-minutes: 4
-    strategy:
-      fail-fast: false
-      matrix: { app: [app-2, app-fix], n: [1, 2] }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           cd bin
-          Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public class W { public delegate bool E(IntPtr h, IntPtr l); [DllImport("user32.dll")] public static extern bool EnumWindows(E e, IntPtr l); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out int p); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder b, int n); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder b, int n); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b); public static string List(int pid) { var s = new StringBuilder(); EnumWindows((h, l) => { int p; GetWindowThreadProcessId(h, out p); if (p == pid) { var b = new StringBuilder(200); var c = new StringBuilder(200); GetWindowText(h, b, 200); GetClassName(h, c, 200); s.AppendLine("  " + h + " visible " + IsWindowVisible(h) + " [" + b + "] " + c); } return true; }, IntPtr.Zero); return s.ToString(); } }'
-          $v = if ("${{ matrix.app }}" -eq "app-2") { "2.0.0" } else { "1.55.2" }
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public class W { public delegate bool E(IntPtr h, IntPtr l); [DllImport("user32.dll")] public static extern bool EnumWindows(E e, IntPtr l); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out int p); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder b, int n); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder b, int n); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e); public struct R { public int L, T, Rr, B; } [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); public static void Click(int x, int y) { SetCursorPos(x, y); mouse_event(2,0,0,0,IntPtr.Zero); mouse_event(4,0,0,0,IntPtr.Zero); } public static string List(int pid) { var s = new StringBuilder(); EnumWindows((h, l) => { int p; GetWindowThreadProcessId(h, out p); if (p == pid) { var b = new StringBuilder(200); var c = new StringBuilder(200); GetWindowText(h, b, 200); GetClassName(h, c, 200); s.AppendLine("  " + h + " visible " + IsWindowVisible(h) + " [" + b + "] " + c); } return true; }, IntPtr.Zero); return s.ToString(); } }'
           "GDI windows"
-          $end = (Get-Date).AddSeconds(75); $codes = @{}; $n = 0; $told = $false
+          $end = (Get-Date).AddSeconds(90); $codes = @{}; $n = 0
           while ((Get-Date) -lt $end) {
             $d = "$env:RUNNER_TEMP\x$n"
             New-Item -ItemType Directory "$d\Autoclicker Data" -Force | Out-Null
-            Copy-Item "${{ matrix.app }}.exe" "$d\Autoclicker.exe"
-            "mode=4`nopenTab=$($n % 8)`ntours=255`ntutorialSeen=1`nupdateEvery=3`nbackground=0`nrecordMouse=1`nlastVersion=$v" | Set-Content "$d\Autoclicker Data\settings.ini"
+            Copy-Item app-2.exe "$d\Autoclicker.exe"
+            "mode=0`nopenTab=0`ntours=255`ntutorialSeen=1`nupdateEvery=3`nbackground=0`nlastVersion=2.0.0" | Set-Content "$d\Autoclicker Data\settings.ini"
             $p = Start-Process "$d\Autoclicker.exe" -PassThru; $null = $p.Handle
-            Start-Sleep -Milliseconds 2200
+            Start-Sleep -Milliseconds 1800
             $w = [W]::List($p.Id) -split "`n" | Where-Object { $_ -match 'visible True \[Autoclicker\]' } | Select-Object -First 1
-            if ($w -match '^\s*(\d+)') { $null = [W]::PostMessage([IntPtr][long]$Matches[1], 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } else { "no window yet" }
-            if (-not $p.WaitForExit(3000)) {
-              $c = 'stayed open'
-              if (-not $told) { $told = $true; [W]::List($p.Id); Get-ChildItem "$d\Autoclicker Data" -Recurse -Filter *.log | ForEach-Object { Get-Content $_.FullName -Tail 8 } }
-              $p.Kill(); $p.WaitForExit()
-            } else { $c = "$($p.ExitCode)" }
+            if ($w -match '^\s*(\d+)') {
+              $h = [IntPtr][long]$Matches[1]; $r = New-Object W+R; $null = [W]::GetWindowRect($h, [ref]$r)
+              foreach ($k in 1..3) { foreach ($y in 195, 231, 290, 326, 385, 421, 457, 159) { [W]::Click($r.L + 90, $r.T + $y); Start-Sleep -Milliseconds 90 } }
+              $null = [W]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+            } else { "no window yet" }
+            if (-not $p.WaitForExit(6000)) { $c = 'stayed open'; $p.Kill(); $p.WaitForExit() } else { $c = "$($p.ExitCode)" }
             $codes[$c] = 1 + $codes[$c]; $n++
+            if ($n -eq 1) { Get-Content "$d\Autoclicker Data\settings.ini" | Select-String '^openTab' }
           }
-          "RESULT ${{ matrix.app }}: $n times opened and closed"
+          "RESULT real app, 24 menu clicks each: $n times"
           $codes.GetEnumerator() | ForEach-Object { "  exit code $($_.Key): $($_.Value) times" }
+  trap:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5] } }
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          cd bin
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+          $sym = "srv*C:\sym*https://msdl.microsoft.com/download/symbols"
+          $end = (Get-Date).AddMinutes(4); $runs = 0; $hit = $false
+          "GDI windows"
+          while ((Get-Date) -lt $end -and -not $hit) {
+            $runs++
+            if (${{ matrix.n }} -le 3) {
+              # wait until it's closing, then watch it with a debugger
+              $p = Start-Process .\checks.exe -ArgumentList 'leaks', 'tab' -PassThru -RedirectStandardOutput out.txt; $null = $p.Handle
+              while (-not $p.HasExited -and -not (Select-String -Path out.txt -Pattern 'leaking or failing|No leaks' -Quiet)) { Start-Sleep -Milliseconds 5 }
+              $p.WaitForExit(); $c = $p.ExitCode; "code $c"
+            } else {
+              $o = & $cdb -y $sym -g -G -c "sxd eh; sxi clr; sxe -c `".echo FIRSTHIT; .exr -1; kn 60; .loadby sos clr; !clrstack; gn`" av; sxe -c `".echo CALLBACKHIT; .exr -1; kn 60; .loadby sos clr; !clrstack; ~*kn 25; q`" c000041d; g; .echo ENDEDNOW; q" .\checks.exe leaks tab
+              $t = $o -join "`n"
+              if ($t -match '(?m)^(FIRSTHIT|CALLBACKHIT)') { $hit = $true; $t.Substring($t.IndexOf($Matches[0])) }
+            }
+          }
+          "RESULT $runs runs, hit $hit"
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-8) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'checks.exe' } | Select-Object -First 3 | ForEach-Object { $_.ProviderName; $_.Message }
