@@ -1103,7 +1103,7 @@ namespace AC
         ContextMenuStrip DarkMenu()
         {
             var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));   // menus are made each time: free them after
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);   // menus are made each time: free them after
             return m;
         }
 
@@ -3039,7 +3039,7 @@ namespace AC
                     m.Items.Add(it);
                 }
             }
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(row, new Point(Theme.S(38), row.Height - Theme.S(4)));
         }
 
@@ -3349,7 +3349,7 @@ namespace AC
                 add("Put them in a block...", () => ShowWrapMenu(row, MenuPoint(row), pick), true);
                 m.Items.Add(new ToolStripSeparator());
                 add("Delete " + pick.Count + " steps", () => DeleteSteps(pick), true);
-                m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+                m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
                 m.Show(row, MenuPoint(row));
                 return;
             }
@@ -3394,7 +3394,7 @@ namespace AC
             add("Paste below", () => PasteSteps(i + 1, false), HasCodeOnClipboard());
             m.Items.Add(new ToolStripSeparator());
             add("Delete", () => OnStepAction(row, "delete"), true);
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(row, MenuPoint(row));
         }
 
@@ -3715,7 +3715,7 @@ namespace AC
             add("Copy macro code", () => { CollectSettings(); CopySteps(cfg.Steps, true); }, cfg.Steps.Count > 0);
             add("Paste code: add to the end", () => PasteSteps(cfg.Steps.Count, false), code);
             add("Paste code: replace this macro", () => PasteSteps(0, true), code);
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(btnShare, new Point(0, btnShare.Height));
         }
 
@@ -4327,7 +4327,7 @@ namespace AC
             add(m.Items, "Variables...", ShowVars, true);
             m.Items.Add(new ToolStripSeparator());
             add(m.Items, "Clear this macro", () => ClearSteps(), cfg.Steps.Count > 0);
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(btnSlotMenu, new Point(0, btnSlotMenu.Height));
         }
 
@@ -4416,7 +4416,7 @@ namespace AC
                 if (name != null) SetStopImage(name);
             }));
             m.Items.Add(cap);
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(btnStopImg, new Point(0, btnStopImg.Height));
         }
 
@@ -4457,7 +4457,7 @@ namespace AC
             var folder = new ToolStripMenuItem("Open the Images folder");
             folder.Click += (s, e) => { try { Directory.CreateDirectory(Template.Folder); System.Diagnostics.Process.Start("explorer.exe", "\"" + Template.Folder + "\""); } catch { } };
             m.Items.Add(folder);
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(row, new Point(Theme.S(116), row.Height - Theme.S(4)));
         }
 
@@ -4532,7 +4532,7 @@ namespace AC
                 Flash(cfg.Steps[i].Ms > 0 ? "Step " + (i + 1) + " gives up after " + sec.ToString("0.#", CultureInfo.CurrentCulture) + " s" : "Step " + (i + 1) + " waits until a picture shows up");
             }));
             m.Items.Add(lim);
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(row, new Point(Theme.S(116), row.Height - Theme.S(4)));
         }
 
@@ -4591,7 +4591,7 @@ namespace AC
                 }));
                 m.Items.Add(it);
             }
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(row, new Point(Theme.S(116), row.Height - Theme.S(4)));
         }
 
@@ -4759,7 +4759,7 @@ namespace AC
             }
             m.Items.Add(new ToolStripSeparator());
             AddItem(m, "Online games can ban autoclickers. Check each game's rules.", null, false);
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(btnPresets, new Point(0, btnPresets.Height));
         }
 

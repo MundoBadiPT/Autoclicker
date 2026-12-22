@@ -243,7 +243,7 @@ namespace AC
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add(LItem("Hide the chart", () => { cfg.FlowChart = false; cfg.Save(); FlowShowPlayer(false); Flash("Chart hidden. View brings it back."); }));
             var at = FlowFront.Timeline;
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(at, at.ChartNameAt, ToolStripDropDownDirection.AboveRight);
         }
 

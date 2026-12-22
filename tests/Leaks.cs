@@ -38,11 +38,24 @@ namespace AC
             do { Application.DoEvents(); Thread.Sleep(2); } while (sw.ElapsedMilliseconds < ms);
         }
 
+        /// <summary>
+        /// Runs a check inside a message loop, like the real app. Without one, the first menu makes Windows Forms install a message hook
+        /// that's still there while the program ends, and Windows then sometimes calls into code that's already gone (0xC000041D).
+        /// </summary>
+        internal static int InLoop(Func<int> check)
+        {
+            int r = 1;
+            using (var first = new System.Windows.Forms.Timer { Interval = 1 })
+            {
+                first.Tick += (s, e) => { first.Stop(); try { r = check(); } catch (Exception ex) { Console.WriteLine("FAILED: " + ex); } finally { Application.ExitThread(); } };
+                first.Start();
+                Application.Run();
+            }
+            return r;
+        }
+
         static int Leaks(string only)
         {
-            Native.UsePerMonitorDpi();
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
             string data = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), AppInfo.PortableFolder);
             if (Directory.Exists(data)) Directory.Delete(data, true);
             Directory.CreateDirectory(data);

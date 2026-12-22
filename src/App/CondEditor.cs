@@ -405,7 +405,7 @@ namespace AC
 
         void ShowMenu(ContextMenuStrip m, Control anchor)
         {
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(anchor, new Point(0, anchor.Height));
         }
 

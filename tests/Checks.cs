@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Windows.Forms;
 
 namespace AC
 {
@@ -37,8 +38,8 @@ namespace AC
         [STAThread]
         static int Main(string[] args)
         {
-            if (args.Length >= 1 && args[0] == "looks") return Looks(args.Length > 1 ? args[1] : "pages");
-            if (args.Length >= 1 && args[0] == "leaks") return Leaks(args.Length > 1 ? args[1] : null);
+            if (args.Length >= 1 && args[0] == "looks") { Application.EnableVisualStyles(); return InLoop(() => Looks(args.Length > 1 ? args[1] : "pages")); }
+            if (args.Length >= 1 && args[0] == "leaks") { Native.UsePerMonitorDpi(); Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false); return InLoop(() => Leaks(args.Length > 1 ? args[1] : null)); }
             if (args.Length == 2) return EngineAgainstGhost(int.Parse(args[0]), int.Parse(args[1]));
             if (args.Length == 1 && args[0].StartsWith("run")) return RealRuns(args[0]);
             foreach (var t in new KeyValuePair<string, Action>[]
