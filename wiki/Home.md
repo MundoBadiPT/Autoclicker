@@ -1,6 +1,6 @@
 # Autoclicker by MundoBadi
 
-**A good-looking autoclicker and macro tool for Windows and Android, made with games like Roblox in mind.**
+**A good-looking autoclicker and macro tool for Windows, Android and Mac, made with games like Roblox in mind.**
 
 Free, open source ([MIT](https://github.com/MundoBadiPT/Autoclicker/blob/main/LICENSE)), no ads, and it never sends your keys, clicks or screen anywhere.
 
@@ -12,6 +12,10 @@ Free, open source ([MIT](https://github.com/MundoBadiPT/Autoclicker/blob/main/LI
 | **Start here** | [Getting started on Windows](Getting-Started-Windows) | [Getting started on Android](Getting-Started-Android) |
 
 🌐 **Website:** [mundobadipt.github.io/Autoclicker](https://mundobadipt.github.io/Autoclicker/)
+
+**On a Mac:** [Autoclicker-Mac.dmg](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Mac.dmg) for macOS 13 or newer. [Getting started on a Mac](Getting-Started-Mac)
+
+**On an iPhone or iPad:** an autoclicker for web games, with some limits from Apple. [iPhone and iPad guide](iPhone-Guide)
 
 ---
 

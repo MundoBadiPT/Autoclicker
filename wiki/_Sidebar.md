@@ -3,6 +3,8 @@
 **Get started**
 1. [[Windows|Getting-Started-Windows]]
 2. [[Android|Getting-Started-Android]]
+3. [[Mac|Getting-Started-Mac]]
+4. [[iPhone and iPad|iPhone-Guide]]
 
 **Windows guides**
 1. [[Click modes|Click-Modes]]

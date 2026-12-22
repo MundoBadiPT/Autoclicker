@@ -1,0 +1,311 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXContainerItemProxy section */
+		201AF88AF0DFC4656A21B957 = {isa = PBXContainerItemProxy; containerPortal = 46F86FAA6BBF9AC94A7E4595; proxyType = 1; remoteGlobalIDString = 2A705D0EB3669E0A70ABE857; remoteInfo = "Autoclicker Mac"; };
+		0D4AE7E22F682EA6911DF9F3 = {isa = PBXContainerItemProxy; containerPortal = 46F86FAA6BBF9AC94A7E4595; proxyType = 1; remoteGlobalIDString = 23ACC02BD54B4D9E721BD0F2; remoteInfo = "Autoclicker iPhone"; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		06CF9B5775BCF621072FED01 /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = "<group>"; };
+		707A1B8AA6F495C9BF6658C2 /* iPhone-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "iPhone-Info.plist"; sourceTree = "<group>"; };
+		32844E4D35199DE45298A8BC = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Autoclicker.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		0D31CBAB64A6A3E174E70B03 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Autoclicker-iPhone.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		6F42DF50F2AAE9DB08FB40EF = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		98FFE32999472BF730DADCBA = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "iPhoneUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		C23AD09EA5628A54454504F8 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+		178CB55F20583F088F8E09E9 /* Mac */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Mac; sourceTree = "<group>"; };
+		C0D78E964962F7DE1EFE9A9C /* iPhone */ = {isa = PBXFileSystemSynchronizedRootGroup; path = iPhone; sourceTree = "<group>"; };
+		3F567434922ED320DD6A36F5 /* Tests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+		AF25707FD87A1FBAD539266C /* iPhoneUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = iPhoneUITests; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		80390685B5988001DB85FCE5 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		799DD6DA851B3B5B49F5C91C = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		EC0A271443D29FD72D6F98AD = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		E8A42E2FD90123054901D571 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		FAD58DE7366495DB4650CFEF = {isa = PBXGroup; children = (06CF9B5775BCF621072FED01, 707A1B8AA6F495C9BF6658C2, C23AD09EA5628A54454504F8, 178CB55F20583F088F8E09E9, C0D78E964962F7DE1EFE9A9C, 3F567434922ED320DD6A36F5, AF25707FD87A1FBAD539266C, 86024CAD1E83101D97359D73); sourceTree = "<group>"; };
+		86024CAD1E83101D97359D73 = {isa = PBXGroup; children = (32844E4D35199DE45298A8BC, 0D31CBAB64A6A3E174E70B03, 6F42DF50F2AAE9DB08FB40EF, 98FFE32999472BF730DADCBA); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2A705D0EB3669E0A70ABE857 /* Autoclicker Mac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9744FFE10CCB4B682166A25E;
+			buildPhases = (1E3F9FE89FDA0E6653CD3547, 80390685B5988001DB85FCE5, AED2D26CAE7A59B00941CFB3);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (C23AD09EA5628A54454504F8, 178CB55F20583F088F8E09E9);
+			name = "Autoclicker Mac";
+			productName = "Autoclicker Mac";
+			productReference = 32844E4D35199DE45298A8BC;
+			productType = "com.apple.product-type.application";
+		};
+		23ACC02BD54B4D9E721BD0F2 /* Autoclicker iPhone */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EE77DA76AB7B2C0E54885ED9;
+			buildPhases = (3E0322D4C1D227346F60B2D9, 799DD6DA851B3B5B49F5C91C, 9A947B88377CDE88E465D876);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (C23AD09EA5628A54454504F8, C0D78E964962F7DE1EFE9A9C);
+			name = "Autoclicker iPhone";
+			productName = "Autoclicker iPhone";
+			productReference = 0D31CBAB64A6A3E174E70B03;
+			productType = "com.apple.product-type.application";
+		};
+		1A5F7F3B2F86B38BAAC4B310 /* Tests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4C6370EF96C22D9560BA1AFC;
+			buildPhases = (3F5664B1E6AB1C99CF428F5C, EC0A271443D29FD72D6F98AD, B2800747D447CC1CE91C80D2);
+			buildRules = ();
+			dependencies = (A848E8A90E51F6C62B746C7E);
+			fileSystemSynchronizedGroups = (3F567434922ED320DD6A36F5);
+			name = "Tests";
+			productName = "Tests";
+			productReference = 6F42DF50F2AAE9DB08FB40EF;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		399958972D6C0BFD446B7AFF /* iPhoneUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2B8282042D449A1267E75B11;
+			buildPhases = (F521454B97B4546BBE2F2897, E8A42E2FD90123054901D571, 44D8E6306C1D0AFA92D2EB8A);
+			buildRules = ();
+			dependencies = (DEE1A5DFC5E44EDB92B0D9A1);
+			fileSystemSynchronizedGroups = (AF25707FD87A1FBAD539266C);
+			name = "iPhoneUITests";
+			productName = "iPhoneUITests";
+			productReference = 98FFE32999472BF730DADCBA;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					1A5F7F3B2F86B38BAAC4B310 = { TestTargetID = 2A705D0EB3669E0A70ABE857; };
+					399958972D6C0BFD446B7AFF = { TestTargetID = 23ACC02BD54B4D9E721BD0F2; };
+				};
+			};
+			buildConfigurationList = 2929D8BC0CA11EC77EAF5AA0;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = FAD58DE7366495DB4650CFEF;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 86024CAD1E83101D97359D73;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (2A705D0EB3669E0A70ABE857, 23ACC02BD54B4D9E721BD0F2, 1A5F7F3B2F86B38BAAC4B310, 399958972D6C0BFD446B7AFF);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AED2D26CAE7A59B00941CFB3 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		9A947B88377CDE88E465D876 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B2800747D447CC1CE91C80D2 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		44D8E6306C1D0AFA92D2EB8A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1E3F9FE89FDA0E6653CD3547 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		3E0322D4C1D227346F60B2D9 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		3F5664B1E6AB1C99CF428F5C = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		F521454B97B4546BBE2F2897 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A848E8A90E51F6C62B746C7E = {isa = PBXTargetDependency; target = 2A705D0EB3669E0A70ABE857; targetProxy = 201AF88AF0DFC4656A21B957; };
+		DEE1A5DFC5E44EDB92B0D9A1 = {isa = PBXTargetDependency; target = 23ACC02BD54B4D9E721BD0F2; targetProxy = 0D4AE7E22F682EA6911DF9F3; };
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		59233E4D684FB5A1A72525B8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 06CF9B5775BCF621072FED01 /* Version.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		8D5ED1041709BB7FC1DE2B10 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 06CF9B5775BCF621072FED01 /* Version.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		C4F5FF7EF7113A364A44B23D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Autoclicker;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright (c) 2026 MundoBadi. MIT license.";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.mundobadipt.autoclicker.mac;
+				PRODUCT_MODULE_NAME = Autoclicker;
+				PRODUCT_NAME = Autoclicker;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		F70B227ACBBB28D3CEB6BC55 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Autoclicker;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright (c) 2026 MundoBadi. MIT license.";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.mundobadipt.autoclicker.mac;
+				PRODUCT_MODULE_NAME = Autoclicker;
+				PRODUCT_NAME = Autoclicker;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		776BD44234436484BC20BD1A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = "iPhone-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Autoclicker;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.mundobadipt.autoclicker.ios;
+				PRODUCT_MODULE_NAME = AutoclickerPhone;
+				PRODUCT_NAME = "Autoclicker-iPhone";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		0CE530517B2A5911807023D5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = "iPhone-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Autoclicker;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.mundobadipt.autoclicker.ios;
+				PRODUCT_MODULE_NAME = AutoclickerPhone;
+				PRODUCT_NAME = "Autoclicker-iPhone";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		42B1071FC009BEA4CE69FE5D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.mundobadipt.autoclicker.tests;
+				PRODUCT_NAME = Tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Autoclicker.app/Contents/MacOS/Autoclicker";
+			};
+			name = Debug;
+		};
+		940ED4D8E5812590350ECEF2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.mundobadipt.autoclicker.tests;
+				PRODUCT_NAME = Tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Autoclicker.app/Contents/MacOS/Autoclicker";
+			};
+			name = Release;
+		};
+		D110713859C62BA93F79A732 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = com.mundobadipt.autoclicker.iosuitests;
+				PRODUCT_NAME = iPhoneUITests;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = "Autoclicker iPhone";
+			};
+			name = Debug;
+		};
+		2564131CEE6169A9900E7DF6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = com.mundobadipt.autoclicker.iosuitests;
+				PRODUCT_NAME = iPhoneUITests;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = "Autoclicker iPhone";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2929D8BC0CA11EC77EAF5AA0 = {isa = XCConfigurationList; buildConfigurations = (59233E4D684FB5A1A72525B8, 8D5ED1041709BB7FC1DE2B10); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		9744FFE10CCB4B682166A25E = {isa = XCConfigurationList; buildConfigurations = (C4F5FF7EF7113A364A44B23D, F70B227ACBBB28D3CEB6BC55); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		EE77DA76AB7B2C0E54885ED9 = {isa = XCConfigurationList; buildConfigurations = (776BD44234436484BC20BD1A, 0CE530517B2A5911807023D5); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		4C6370EF96C22D9560BA1AFC = {isa = XCConfigurationList; buildConfigurations = (42B1071FC009BEA4CE69FE5D, 940ED4D8E5812590350ECEF2); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		2B8282042D449A1267E75B11 = {isa = XCConfigurationList; buildConfigurations = (D110713859C62BA93F79A732, 2564131CEE6169A9900E7DF6); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595;
+}

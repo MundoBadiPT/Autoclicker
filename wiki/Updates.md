@@ -22,6 +22,10 @@ Macros you imported from the [[Gallery|Gallery]] can get fixes from their author
 
 **Later** hides the card until next time, **Skip** ignores that version. Turn the checks off, or tap **Check now**, in **Settings > Updates**. This works from version 1.3.1: on 1.0 to 1.3.0, install the newest version by hand once (open the [APK link](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk) and install it over the old app).
 
+## Mac and iPhone
+
+The Mac app looks for a new version once a day and shows a card. Press **Get it**, open the new `Autoclicker-Mac.dmg` and drag it over the old app. macOS then asks you to allow it again: [step by step](Getting-Started-Mac). On an iPhone, install the new file the same way as the first time.
+
 ## What changed?
 
 See [[Release history|Release-History]] or the [releases page](https://github.com/MundoBadiPT/Autoclicker/releases).
