@@ -37,9 +37,16 @@ final class Store {
 
     // Sequence tab
     final List<Spot> spots = new ArrayList<>();
-    int seqRounds = 0;           // 0 forever
+    int seqStop = 0;             // 0 forever, 1 after seqRounds rounds, 2 after seqSecs seconds
+    int seqRounds = 10, seqSecs = 600;
     int seqGap = 0;              // ms between rounds
     int seqOrder = Taps.IN_ORDER;
+    int seqSpeed = 1;            // place in SPEEDS
+    static final double[] SPEEDS = { 0.5, 1, 2, 4 };
+    static final int SLIDE_MS = 300;   // a slide without a time of its own
+    /** All sequences. The one at seqIndex is the one above: only its name counts in here. */
+    final List<Seq> seqs = new ArrayList<>();
+    int seqIndex = 0;
 
     // Macro tab
     final List<Macro> macros = new ArrayList<>();
@@ -73,8 +80,82 @@ final class Store {
         int every = 1;           // has its turn every this many rounds
         int press = 0;           // ms the finger is down (0: the press time of the Click tab)
         boolean off;
+        String name = "";
+        int waitMax = 0;         // a random wait between wait and this (0: always the same)
+        int chance = 100;        // percent
+        int when = Taps.IN_TURN;
+        int clock = 10;          // Taps.ON_CLOCK: every this many seconds
+        boolean together;        // pressed at the same moment as the spot before it
+        boolean slide;           // slides on to x2, y2
+        int x2, y2;
+        int look = Taps.NO_PICTURE;
+        Pic pic;                 // what it looks for (null: not picked, or deleted)
+        int lookMs = 3000;       // how long it looks before it's left out
+        int taps, misses;        // what it did in the last run (not saved)
         Spot() {}
         Spot(int x, int y) { this.x = x; this.y = y; }
+        Spot copy() {
+            Spot p = new Spot(x, y);
+            p.wait = wait; p.times = times; p.every = every; p.press = press; p.off = off; p.name = name; p.waitMax = waitMax; p.chance = chance;
+            p.when = when; p.clock = clock; p.together = together; p.slide = slide; p.x2 = x2; p.y2 = y2; p.look = look; p.pic = pic; p.lookMs = lookMs;
+            return p;
+        }
+    }
+
+    static final class Seq {
+        String name = "Sequence";
+        final List<Spot> spots = new ArrayList<>();
+        int stop = 0, rounds = 10, secs = 600, gap = 0, order = Taps.IN_ORDER, speed = 1;
+    }
+
+    Seq seq() {
+        if (seqs.isEmpty()) { Seq q = new Seq(); q.name = "Sequence 1"; seqs.add(q); }
+        if (seqIndex < 0 || seqIndex >= seqs.size()) seqIndex = 0;
+        return seqs.get(seqIndex);
+    }
+
+    /** Puts the open sequence back in the list. */
+    private void putAway() {
+        Seq q = seq();
+        q.spots.clear(); q.spots.addAll(spots);
+        q.stop = seqStop; q.rounds = seqRounds; q.secs = seqSecs; q.gap = seqGap; q.order = seqOrder; q.speed = seqSpeed;
+    }
+
+    private void open(int i) {
+        seqIndex = i;
+        Seq q = seq();
+        spots.clear(); spots.addAll(q.spots);
+        seqStop = q.stop; seqRounds = q.rounds; seqSecs = q.secs; seqGap = q.gap; seqOrder = q.order; seqSpeed = q.speed;
+    }
+
+    void openSeq(int i) { putAway(); open(i); }
+
+    /** Adds a sequence and opens it. */
+    void addSeq(Seq q) { putAway(); seqs.add(q); open(seqs.size() - 1); }
+
+    void removeSeq() {
+        seq();
+        seqs.remove(seqIndex);
+        open(Math.max(0, seqIndex - 1));
+    }
+
+    Seq copySeq() {
+        putAway();
+        Seq a = seq(), b = new Seq();
+        b.name = freeSeqName(a.name + " copy");
+        for (Spot p : a.spots) b.spots.add(p.copy());
+        b.stop = a.stop; b.rounds = a.rounds; b.secs = a.secs; b.gap = a.gap; b.order = a.order; b.speed = a.speed;
+        return b;
+    }
+
+    String freeSeqName(String want) {
+        String n = want;
+        for (int i = 2; ; i++) {
+            boolean taken = false;
+            for (Seq q : seqs) taken |= q.name.equals(n);
+            if (!taken) return n;
+            n = want + " " + i;
+        }
     }
 
     /** A captured picture. The image is a PNG in files/pictures; capW and capH are the screenshot size it came from. */
@@ -156,9 +237,11 @@ final class Store {
         for (Macro o : macros) for (When w : o.whens) if (w.play == m) w.play = null;
     }
 
-    /** Takes a picture off the list, and forgets it in the reactions that used it. */
+    /** Takes a picture off the list, and forgets it in the reactions and spots that used it. */
     void removePic(Pic p) {
         pics.remove(p);
+        for (Spot sp : spots) if (sp.pic == p) sp.pic = null;
+        for (Seq q : seqs) for (Spot sp : q.spots) if (sp.pic == p) sp.pic = null;
         for (Macro o : macros) for (When w : o.whens) if (w.pic == p) w.pic = null;
     }
 
@@ -198,6 +281,7 @@ final class Store {
             try { s.read(new JSONObject(json)); } catch (Exception e) { s = new Store(); }
         }
         s.macro();
+        s.seq();
         return s;
     }
 
@@ -221,8 +305,6 @@ final class Store {
         useArea = o.optBoolean("useArea"); areaX = o.optInt("areaX"); areaY = o.optInt("areaY"); areaW = o.optInt("areaW"); areaH = o.optInt("areaH");
         areaPath = Math.max(Taps.RANDOM, Math.min(Taps.ZIGZAG, o.optInt("areaPath"))); areaGap = Math.max(1, o.optInt("areaGap", areaGap));
         breaks = o.optBoolean("breaks"); breakAfter = Math.max(1, o.optInt("breakAfter", breakAfter)); breakMs = Math.max(0, o.optInt("breakMs", breakMs));
-        seqOrder = Math.max(Taps.IN_ORDER, Math.min(Taps.THERE_AND_BACK, o.optInt("seqOrder")));
-        seqRounds = o.optInt("seqRounds", seqRounds); seqGap = o.optInt("seqGap", seqGap);
         macroIndex = o.optInt("macroIndex", 0);
         theme = o.optInt("theme", 0); startDelay = o.optInt("startDelay", startDelay);
         volumeStop = o.optBoolean("volumeStop", volumeStop); showSpots = o.optBoolean("showSpots", showSpots);
@@ -241,14 +323,19 @@ final class Store {
             p.capW = po.optInt("capW"); p.capH = po.optInt("capH"); p.off = po.optBoolean("off");
             if (!p.file.isEmpty()) pics.add(p);
         }
-        JSONArray a = o.optJSONArray("spots");
-        if (a != null) for (int i = 0; i < a.length(); i++) {
-            JSONObject p = a.getJSONObject(i);
-            Spot sp = new Spot(p.optInt("x"), p.optInt("y"));
-            sp.wait = p.optInt("wait", 100); sp.times = p.optInt("times", 1); sp.off = p.optBoolean("off");
-            sp.every = Math.max(1, p.optInt("every", 1)); sp.press = Math.max(0, p.optInt("press"));
-            spots.add(sp);
+        // The open sequence is at the top level (that's all older versions had), the others are in "seqs".
+        JSONArray qa = o.optJSONArray("seqs");
+        if (qa != null) for (int i = 0; i < qa.length(); i++) {
+            JSONObject qo = qa.getJSONObject(i);
+            Seq q = readSeq(qo);
+            q.name = qo.optString("name", "Sequence " + (i + 1));
+            seqs.add(q);
         }
+        seqIndex = o.optInt("seqIndex", 0);
+        Seq open = readSeq(o);
+        open.name = seq().name;
+        seqs.set(seqIndex, open);
+        open(seqIndex);
         JSONArray m = o.optJSONArray("macros");
         if (m != null) for (int i = 0; i < m.length(); i++) {
             JSONObject mo = m.getJSONObject(i);
@@ -285,14 +372,63 @@ final class Store {
         }
     }
 
+    private Seq readSeq(JSONObject o) throws Exception {
+        Seq q = new Seq();
+        int rounds = o.optInt("seqRounds", 0);   // 0 was "forever" once
+        q.stop = Math.max(0, Math.min(2, o.optInt("seqStop", rounds > 0 ? 1 : 0)));
+        if (rounds > 0) q.rounds = rounds;
+        q.secs = Math.max(1, o.optInt("seqSecs", q.secs));
+        q.gap = Math.max(0, o.optInt("seqGap"));
+        q.order = Math.max(Taps.IN_ORDER, Math.min(Taps.ONE_OF_THEM, o.optInt("seqOrder")));
+        q.speed = Math.max(0, Math.min(SPEEDS.length - 1, o.optInt("seqSpeed", q.speed)));
+        JSONArray a = o.optJSONArray("spots");
+        if (a != null) for (int i = 0; i < a.length(); i++) {
+            JSONObject p = a.getJSONObject(i);
+            Spot sp = new Spot(p.optInt("x"), p.optInt("y"));
+            sp.wait = Math.max(0, p.optInt("wait", 100)); sp.times = Math.max(1, p.optInt("times", 1)); sp.off = p.optBoolean("off");
+            sp.every = Math.max(1, p.optInt("every", 1)); sp.press = Math.max(0, p.optInt("press"));
+            sp.name = p.optString("name", ""); sp.waitMax = Math.max(0, p.optInt("waitMax")); sp.chance = Math.max(1, Math.min(100, p.optInt("chance", 100)));
+            sp.when = Math.max(Taps.IN_TURN, Math.min(Taps.ON_CLOCK, p.optInt("when"))); sp.clock = Math.max(1, p.optInt("clock", sp.clock));
+            sp.together = p.optBoolean("together"); sp.slide = p.optBoolean("slide"); sp.x2 = p.optInt("x2"); sp.y2 = p.optInt("y2");
+            sp.look = Math.max(Taps.NO_PICTURE, Math.min(Taps.IF_NOT_SEEN, p.optInt("look"))); sp.lookMs = Math.max(0, p.optInt("lookMs", sp.lookMs));
+            String file = p.optString("pic", "");
+            for (Pic pic : pics) if (pic.file.equals(file)) sp.pic = pic;
+            q.spots.add(sp);
+        }
+        return q;
+    }
+
+    private static void writeSeq(JSONObject o, Seq q) throws Exception {
+        o.put("seqStop", q.stop).put("seqRounds", q.rounds).put("seqSecs", q.secs).put("seqGap", q.gap).put("seqOrder", q.order).put("seqSpeed", q.speed);
+        JSONArray a = new JSONArray();
+        for (Spot sp : q.spots) {
+            JSONObject p = new JSONObject().put("x", sp.x).put("y", sp.y).put("wait", sp.wait).put("times", sp.times).put("off", sp.off)
+                    .put("every", sp.every).put("press", sp.press);
+            // only what's used, so what's saved stays small
+            if (!sp.name.isEmpty()) p.put("name", sp.name);
+            if (sp.waitMax > 0) p.put("waitMax", sp.waitMax);
+            if (sp.chance < 100) p.put("chance", sp.chance);
+            if (sp.when != Taps.IN_TURN) p.put("when", sp.when);
+            if (sp.clock != 10) p.put("clock", sp.clock);
+            if (sp.together) p.put("together", true);
+            if (sp.slide) p.put("slide", true).put("x2", sp.x2).put("y2", sp.y2);
+            if (sp.look != Taps.NO_PICTURE) p.put("look", sp.look);
+            if (sp.pic != null) p.put("pic", sp.pic.file);
+            if (sp.lookMs != 3000) p.put("lookMs", sp.lookMs);
+            a.put(p);
+        }
+        o.put("spots", a);
+    }
+
     private JSONObject write() throws Exception {
+        putAway();
         JSONObject o = new JSONObject();
         o.put("mode", mode).put("interval", interval).put("unit", unit).put("randomMs", randomMs).put("tapType", tapType)
          .put("pressMs", pressMs).put("holdMs", holdMs).put("spread", spread).put("clickX", clickX).put("clickY", clickY)
          .put("stopMode", stopMode).put("stopCount", stopCount).put("stopSecs", stopSecs)
          .put("useArea", useArea).put("areaX", areaX).put("areaY", areaY).put("areaW", areaW).put("areaH", areaH)
          .put("areaPath", areaPath).put("areaGap", areaGap).put("breaks", breaks).put("breakAfter", breakAfter).put("breakMs", breakMs)
-         .put("seqOrder", seqOrder).put("seqRounds", seqRounds).put("seqGap", seqGap).put("macroIndex", macroIndex)
+         .put("macroIndex", macroIndex).put("seqIndex", seqIndex)
          .put("theme", theme).put("startDelay", startDelay).put("volumeStop", volumeStop).put("showSpots", showSpots)
          .put("vibrate", vibrate).put("backToApp", backToApp).put("panelSize", panelSize).put("panelX", panelX).put("panelY", panelY)
          .put("totalTaps", totalTaps).put("seenIntro", seenIntro)
@@ -302,10 +438,14 @@ final class Store {
         JSONArray pa = new JSONArray();
         for (Pic p : pics) pa.put(new JSONObject().put("name", p.name).put("file", p.file).put("capW", p.capW).put("capH", p.capH).put("off", p.off));
         o.put("pics", pa);
-        JSONArray a = new JSONArray();
-        for (Spot sp : spots) a.put(new JSONObject().put("x", sp.x).put("y", sp.y).put("wait", sp.wait).put("times", sp.times).put("off", sp.off)
-                .put("every", sp.every).put("press", sp.press));
-        o.put("spots", a);
+        writeSeq(o, seq());
+        JSONArray qa = new JSONArray();
+        for (Seq q : seqs) {
+            JSONObject qo = new JSONObject().put("name", q.name);
+            if (q != seq()) writeSeq(qo, q);
+            qa.put(qo);
+        }
+        o.put("seqs", qa);
         JSONArray m = new JSONArray();
         for (Macro mac : macros) {
             JSONArray st = new JSONArray();

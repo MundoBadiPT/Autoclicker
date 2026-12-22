@@ -12,6 +12,7 @@ namespace AC
         public double At, Act, Wait;  // ms: when it starts, how long it works, how long it waits after
         public int Pass;              // which time through the group (0 = the first)
         public bool Sometimes;        // not in every round (every N rounds, a chance, its own clock)
+        public int Part;              // 0 the round, 1 the part at the start, 2 the part at the end
         public double End { get { return At + Act + Wait; } }
     }
 
@@ -20,31 +21,67 @@ namespace AC
     {
         // ---------------- timeline ----------------
 
-        /// <summary>One full round, every point included, in the list's order. At most max pieces (more = true if there was more).</summary>
+        /// <summary>One full round, every point included, in the list's order, with the start part before it and the end part after it. At most max pieces (more = true if there was more).</summary>
         public static List<TimeSeg> Timeline(List<ClickPoint> pts, double intervalMs, int gapMs, double speed, int max, out bool more)
         {
             var list = new List<TimeSeg>();
             more = false;
             double t = 0, s = Math.Max(0.05, speed);
-            foreach (var b in SeqModel.Blocks(pts))
+            List<SeqBlock> starts, main, ends, sides;
+            SeqModel.Parts(SeqModel.Blocks(pts), out starts, out main, out ends, out sides);
+            if (!Lay(list, starts, 1, ref t, intervalMs, s, max) || !Lay(list, main, 0, ref t, intervalMs, s, max)) { more = true; return list; }
+            if (gapMs > 0 && main.Count > 0) { list.Add(new TimeSeg { At = t, Wait = gapMs / s }); t += gapMs / s; }
+            more = !Lay(list, ends, 2, ref t, intervalMs, s, max);
+            return list;
+        }
+
+        /// <summary>Puts blocks on a line, one after the other, from t on. False if there was no room for all of them.</summary>
+        static bool Lay(List<TimeSeg> list, List<SeqBlock> blocks, int part, ref double t, double intervalMs, double s, int max)
+        {
+            foreach (var b in blocks)
             {
-                bool some = b.Every > 1 || b.EverySec > 0 || b.Chance < 100;
+                bool some = b.Every > 1 || b.EverySec > 0 || b.Chance < 100 || (b.Group != null && b.Group.ColorMode > 2);
                 for (int r = 0; r < Math.Max(1, b.Repeat); r++)
-                    foreach (var it in b.Items)
+                {
+                    bool one = b.Play > 1 && b.Items.Count > 1;   // one of its points each time: the next one stands for it
+                    foreach (var it in one ? new List<SeqItem> { b.Items[r % b.Items.Count] } : b.Items)
                     {
-                        if (list.Count >= max) { more = true; return list; }
+                        if (list.Count >= max) return false;
                         var p = it.P;
                         double wait = (p.WaitMax > p.ExtraMs ? (p.ExtraMs + p.WaitMax) / 2.0 : p.ExtraMs) / s;
                         double all = SeqModel.ItemMs(it, intervalMs, s);
-                        var seg = new TimeSeg { Row = it.Index, At = t, Wait = Math.Min(all, wait), Pass = r, Sometimes = some || p.Every > 1 || p.EverySec > 0 || p.Chance < 100 };
+                        var seg = new TimeSeg { Row = it.Index, At = t, Wait = Math.Min(all, wait), Pass = r, Part = part, Sometimes = some || one || p.Every > 1 || p.EverySec > 0 || p.Chance < 100 || p.ColorMode > 2 };
                         seg.Act = all - seg.Wait;
                         list.Add(seg);
                         t += all;
                     }
-                if (b.Index >= 0 && b.AfterMs > 0) { list.Add(new TimeSeg { Row = b.Index, At = t, Wait = b.AfterMs / s, Sometimes = some }); t += b.AfterMs / s; }
+                }
+                if (b.Index >= 0 && b.AfterMs > 0) { list.Add(new TimeSeg { Row = b.Index, At = t, Wait = b.AfterMs / s, Sometimes = some, Part = part }); t += b.AfterMs / s; }
             }
-            if (gapMs > 0 && list.Count > 0) list.Add(new TimeSeg { At = t, Wait = gapMs / s });
-            return list;
+            return true;
+        }
+
+        /// <summary>What plays alongside the round, a line each, over and over from the round's start to its end.</summary>
+        public static List<List<TimeSeg>> SideLanes(List<ClickPoint> pts, double intervalMs, double speed, double from, double to, int max)
+        {
+            var lanes = new List<List<TimeSeg>>();
+            List<SeqBlock> starts, main, ends, sides;
+            SeqModel.Parts(SeqModel.Blocks(pts), out starts, out main, out ends, out sides);
+            double s = Math.Max(0.05, speed);
+            foreach (var b in sides)
+            {
+                var lane = new List<TimeSeg>();
+                double t = from, clock = Math.Max(b.EverySec, b.Items.Min(i => i.P.EverySec)) * 1000.0;
+                while (t < to && lane.Count < max)
+                {
+                    double began = t;
+                    if (!Lay(lane, new List<SeqBlock> { b }, 0, ref t, intervalMs, s, max)) break;
+                    t = Math.Max(t, began + clock);
+                    if (t <= began) break;
+                }
+                lanes.Add(lane);
+            }
+            return lanes;
         }
 
         // ---------------- shapes ----------------
@@ -104,6 +141,7 @@ namespace AC
                 var a = f(new Point(p.X, p.Y));
                 p.X = a.X; p.Y = a.Y;
                 if (p.Kind == 2) { var b = f(new Point(p.X2, p.Y2)); p.X2 = b.X; p.Y2 = b.Y; }
+                if (p.EyeOn) { var b = f(new Point(p.EyeX, p.EyeY)); p.EyeX = b.X; p.EyeY = b.Y; }
                 n++;
             }
             return n;

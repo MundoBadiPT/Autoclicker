@@ -22,15 +22,39 @@ final class Taps {
     /** Ways through an area. */
     static final int RANDOM = 0, ROWS = 1, ZIGZAG = 2;
     /** Orders of a sequence. */
-    static final int IN_ORDER = 0, SHUFFLE = 1, THERE_AND_BACK = 2;
+    static final int IN_ORDER = 0, SHUFFLE = 1, THERE_AND_BACK = 2, ONE_OF_THEM = 3;
+    /** When a spot plays: in its turn, once at the start, once at the end, or on its own clock (between the others). */
+    static final int IN_TURN = 0, AT_START = 1, AT_END = 2, ON_CLOCK = 3;
+    /** What a spot does with its picture. */
+    static final int NO_PICTURE = 0, TAP_PICTURE = 1, IF_SEEN = 2, IF_NOT_SEEN = 3;
 
     static final class Tap {
         int x, y;
         int press;      // ms the finger is down
         int wait;       // ms from the start of this tap to the start of the next one
         String label;
+        boolean slide;  // the finger moves on to x2, y2 while it's down
+        int x2, y2;
+        List<Tap> with; // more fingers that go down at the same moment
+        Spot spot;      // Sequence mode: where it comes from
+        long start;     // when it should start, on the sequence's clock
+        long lookingSince = -1;   // looking for its picture since then (-1: not yet)
+        private Unit unit;
+        private long mine, gap;   // ms from its start until its own next one, and how much of that is the pause between rounds
         Tap() { }
         Tap(int x, int y, int press, int wait) { this.x = x; this.y = y; this.press = press; this.wait = wait; }
+
+        int fingers() { return with == null ? 1 : 1 + with.size(); }
+
+        /** Until the last finger is up. */
+        int length() {
+            int n = press;
+            if (with != null) for (Tap t : with) n = Math.max(n, t.press);
+            return n;
+        }
+
+        /** Its picture has to be looked for first. */
+        boolean looks() { return spot != null && spot.look != NO_PICTURE; }
     }
 
     /** Several taps in one gesture. */
@@ -43,8 +67,15 @@ final class Taps {
         /** How many of the taps were over (finger up again) this long after the pack started. */
         int doneAfter(long ms) {
             int n = 0;
-            for (int i = 0; i < taps.size(); i++) if (at.get(i) + taps.get(i).press <= ms) n++;
+            for (int i = 0; i < taps.size(); i++) if (at.get(i) + taps.get(i).length() <= ms) n++;
             return n;
+        }
+
+        /** The fingers of the first n taps. */
+        int fingers(int n) {
+            int f = 0;
+            for (int i = 0; i < n; i++) f += taps.get(i).fingers();
+            return f;
         }
     }
 
@@ -70,17 +101,19 @@ final class Taps {
         ahead[0] = null;
         if (t == null) return null;
         Pack p = new Pack();
-        int at = 0;
+        int at = 0, fingers = 0;
         while (true) {
             p.taps.add(t);
             p.at.add(at);
-            p.length = at + t.press;
-            at += period(t.wait, t.press);
+            fingers += t.fingers();
+            p.length = at + t.length();
+            at += period(t.wait, t.length());
             p.next = at;
-            if (p.next - p.at.get(p.at.size() - 1) > PACK_GAP_MS || p.taps.size() >= PACK_MAX || at >= PACK_MS || at >= msLeft) return p;
+            if (t.looks()) return p;   // it only happens once its picture was looked for
+            if (p.next - p.at.get(p.at.size() - 1) > PACK_GAP_MS || fingers >= PACK_MAX || at >= PACK_MS || at >= msLeft) return p;
             t = from.next();
             if (t == null) return p;
-            if (at + t.press > PACK_MS) { ahead[0] = t; return p; }
+            if (t.looks() || at + t.length() > PACK_MS || fingers + t.fingers() > PACK_MAX) { ahead[0] = t; return p; }
         }
     }
 
@@ -144,41 +177,202 @@ final class Taps {
 
     static final class Spot {
         int x, y, wait, times = 1, press, every = 1, nr;
+        boolean off;
+        int waitMax;             // a random wait between wait and this (0: always wait)
+        int chance = 100;        // percent of its turns
+        int when = IN_TURN;
+        int clock = 10;          // ON_CLOCK: seconds from one time to the next
+        boolean together;        // pressed at the same moment as the spot before it
+        boolean slide;
+        int x2, y2;
+        int look = NO_PICTURE;
+        String name;
     }
 
+    /** Spots pressed at the same moment (mostly just one). The first one says when, how often and how long to wait. */
+    private static final class Unit {
+        final List<Spot> spots = new ArrayList<>();
+        long due, began;         // on its own clock: when it goes on, and when it began this time
+        int rep;
+        Tap again;               // still looking for its picture
+        Spot first() { return spots.get(0); }
+    }
+
+    /**
+     * Decides what comes next with its own clock: every track (the rounds, and each spot on its own clock) knows when it
+     * wants to go on, and the one that's due first is next. Times are ms since the run began.
+     */
     static final class Sequence implements Source {
+        private static final int START = 0, ROUNDS = 1, END = 2, OVER = 3;
+        private static final long NEVER = Long.MAX_VALUE / 4;
+
         final List<Spot> spots = new ArrayList<>();
         int extra, spread, rounds, gap, order;
+        long limit;                      // ms until the rounds end (0: no limit)
+        double speed = 1;                // all waits get this much shorter
         int maxX = Integer.MAX_VALUE, maxY = Integer.MAX_VALUE;
         Random rnd = new Random();
         int round = -1;                  // the round going on (from 0)
-        private final List<Spot> now = new ArrayList<>();
+        private List<Unit> starts, turns, ends, clocks;
+        private int part = START;
+        private final List<Unit> now = new ArrayList<>();
         private int idx, rep;
+        private Tap again;               // the rounds: still looking for its picture
+        private long at;                 // when the next tap starts
+        private long due;                // when the rounds go on
 
-        @Override public Tap next() {
-            if (idx >= now.size() && !nextRound()) return null;
-            Spot s = now.get(idx);
-            Tap t = new Tap(clamp(jitter(rnd, s.x, spread), maxX), clamp(jitter(rnd, s.y, spread), maxY), s.press, 0);
-            t.wait = s.wait + (extra > 0 ? rnd.nextInt(extra + 1) : 0);
-            t.label = "Round " + (round + 1) + " · spot " + s.nr + "/" + spots.size();
-            if (++rep >= Math.max(1, s.times)) { rep = 0; idx++; }
-            if (idx >= now.size() && gap > 0 && (rounds <= 0 || round + 1 < rounds)) t.wait = period(t.wait, t.press) + gap;
+        /** Puts the spots that are pressed together into units, and those into the parts they play in. */
+        private void arrange() {
+            starts = new ArrayList<>(); turns = new ArrayList<>(); ends = new ArrayList<>(); clocks = new ArrayList<>();
+            Unit u = null;
+            boolean joins = false;       // is there a spot before this one that it belongs to? (it may be off)
+            for (Spot s : spots) {
+                if (!s.together || !joins || (u != null && u.spots.size() >= PACK_MAX)) u = null;
+                joins = true;
+                if (s.off) continue;
+                if (u == null) {
+                    u = new Unit();
+                    (s.when == AT_START ? starts : s.when == AT_END ? ends : s.when == ON_CLOCK ? clocks : turns).add(u);
+                }
+                u.spots.add(s);
+            }
+            now.addAll(starts);
+        }
+
+        /** The real time, now and then: when the run is behind (it had to look for a picture, or the phone was busy), it goes on from here. */
+        void sync(long real) { if (real > at + 60) at = real; }
+
+        /** When the next tap starts, on the real clock. */
+        long nextAt() { return Math.max(at, earliest()); }
+
+        private long earliest() {
+            long t = due;
+            if (part == ROUNDS) {
+                for (Unit u : clocks) t = Math.min(t, u.due);
+                if (limit > 0) t = Math.min(t, limit);
+            }
             return t;
         }
 
-        /** Gets the next round ready. False when all rounds are done. */
+        @Override public Tap next() {
+            if (turns == null) arrange();
+            while (part != OVER) {
+                at = Math.max(at, earliest());
+                if (part == ROUNDS && limit > 0 && at >= limit) { finish(); continue; }
+                Unit c = null;
+                if (part == ROUNDS) for (Unit u : clocks) if (u.due <= at && (c == null || u.due < c.due)) c = u;
+                if (c != null) {
+                    if (c.again != null) { Tap t = c.again; c.again = null; place(t, at); return t; }
+                    if (c.rep == 0) c.began = at;
+                    Tap t = make(c, true);
+                    if (++c.rep >= Math.max(1, c.first().times)) { c.rep = 0; t.mine = Math.max(t.mine, c.began + untilTurn(c) - at); }
+                    place(t, at);
+                    return t;
+                }
+                if (again != null) { Tap t = again; again = null; place(t, at); return t; }
+                if (idx >= now.size() && !nextRound()) continue;
+                if (idx >= now.size()) continue;
+                Unit u = now.get(idx);
+                Tap t = make(u, false);
+                if (++rep >= Math.max(1, u.first().times)) { rep = 0; idx++; }
+                if (part == ROUNDS && idx >= now.size() && gap > 0 && (rounds <= 0 || round + 1 < rounds)) { t.gap = Math.round(gap / speed); t.mine += t.gap; }
+                place(t, at);
+                return t;
+            }
+            return null;
+        }
+
+        /** ms from one time of a spot on its own clock to the next. The times its chance leaves out are in it. */
+        private long untilTurn(Unit u) {
+            long ms = 0;
+            do ms += Math.max(1, u.first().clock) * 1000L; while (!lucky(u.first()) && ms < 100000000);
+            return ms;
+        }
+
+        private boolean lucky(Spot s) { return s.chance >= 100 || rnd.nextInt(100) < s.chance; }
+
+        private Tap make(Unit u, boolean clock) {
+            Tap t = finger(u.first());
+            for (int i = 1; i < u.spots.size(); i++) {
+                if (t.with == null) t.with = new ArrayList<>();
+                t.with.add(finger(u.spots.get(i)));
+            }
+            Spot s = u.first();
+            double wait = s.wait + (s.waitMax > s.wait ? rnd.nextInt(s.waitMax - s.wait + 1) : 0) + (extra > 0 ? rnd.nextInt(extra + 1) : 0);
+            t.unit = clock ? u : null;
+            t.mine = Math.max(Math.round(wait / speed), t.length() + LIFT_MS);
+            String name = s.name != null && !s.name.isEmpty() ? s.name : "spot " + s.nr + "/" + spots.size();
+            t.label = part == START ? "Start · " + name : part == END ? "End · " + name : "Round " + (round + 1) + " · " + name;
+            return t;
+        }
+
+        private Tap finger(Spot s) {
+            int dx = jitter(rnd, 0, spread), dy = jitter(rnd, 0, spread);
+            Tap t = new Tap(clamp(s.x + dx, maxX), clamp(s.y + dy, maxY), s.press, 0);
+            if (s.slide) { t.slide = true; t.x2 = clamp(s.x2 + dx, maxX); t.y2 = clamp(s.y2 + dy, maxY); }
+            t.spot = s;
+            return t;
+        }
+
+        /** The tap starts at this time: works out when everything goes on after it. */
+        void place(Tap t, long when) {
+            at = t.start = when;
+            wake(t, when + t.mine);
+            long next = Math.max(when + t.length() + LIFT_MS, earliest());
+            t.wait = (int) Math.min(Integer.MAX_VALUE / 2, next - when);
+            at = next;
+        }
+
+        private void wake(Tap t, long when) { if (t.unit != null) t.unit.due = when; else due = when; }
+
+        /** Its picture isn't there yet: comes back with the same tap after this many ms. Others can go meanwhile. */
+        void later(Tap t, long real, int ms) {
+            if (t.unit != null) t.unit.again = t; else again = t;
+            at = real;
+            wake(t, real + ms);
+        }
+
+        /** Its picture never came: goes on without this tap and its wait (a spot on its own clock waits for its next time). */
+        void skip(Tap t, long real) {
+            at = real;
+            if (t.unit != null) { t.unit.rep = 0; wake(t, Math.max(real, t.unit.began + untilTurn(t.unit))); }
+            else wake(t, real + t.gap);
+        }
+
+        private void finish() {
+            part = END;
+            now.clear();
+            now.addAll(ends);
+            idx = rep = 0;
+            again = null;
+            due = at;
+        }
+
+        /** Gets the next round ready (or the next part). False when there is nothing in it. */
         private boolean nextRound() {
             idx = rep = 0;
             now.clear();
+            if (part == END) { part = OVER; return false; }
+            if (part == START) {
+                part = ROUNDS;
+                for (Unit u : clocks) u.due = at + (lucky(u.first()) ? 0 : untilTurn(u));
+                if (turns.isEmpty() && !clocks.isEmpty()) { round = 0; due = NEVER; }   // they are the run
+                if (!clocks.isEmpty()) return false;
+            }
+            if (turns.isEmpty()) { finish(); return false; }
             // Rounds in which no spot has its turn are skipped.
             for (int i = 0; i <= 100000 && now.isEmpty(); i++) {
                 round++;
-                if (rounds > 0 && round >= rounds) { round = rounds - 1; return false; }
-                for (Spot s : spots) if (round % Math.max(1, s.every) == 0) now.add(s);
+                if (rounds > 0 && round >= rounds) { round = rounds - 1; finish(); return false; }
+                for (Unit u : turns) {
+                    Spot s = u.first();
+                    if (round % Math.max(1, s.every) == 0 && lucky(s)) now.add(u);
+                }
             }
-            if (now.isEmpty()) return false;
+            if (now.isEmpty()) { finish(); return false; }
             if (order == SHUFFLE) java.util.Collections.shuffle(now, rnd);
             else if (order == THERE_AND_BACK && round % 2 == 1) java.util.Collections.reverse(now);
+            else if (order == ONE_OF_THEM) { Unit u = now.get(rnd.nextInt(now.size())); now.clear(); now.add(u); }
             return true;
         }
     }

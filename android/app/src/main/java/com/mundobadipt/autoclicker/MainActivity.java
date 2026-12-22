@@ -423,8 +423,25 @@ public final class MainActivity extends Activity implements Engine.Listener {
     // ---------- Sequence tab ----------
 
     private void buildSequence() {
+        final Store.Seq q = s.seq();
+        LinearLayout top = Ui.cardBox(this, null);
+        top.addView(Ui.caption(this, "Sequence"));
+        TextView pickBtn = Ui.button(this, q.name + "   ▾", null);
+        pickBtn.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        pickBtn.setOnClickListener(Ui.haptic(this::showSeqList));
+        top.addView(pickBtn);
+        top.addView(Ui.buttonRow(this,
+                Ui.button(this, "Rename", v -> ask("Rename sequence", q.name, t -> { q.name = t; keepScrollAndShow(); })),
+                Ui.button(this, "Copy", v -> { s.addSeq(s.copySeq()); openSpot = -1; keepScrollAndShow(); }),
+                Ui.dangerButton(this, "Delete", v -> confirm("Delete \"" + q.name + "\"?", "Its " + s.spots.size() + " spots are deleted too.", "Delete", () -> {
+                    s.removeSeq(); openSpot = -1; keepScrollAndShow();
+                }))), Ui.gapTop(8));
+        top.addView(Ui.buttonRow(this, Ui.button(this, "★  Ready-made", v -> showRecipes()), Ui.button(this, "◌  Rehearse", v -> rehearse())), Ui.gapTop(8));
+        top.addView(Ui.hint(this, "Rehearse shows what it would do, at its real speed, and taps nothing."));
+        add(top);
+
         LinearLayout c = Ui.cardBox(this, "Spots (" + s.spots.size() + ")");
-        c.addView(Ui.hint(this, "Taps your spots one after the other, then starts over."));
+        c.addView(Ui.hint(this, "Taps your spots one after the other, then starts over. Open a spot for more: slides, two fingers, its own clock, pictures."));
         c.addView(Ui.accentButton(this, "◎  Add or move spots on screen", v -> {
             if (goPick()) ClickService.instance.pickClickOrSequence(Store.MODE_SEQUENCE, s.backToApp);
         }), Ui.gapTop(10));
@@ -438,14 +455,14 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
         LinearLayout r = Ui.cardBox(this, "Rounds");
         final LinearLayout body = Ui.column(this);
-        r.addView(Ui.seg(this, new String[] { "Forever", "Set number" }, s.seqRounds == 0 ? 0 : 1, v -> {
-            s.seqRounds = v == 0 ? 0 : Math.max(1, s.seqRounds == 0 ? 10 : s.seqRounds);
-            fillRounds(body);
-        }), Ui.gapTop(10));
+        r.addView(Ui.seg(this, new String[] { "Forever", "Set number", "For a time" }, s.seqStop, v -> { s.seqStop = v; fillRounds(body); }), Ui.gapTop(10));
         r.addView(body);
         fillRounds(body);
         r.addView(Ui.caption(this, "Order"));
-        r.addView(Ui.seg(this, new String[] { "In order", "Shuffle", "There and back" }, s.seqOrder, v -> s.seqOrder = v));
+        r.addView(Ui.seg(this, new String[] { "In order", "Shuffle", "There and back", "Any one" }, s.seqOrder, v -> s.seqOrder = v));
+        r.addView(Ui.hint(this, "Any one: each round taps only one of the spots, picked at random."));
+        r.addView(Ui.caption(this, "Speed"));
+        r.addView(Ui.seg(this, new String[] { "0.5x", "1x", "2x", "4x" }, s.seqSpeed, v -> s.seqSpeed = v));
         r.addView(Ui.caption(this, "Pause between rounds"));
         r.addView(new Ui.NumField(this, s.seqGap, 0, 3600000, 10, "ms", v -> s.seqGap = v));
         r.addView(Ui.hint(this, "Press time and random spread come from the Click tab."));
@@ -454,10 +471,140 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
     private void fillRounds(LinearLayout b) {
         b.removeAllViews();
-        if (s.seqRounds > 0) {
+        if (s.seqStop == 1) {
             b.addView(Ui.caption(this, "Rounds"));
             b.addView(new Ui.NumField(this, s.seqRounds, 1, 1000000, 1, null, v -> s.seqRounds = v));
+        } else if (s.seqStop == 2) {
+            b.addView(Ui.caption(this, "Time"));
+            b.addView(new Ui.NumField(this, s.seqSecs, 1, 864000, 10, "s", v -> s.seqSecs = v));
+        } else for (Store.Spot p : s.spots) {
+            if (p.off || p.when != Taps.AT_END) continue;
+            b.addView(Ui.hint(this, "A spot plays at the end, but \"Forever\" has no end. Pick a number or a time."));
+            break;
         }
+    }
+
+    private void rehearse() {
+        ClickService svc = ClickService.instance;
+        if (svc != null) {
+            String err = check(Store.MODE_SEQUENCE);
+            if (err != null) { Toast.makeText(this, err, Toast.LENGTH_LONG).show(); return; }
+        }
+        if (!goPick()) return;
+        svc.startRun(Store.MODE_SEQUENCE, 0, true);
+        Toast.makeText(this, "Rehearsing: nothing is tapped. Volume Down stops.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void showSeqList(View anchor) {
+        LinearLayout list = Ui.column(this);
+        list.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 0));
+        list.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(4));
+        final PopupWindow pop = new PopupWindow((View) null, anchor.getWidth(), ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        for (int i = 0; i < s.seqs.size(); i++) {
+            final int idx = i;
+            Store.Seq q = s.seqs.get(i);
+            int n = i == s.seqIndex ? s.spots.size() : q.spots.size();
+            TextView row = Ui.button(this, (i == s.seqIndex ? "✓  " : "     ") + q.name + "   ·   " + n + (n == 1 ? " spot" : " spots"), v -> {
+                pop.dismiss(); s.openSeq(idx); openSpot = -1; scrollY[TAB_SEQUENCE] = 0; keepScrollAndShow();
+            });
+            row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            if (i == s.seqIndex) row.setTextColor(Ui.pal.accent());
+            list.addView(row, Ui.gapTop(i == 0 ? 0 : 4));
+        }
+        list.addView(Ui.accentButton(this, "+  New sequence", v -> {
+            pop.dismiss();
+            newSeq("Sequence " + (s.seqs.size() + 1)); keepScrollAndShow();
+        }), Ui.gapTop(4));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(list, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        pop.setContentView(sv);
+        pop.setBackgroundDrawable(new ColorDrawable(0));
+        pop.setElevation(Ui.dp(12));
+        pop.showAsDropDown(anchor);
+    }
+
+    /** Opens a new, empty sequence. An empty one that's open already is used instead. */
+    private void newSeq(String name) {
+        openSpot = -1;
+        if (s.spots.isEmpty()) { s.seq().name = s.seq().name.equals(name) ? name : s.freeSeqName(name); return; }
+        Store.Seq q = new Store.Seq();
+        q.name = s.freeSeqName(name);
+        s.addSeq(q);
+    }
+
+    // ---------- ready-made sequences ----------
+
+    private void showRecipes() {
+        LinearLayout c = Ui.cardBox(this, "Ready-made sequences");
+        c.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 18));
+        c.addView(Ui.hint(this, "Open your game first, then pick one and show it the spots. You can change everything after."));
+        final Dialog d = dialog(c);
+        LinearLayout list = Ui.column(this);
+        recipe(list, d, "Clicker game", "Taps the big target non-stop, and buys your upgrades every 20 seconds in between.", () -> askSpots(true, false, PickerView.ONE, "Tap the big target.", t ->
+                askSpots(false, true, PickerView.MANY, "Tap every upgrade button, the best one first.", up -> {
+                    newSeq("Clicker game");
+                    addSpot(t.get(0), "Big target", 50);
+                    for (int i = 0; i < up.size(); i++) { Store.Spot p = addSpot(up.get(i), "Upgrade " + (i + 1), 150); p.when = Taps.ON_CLOCK; p.clock = 20; }
+                })));
+        recipe(list, d, "Many fingers", "Presses all your spots at the very same moment, again and again. For two thumbs, piano games and combos.", () -> askSpots(true, true, PickerView.MANY, "Tap every spot to press together (10 at most).", pts -> {
+            newSeq("Many fingers");
+            for (int i = 0; i < pts.size(); i++) addSpot(pts.get(i), "", 200).together = i > 0;
+        }));
+        recipe(list, d, "Farm, then sell", "Taps your field, sells every 5 rounds, and sells what's left when the 10 minutes are over.", () -> askSpots(true, false, PickerView.MANY, "Tap every spot of your field.", f ->
+                askSpots(false, true, PickerView.ONE, "Tap the Sell button.", sell -> {
+                    newSeq("Farm, then sell");
+                    for (int[] p : f) addSpot(p, "", 100);
+                    addSpot(sell.get(0), "Sell", 500).every = 5;
+                    addSpot(sell.get(0), "Sell the rest", 500).when = Taps.AT_END;
+                    s.seqStop = 2; s.seqSecs = 600;
+                })));
+        recipe(list, d, "Scroll and look", "Slides over the screen and waits 3 to 6 seconds, a bit different each time. For feeds and long lists.", () -> askSpots(true, true, PickerView.SWIPE, "Draw the slide with your finger, from start to end.", pts -> {
+            newSeq("Scroll and look");
+            Store.Spot p = addSpot(pts.get(0), "Scroll", 3000);
+            p.slide = true; p.x2 = pts.get(1)[0]; p.y2 = pts.get(1)[1]; p.waitMax = 6000;
+        }));
+        recipe(list, d, "Random route", "Visits your spots in a new order every round, with waits that are never the same.", () -> askSpots(true, true, PickerView.MANY, "Tap every spot to visit.", pts -> {
+            newSeq("Random route");
+            for (int[] p : pts) addSpot(p, "", 300).waitMax = 900;
+            s.seqOrder = Taps.SHUFFLE;
+        }));
+        if (Build.VERSION.SDK_INT >= 30)
+            recipe(list, d, "Button that moves", "Looks for your button on the whole screen and taps it wherever it is.", () -> pickPicture(p -> {
+                newSeq("Button that moves");
+                Store.Spot sp = addSpot(new int[] { 0, 0 }, "The button", 500);
+                sp.look = Taps.TAP_PICTURE; sp.pic = p; sp.lookMs = 10000;
+            }));
+        addScrolling(c, list, 700);
+        c.addView(Ui.button(this, "Cancel", v -> d.dismiss()), Ui.gapTop(12));
+        d.show();
+    }
+
+    private void recipe(LinearLayout list, final Dialog d, String name, String what, final Runnable go) {
+        LinearLayout row = Ui.column(this);
+        row.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
+        row.setBackground(Ui.pressable(Ui.shape(Ui.pal.chip, Ui.pal.line, 0), Ui.shape(Ui.pal.chipHover, Ui.pal.accent(), 0)));
+        row.addView(Ui.text(this, name, 15, Ui.pal.text, true));
+        row.addView(Ui.text(this, what, 12, Ui.pal.muted, false));
+        row.setOnClickListener(Ui.haptic(v -> { d.dismiss(); go.run(); }));
+        list.addView(row, Ui.gapTop(6));
+    }
+
+    /** Asks for spots over your game, for a ready-made sequence. first hides this app, last comes back to it. */
+    private void askSpots(boolean first, final boolean last, int mode, String hint, final ClickService.PickDone done) {
+        if (first && !goPick()) return;
+        final ClickService svc = ClickService.instance;
+        if (svc == null) return;
+        svc.pick(mode, new java.util.ArrayList<>(), hint, pts -> {
+            done.done(pts);
+            if (last) { s.save(this); svc.openApp(TAB_SEQUENCE); }
+        });
+    }
+
+    private Store.Spot addSpot(int[] at, String name, int wait) {
+        Store.Spot p = new Store.Spot(at[0], at[1]);
+        p.name = name; p.wait = wait;
+        s.spots.add(p);
+        return p;
     }
 
     // A long recording has hundreds of steps: showing them all at once makes the page slow to open.
@@ -478,20 +625,23 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
     private View spotRow(final int i) {
         final Store.Spot p = s.spots.get(i);
+        final boolean joins = p.together && i > 0;
         LinearLayout box = Ui.column(this);
         box.setBackground(Ui.shape(Ui.pal.chip, Ui.pal.line, 0));
         LinearLayout head = Ui.row(this);
         head.setMinimumHeight(Ui.dp(56));
-        head.setPadding(Ui.dp(10), Ui.dp(4), Ui.dp(6), Ui.dp(4));
+        head.setPadding(Ui.dp(joins ? 26 : 10), Ui.dp(6), Ui.dp(6), Ui.dp(6));
         TextView num = Ui.text(this, String.valueOf(i + 1), 13, Color.WHITE, true);
         num.setGravity(Gravity.CENTER);
         num.setBackground(Ui.gradient(Ui.pal.accent(), Ui.pal.accent2(), 999));
         head.addView(num, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(28)));
         LinearLayout texts = Ui.column(this);
         texts.setPadding(Ui.dp(10), 0, 0, 0);
-        texts.addView(Ui.text(this, p.x + ", " + p.y, 15, p.off ? Ui.pal.faint : Ui.pal.text, true));
-        texts.addView(Ui.text(this, "wait " + p.wait + " ms" + (p.times > 1 ? " · " + p.times + "×" : "")
-                + (p.every > 1 ? " · every " + p.every + " rounds" : "") + (p.press > 0 ? " · press " + p.press + " ms" : "") + (p.off ? " · off" : ""), 12, Ui.pal.faint, false));
+        texts.addView(Ui.text(this, p.name.isEmpty() ? spotPlace(p) : p.name, 15, p.off ? Ui.pal.faint : Ui.pal.text, true));
+        texts.addView(Ui.text(this, spotDetail(p, joins), 12, Ui.pal.faint, false));
+        if (p.taps + p.misses > 0)
+            texts.addView(Ui.text(this, "Last run: tapped " + p.taps + "×" + (p.misses > 0 ? ", picture missed " + p.misses + "×" : ""), 12,
+                    p.misses > 0 ? Pal.DANGER : Ui.pal.accent(), false));
         head.addView(texts, Ui.weight(1));
         TextView chev = Ui.text(this, openSpot == i ? "▲" : "▼", 14, Ui.pal.muted, true);
         chev.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
@@ -499,27 +649,107 @@ public final class MainActivity extends Activity implements Engine.Listener {
         head.setBackground(Ui.pressable(new ColorDrawable(0), Ui.shape(Ui.pal.chipHover, 0, 0)));
         head.setOnClickListener(Ui.haptic(v -> { openSpot = openSpot == i ? -1 : i; keepScrollAndShow(); }));
         box.addView(head);
-        if (openSpot == i) {
-            LinearLayout ed = Ui.column(this);
-            ed.setPadding(Ui.dp(10), 0, Ui.dp(10), Ui.dp(10));
-            ed.addView(Ui.switchRow(this, "On", "Off spots are skipped.", !p.off, v -> { p.off = !v; }));
+        if (openSpot == i) box.addView(spotEditor(p, i, joins));
+        return box;
+    }
+
+    private static String spotPlace(Store.Spot p) {
+        if (p.look == Taps.TAP_PICTURE) return p.pic == null ? "A picture" : p.pic.name;
+        return p.x + ", " + p.y + (p.slide ? "  →  " + p.x2 + ", " + p.y2 : "");
+    }
+
+    /** What a spot does besides being tapped, in a few words. */
+    private static String spotDetail(Store.Spot p, boolean joins) {
+        String press = p.press > 0 ? " · press " + p.press + " ms" : "";
+        if (joins) return "together with the one above" + (p.slide ? " · slides" : "") + press + (p.off ? " · off" : "");
+        String t = p.when == Taps.AT_START ? "once at the start · " : p.when == Taps.AT_END ? "once at the end · " : p.when == Taps.ON_CLOCK ? "every " + p.clock + " s · " : "";
+        t += "wait " + p.wait + (p.waitMax > p.wait ? "-" + p.waitMax : "") + " ms";
+        if (p.slide) t += " · slides";
+        if (p.times > 1) t += " · " + p.times + "×";
+        if (p.when == Taps.IN_TURN && p.every > 1) t += " · every " + p.every + " rounds";
+        if ((p.when == Taps.IN_TURN || p.when == Taps.ON_CLOCK) && p.chance < 100) t += " · " + p.chance + "%";
+        if (p.look != Taps.NO_PICTURE) t += p.look == Taps.TAP_PICTURE ? " · finds its picture" : (p.look == Taps.IF_SEEN ? " · if it sees " : " · unless it sees ") + (p.pic == null ? "…" : p.pic.name);
+        return t + press + (p.off ? " · off" : "");
+    }
+
+    private View spotEditor(final Store.Spot p, final int i, boolean joins) {
+        LinearLayout ed = Ui.column(this);
+        ed.setPadding(Ui.dp(10), 0, Ui.dp(10), Ui.dp(10));
+        ed.addView(Ui.switchRow(this, "On", "Off spots are skipped.", !p.off, v -> { p.off = !v; }));
+        ed.addView(Ui.caption(this, "Does"));
+        ed.addView(Ui.seg(this, new String[] { "Tap", "Slide" }, p.slide ? 1 : 0, v -> {
+            if (v == 0) { p.slide = false; keepScrollAndShow(); } else pickSlide(p);
+        }));
+        if (p.slide) ed.addView(Ui.button(this, "↗  Draw the slide again", v -> pickSlide(p)), Ui.gapTop(6));
+        if (i > 0) ed.addView(Ui.switchRow(this, "Together with the spot above", "Both go down at the very same moment, like two fingers.", p.together, v -> { p.together = v; keepScrollAndShow(); }));
+        if (!joins) {
+            ed.addView(Ui.caption(this, "When it plays"));
+            ed.addView(Ui.seg(this, new String[] { "In turn", "Start", "End", "Own clock" }, p.when, v -> { p.when = v; keepScrollAndShow(); }));
+            if (p.when == Taps.ON_CLOCK) {
+                ed.addView(Ui.caption(this, "Again every"));
+                ed.addView(new Ui.NumField(this, p.clock, 1, 86400, 1, "s", v -> p.clock = v));
+                ed.addView(Ui.hint(this, "Goes in between the others, even while they wait. Good for skills and upgrades."));
+            } else if (p.when != Taps.IN_TURN) {
+                ed.addView(Ui.hint(this, p.when == Taps.AT_START ? "Once, before round 1." : "Once, after the last round or when the time is up. Not when you press Stop."));
+            }
             ed.addView(Ui.caption(this, "Wait after this tap"));
             ed.addView(new Ui.NumField(this, p.wait, 0, 3600000, 10, "ms", v -> p.wait = v));
+            ed.addView(Ui.caption(this, "Or a random wait up to"));
+            ed.addView(new Ui.NumField(this, p.waitMax, 0, 3600000, 10, "ms", v -> p.waitMax = v));
+            ed.addView(Ui.hint(this, "0 = always the same wait."));
             ed.addView(Ui.caption(this, "Times in a row"));
             ed.addView(new Ui.NumField(this, p.times, 1, 10000, 1, "×", v -> p.times = v));
-            ed.addView(Ui.caption(this, "Once every"));
-            ed.addView(new Ui.NumField(this, p.every, 1, 1000, 1, "rounds", v -> p.every = v));
-            ed.addView(Ui.hint(this, "1 = every round. With 5, this spot is only tapped in round 1, 6, 11 and so on."));
-            ed.addView(Ui.caption(this, "Press time"));
-            ed.addView(new Ui.NumField(this, p.press, 0, 59000, 10, "ms", v -> p.press = v));
-            ed.addView(Ui.hint(this, "0 = the press time of the Click tab. Use 500 or more to hold."));
-            ed.addView(Ui.buttonRow(this,
-                    Ui.button(this, "↑ Up", v -> { moveItem(s.spots, i, -1); openSpot = Math.max(0, i - 1); keepScrollAndShow(); }),
-                    Ui.button(this, "↓ Down", v -> { moveItem(s.spots, i, 1); openSpot = Math.min(s.spots.size() - 1, i + 1); keepScrollAndShow(); }),
-                    Ui.dangerButton(this, "Delete", v -> { s.spots.remove(i); openSpot = -1; keepScrollAndShow(); })), Ui.gapTop(12));
-            box.addView(ed);
+            if (p.when == Taps.IN_TURN) {
+                ed.addView(Ui.caption(this, "Once every"));
+                ed.addView(new Ui.NumField(this, p.every, 1, 1000, 1, "rounds", v -> p.every = v));
+                ed.addView(Ui.hint(this, "1 = every round. With 5, this spot is only tapped in round 1, 6, 11 and so on."));
+            }
+            if (p.when == Taps.IN_TURN || p.when == Taps.ON_CLOCK) {
+                ed.addView(Ui.caption(this, "Chance"));
+                ed.addView(new Ui.NumField(this, p.chance, 1, 100, 5, "%", v -> p.chance = v));
+            }
         }
-        return box;
+        ed.addView(Ui.caption(this, p.slide ? "Slide time" : "Press time"));
+        ed.addView(new Ui.NumField(this, p.press, 0, 59000, 10, "ms", v -> p.press = v));
+        ed.addView(Ui.hint(this, p.slide ? "0 = " + Store.SLIDE_MS + " ms." : "0 = the press time of the Click tab. Use 500 or more to hold."));
+        if (!joins && Build.VERSION.SDK_INT >= 30) {
+            ed.addView(Ui.caption(this, "Picture"));
+            ed.addView(Ui.seg(this, new String[] { "Off", "Find it", "If seen", "If not" }, p.look, v -> {
+                p.look = v;
+                if (v != Taps.NO_PICTURE && p.pic == null) pickPicture(pic -> p.pic = pic);
+                keepScrollAndShow();
+            }));
+            if (p.look != Taps.NO_PICTURE) {
+                ed.addView(Ui.hint(this, p.look == Taps.TAP_PICTURE ? "Taps the picture wherever it is on the screen." : p.look == Taps.IF_SEEN ? "Taps this spot only when the picture is on the screen." : "Taps this spot only when the picture is not on the screen."));
+                LinearLayout row = picHead(p.pic, false, p.pic == null ? "No picture yet" : p.pic.name, "Tap to change it");
+                row.setOnClickListener(Ui.haptic(v -> pickPicture(pic -> p.pic = pic)));
+                ed.addView(row, Ui.gapTop(6));
+                ed.addView(Ui.caption(this, "Keep looking for"));
+                ed.addView(new Ui.NumField(this, p.lookMs, 0, 3600000, 500, "ms", v -> p.lookMs = v));
+                ed.addView(Ui.hint(this, "0 = look once. After that, this spot is left out this time. The others on their own clock go on meanwhile."));
+            }
+        }
+        ed.addView(Ui.buttonRow(this,
+                Ui.button(this, "Name", v -> ask("Name this spot", p.name, true, t -> { p.name = t; keepScrollAndShow(); })),
+                Ui.button(this, "Duplicate", v -> { s.spots.add(i + 1, p.copy()); openSpot = i + 1; keepScrollAndShow(); })), Ui.gapTop(12));
+        ed.addView(Ui.buttonRow(this,
+                Ui.button(this, "↑ Up", v -> { moveItem(s.spots, i, -1); openSpot = Math.max(0, i - 1); keepScrollAndShow(); }),
+                Ui.button(this, "↓ Down", v -> { moveItem(s.spots, i, 1); openSpot = Math.min(s.spots.size() - 1, i + 1); keepScrollAndShow(); }),
+                Ui.dangerButton(this, "Delete", v -> { s.spots.remove(i); openSpot = -1; keepScrollAndShow(); })), Ui.gapTop(8));
+        return ed;
+    }
+
+    /** Draws a spot's slide over your game. */
+    private void pickSlide(final Store.Spot p) {
+        if (!goPick()) return;
+        final ClickService svc = ClickService.instance;
+        svc.pick(PickerView.SWIPE, new java.util.ArrayList<>(), "Draw the slide with your finger, from start to end.", pts -> {
+            if (pts.size() < 2) return;
+            p.slide = true;
+            p.x = pts.get(0)[0]; p.y = pts.get(0)[1]; p.x2 = pts.get(1)[0]; p.y2 = pts.get(1)[1];
+            s.save(this);
+            svc.openApp(TAB_SEQUENCE);
+        });
     }
 
     private static <T> void moveItem(List<T> list, int i, int d) {
@@ -1301,7 +1531,9 @@ public final class MainActivity extends Activity implements Engine.Listener {
         return d;
     }
 
-    private void ask(String title, String initial, TextCb cb) {
+    private void ask(String title, String initial, TextCb cb) { ask(title, initial, false, cb); }
+
+    private void ask(String title, String initial, boolean mayBeEmpty, TextCb cb) {
         LinearLayout c = Ui.cardBox(this, title);
         c.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 18));
         final EditText e = new EditText(this);
@@ -1317,7 +1549,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         final Dialog d = dialog(c);
         c.addView(Ui.buttonRow(this, Ui.button(this, "Cancel", v -> d.dismiss()), Ui.accentButton(this, "OK", v -> {
             String t = e.getText().toString().trim();
-            if (!t.isEmpty()) cb.on(t);
+            if (mayBeEmpty || !t.isEmpty()) cb.on(t);
             d.dismiss();
         })), Ui.gapTop(14));
         d.show();

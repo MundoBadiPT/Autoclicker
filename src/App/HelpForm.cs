@@ -39,7 +39,10 @@ namespace AC
             new Sec { Glyph = "list", Title = "Sequence tab", Lines = new[] {
                 "Spots clicked in order. Add one with F8 over a spot, or record your clicks. Each point keeps a small picture of its spot.",
                 "A point can click, press a key, drag or scroll. Double-click its name for options: random wait, every N rounds, chance, spread, wait for a color.",
-                "Groups (Ctrl+G) play points together, several times or every N rounds. Order: in order, shuffle, ping-pong or reverse. Speed changes every wait at once.",
+                "When it plays: in its turn, once at the start, once at the end, or alongside, at the same time as the round and in its own rhythm.",
+                "Follow its picture: the point finds its button again when it moved. It can also only play if a color shows, or if it doesn't.",
+                "Groups (Ctrl+G) play points together, several times, every N rounds or until a color shows. They can shuffle, pick one, take turns, or hold a key meanwhile.",
+                "Big editor: Rehearse shows a run without clicking, Report says how the last run went, and Ready-made has 8 sequences to start from.",
                 "Ctrl+Z undoes. The picker on top keeps several sequences. Big editor: the map and points side by side; drag a point on the map to move it.",
                 "Right-click a point to test it, play from there, or make a group. ... copies a sequence code or turns it into a macro." } },
             new Sec { Glyph = "image", Title = "Image tab", Lines = new[] {

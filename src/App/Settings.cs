@@ -26,7 +26,7 @@ namespace AC
         public int Every = 1;      // only on every Nth round (rounds N, 2N, 3N...)
         public int Chance = 100;   // only this % of the time
         public int Spread;         // clicks a random spot up to this many pixels away
-        public int ColorMode;      // 0 off, 1 wait until the spot is Color, 2 wait until it changes from Color
+        public int ColorMode;      // 0 off, 1 wait until the spot is Color, 2 wait until it changes from Color, 3 only if it is Color now, 4 only if it isn't (a group: 1 and 2 play it again and again until then)
         public int Color;          // RGB
         public int ColorWait = 5000;   // give up after this long (0 = wait forever)
         public int ColorMiss;      // when it gives up: 0 skip the point, 1 click anyway, 2 stop the run, 3 start the next round
@@ -37,10 +37,24 @@ namespace AC
         // ---- v1.53 ----
         public int EverySec;       // own clock: at most once every so many seconds (0 = off)
         public string Text = "";   // Kind 5: what it types. Kind 6: the name of the sequence it plays
+        // ---- v1.54 ---- (a group also uses Vk and Mods: the key it holds down while it plays)
+        public int When;           // 0 every round, in its turn, 1 once at the start, 2 once at the end, 3 alongside: over and over, at the same time as the rest
+        public int Play;           // a group: 0 all its points, 1 all of them shuffled, 2 one at random, 3 the next one each time
+        public int Find;           // look for its picture first and click there: 0 off, up to this many px around the spot, -1 the whole screen
+        public int FindWait = 2000;    // ... keep looking this long (ms)
+        public int FindMiss;       // ... when it isn't there: 0 skip the point, 1 click the old spot
+        public bool EyeOn;         // the color to watch is at EyeX, EyeY instead of at the point
+        public int EyeX, EyeY;
 
         public bool IsGroup { get { return Kind == 4; } }
         /// <summary>It's at a spot on screen (a group, a key, a text or another sequence isn't).</summary>
         public bool HasSpot { get { return Kind == 0 || Kind == 2 || Kind == 3; } }
+        /// <summary>Where it watches for its color.</summary>
+        public System.Drawing.Point Eye { get { return EyeOn || IsGroup ? new System.Drawing.Point(EyeX, EyeY) : new System.Drawing.Point(X, Y); } }
+        /// <summary>It looks for its picture before it clicks.</summary>
+        public bool Finds { get { return Find != 0 && HasSpot && !string.IsNullOrEmpty(Pic); } }
+        /// <summary>A group that holds a key down while it plays.</summary>
+        public bool Holds { get { return IsGroup && (Vk > 0 || Mods != 0); } }
 
         public ClickPoint Clone()
         {
@@ -50,23 +64,28 @@ namespace AC
         /// <summary>
         /// Saved as x,y,button,wait (all that versions before 1.17 read) then times,style,hold,off,name (1.17),
         /// then kind,vk,mods,x2,y2,count,waitMax,every,chance,spread,colorMode,color,colorWait,colorMiss,colorTol,realOff,folded,pic,grouped (1.38),
-        /// then everySec,text,kind,off (1.53; kinds older versions don't know are a key point that's off for them).
+        /// then everySec,text,kind,off (1.53; kinds older versions don't know are a key point that's off for them),
+        /// then when,play,find,findWait,findMiss,eyeOn,eyeX,eyeY,colorMode,off (1.54; start, end and alongside parts are off for older versions).
         /// Older versions ignore the rest, so a session saved here still opens there. Points they can't do
         /// (keys, drags, scrolls, groups) are saved as off for them, and the real on/off comes later.
         /// </summary>
         public string Save()
         {
-            bool oldOff = Off || Kind != 0;
+            bool ultra = When != 0 || Play != 0 || Find != 0 || EyeOn || ColorMode > 2 || (IsGroup && ColorMode > 0);
+            int offBefore = Off || When != 0 ? 1 : 0;   // versions before 1.54 would play it in its turn, every round
+            bool oldOff = offBefore == 1 || Kind != 0;
             var s = X + "," + Y + "," + Button + "," + ExtraMs + "," + Times + "," + Style + "," + HoldMs + "," + (oldOff ? 1 : 0) + ","
                 + Convert.ToBase64String(Encoding.UTF8.GetBytes(Name ?? ""));
-            bool plain = Kind == 0 && WaitMax <= ExtraMs && Every <= 1 && Chance >= 100 && Spread == 0 && ColorMode == 0 && string.IsNullOrEmpty(Pic) && !Grouped && EverySec == 0;
+            bool plain = Kind == 0 && WaitMax <= ExtraMs && Every <= 1 && Chance >= 100 && Spread == 0 && ColorMode == 0 && string.IsNullOrEmpty(Pic) && !Grouped && EverySec == 0 && !ultra;
             if (plain) return s;   // nothing new: keep the line as short as before
             bool newKind = Kind > 4;
             s += "," + (newKind ? 1 : Kind) + "," + Vk + "," + Mods + "," + X2 + "," + Y2 + "," + Count + "," + WaitMax + "," + Every + "," + Chance + "," + Spread
-                + "," + ColorMode + "," + Color + "," + ColorWait + "," + ColorMiss + "," + ColorTol + "," + (Off || newKind ? 1 : 0) + "," + (Folded ? 1 : 0)
+                + "," + (ColorMode > 2 || EyeOn || IsGroup ? 0 : ColorMode) + "," + Color + "," + ColorWait + "," + ColorMiss + "," + ColorTol + "," + (offBefore == 1 || newKind ? 1 : 0) + "," + (Folded ? 1 : 0)
                 + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(Pic ?? "")) + "," + (Grouped ? 1 : 0);
-            if (!newKind && EverySec == 0) return s;
-            return s + "," + EverySec + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(Text ?? "")) + "," + Kind + "," + (Off ? 1 : 0);
+            if (!newKind && EverySec == 0 && !ultra) return s;
+            s += "," + EverySec + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(Text ?? "")) + "," + Kind + "," + offBefore;
+            if (!ultra) return s;
+            return s + "," + When + "," + Play + "," + Find + "," + FindWait + "," + FindMiss + "," + (EyeOn ? 1 : 0) + "," + EyeX + "," + EyeY + "," + ColorMode + "," + (Off ? 1 : 0);
         }
     }
 
@@ -1025,6 +1044,18 @@ namespace AC
                         p.Text = B64(f, 29);
                         p.Kind = Math.Max(0, Math.Min(6, num(30, 0)));
                         p.Off = num(31, 0) == 1;
+                    }
+                    if (f.Length > 41)
+                    {
+                        p.When = Math.Max(0, Math.Min(3, num(32, 0)));
+                        p.Play = p.Kind == 4 ? Math.Max(0, Math.Min(3, num(33, 0))) : 0;
+                        p.Find = Math.Max(-1, Math.Min(5000, num(34, 0)));
+                        p.FindWait = Math.Max(0, Math.Min(3600000, num(35, 2000)));
+                        p.FindMiss = Math.Max(0, Math.Min(1, num(36, 0)));
+                        p.EyeOn = num(37, 0) == 1;
+                        p.EyeX = num(38, 0); p.EyeY = num(39, 0);
+                        p.ColorMode = Math.Max(0, Math.Min(4, num(40, 0)));
+                        p.Off = num(41, 0) == 1;
                     }
                     p.Grouped = num(27, 0) == 1 && p.Kind != 4;
                     if (p.Kind == 4) p.Times = Math.Max(1, Math.Min(1000, times));
