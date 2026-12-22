@@ -1314,13 +1314,14 @@ namespace AC
             }
 
             var wr = At(pg, new Card { Title = "WHILE RUNNING" }, 0, 1102 + slotRows, 472, 390, Theme.Bg);
-            wr.Add(new InfoLabel { Title = "Pause when another app is in front", Sub = "Alt-tab away and it waits. Come back and it continues." }, 16, 34, 380, 40);
+            wr.Add(new InfoLabel { Title = "Pause when another app is in front", Sub = "Off: it keeps clicking everywhere, the desktop too." }, 16, 34, 380, 40);
             tglAway = wr.Add(new ToggleSwitch(), 412, 42, 44, 24);
             wr.Add(new InfoLabel { Title = "Status badge on top of the game", Sub = "Shows the step, round or count while it runs." }, 16, 78, 380, 40);
             tglOverlay = wr.Add(new ToggleSwitch(), 412, 86, 44, 24);
             wr.Add(new TextLabel { Text = "Badge position", TextFont = Theme.F(12.5f), Color = Theme.Muted }, 16, 126, 150, 30);
             segOverlayPos = wr.Add(new Segmented("Top left", "Top middle", "Top right") { FontPx = 11.5f }, 176, 124, 280, 32);
             tglAway.Changed += (s, e) => SetPauseAway(tglAway.Checked);
+            tips.SetToolTip(tglAway, "On: alt-tab away and it waits. Come back and it continues.");
             tglOverlay.Changed += (s, e) => { cfg.Overlay = tglOverlay.Checked; segOverlayPos.Locked = !cfg.Overlay; cfg.Save(); };
             segOverlayPos.Changed += (s, e) => { cfg.OverlayPos = segOverlayPos.SelectedIndex; cfg.Save(); };
             tips.SetToolTip(tglOverlay, "Works in windowed and borderless games. Exclusive fullscreen hides it.");
@@ -1332,10 +1333,10 @@ namespace AC
             tglRapidGuard = wr.Add(new ToggleSwitch(), 412, 218, 44, 24);
             tglRapidGuard.Changed += (s, e) => { cfg.RapidGuard = tglRapidGuard.Checked; cfg.Save(); };
             tips.SetToolTip(tglRapidGuard, "Keeps super fast macros from flooding Windows and freezing the app or the game. A step that goes wrong is skipped (5 in a row stop the run). Turn off only if you need more than 200 clicks a second.");
-            wr.Add(new InfoLabel { Title = "Stop when the game closes", Sub = "If the game quits or crashes, the run stops too." }, 16, 254, 380, 40);
+            wr.Add(new InfoLabel { Title = "Stop when the game closes", Sub = "Off: it keeps going when a window closes." }, 16, 254, 380, 40);
             tglGameClosed = wr.Add(new ToggleSwitch(), 412, 262, 44, 24);
             tglGameClosed.Changed += (s, e) => { cfg.StopGameClosed = tglGameClosed.Checked; cfg.Save(); };
-            tips.SetToolTip(tglGameClosed, "Watches the window the run works in (the one in front once it starts).");
+            tips.SetToolTip(tglGameClosed, "On: if the game quits or crashes, the run stops too. It watches the window that is in front once the run starts, or your linked game when it clicks in the background.");
             wr.Add(new InfoLabel { Title = "Pause when I use the mouse", Sub = "Move the mouse yourself and it waits. Let go and it goes on." }, 16, 298, 380, 40);
             tglTouch = wr.Add(new ToggleSwitch(), 412, 306, 44, 24);
             tglTouch.Changed += (s, e) => { cfg.PauseOnTouch = tglTouch.Checked; cfg.Save(); };
@@ -2835,7 +2836,7 @@ namespace AC
             stepSpeedM.SetRange(0.25, 4);
             stepSpeedM.StepFn = v => 0.25;
             tips.SetToolTip(stepSpeedM, "2 = twice as fast, 0.5 = half speed. Changes every wait and hold; key taps stay the same.");
-            tips.SetToolTip(tglAwayK, "If you switch to another app, the run waits until your game is in front again. Works in every mode.");
+            tips.SetToolTip(tglAwayK, "On: if you switch to another app, the run waits until your game is in front again. Off: it works everywhere, the desktop too.");
             tglAwayK.Changed += (s, e) => SetPauseAway(tglAwayK.Checked);
             tglRecMouse.Changed += (s, e) => { cfg.RecordMouse = tglRecMouse.Checked; cfg.Save(); };
             tips.SetToolTip(tglRecMouse, "Off: Record only records keys");
@@ -6116,7 +6117,7 @@ namespace AC
                 status = segMode.SelectedIndex == 0 ? "Move your mouse to where it should click" : "Starting...";
             else if (running && ClickEngine.AwayPaused)
             {
-                status = "Paused: your game isn't in front. Switch back to continue.";
+                status = "Paused: your game isn't in front. Settings can turn this off.";
                 sc = Color.FromArgb(255, 196, 77);
             }
             else if (running && ClickEngine.BreakMsLeft >= 0)

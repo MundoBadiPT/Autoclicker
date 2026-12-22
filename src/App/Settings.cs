@@ -637,7 +637,7 @@ namespace AC
         public string StopImg = "";
         public double MacroGapMs = 0;
         public double MacroSpeed = 1;
-        public bool PauseAway = true, Overlay = true;
+        public bool PauseAway, Overlay = true;   // PauseAway: only click while the same window stays in front (off: it works everywhere)
         public int OverlayPos = 1;          // 0 top left, 1 top middle, 2 top right
         public int Accent;                  // accent colors
         public const int IconMatch = SavedLook.IconMatch, IconOwn = SavedLook.IconOwn;
@@ -656,7 +656,7 @@ namespace AC
         public bool AutoLoad = true;
         public bool AutoUpdate = true;
         public int UpdateEvery;                   // 0 every 30 min, 1 hourly, 2 daily, 3 never
-        public bool StopGameClosed = true;
+        public bool StopGameClosed;               // stop when the window it started in closes
         public int ThemeAuto;                     // 0 my pick, 1 follow Windows light/dark, 2 light by day (7:00-19:00)
         public string LastUpdateCheck = "";       // UTC time of the last update check
         public int UiZoom = 100;                  // app size (zoom) in percent: Ctrl + scroll or Settings
@@ -817,14 +817,15 @@ namespace AC
                     case "stopImgOn": StopImgOn = v == "1"; break;
                     case "stopImg": StopImg = v; break;
                     case "updateEvery": if (isInt) { UpdateEvery = Math.Max(0, Math.Min(3, n)); sawUpdateEvery = true; } break;
-                    case "stopGameClosed": StopGameClosed = v == "1"; break;
+                    case "stopWithWindow": StopGameClosed = v == "1"; break;
                     case "themeAuto": if (isInt) ThemeAuto = Math.Max(0, Math.Min(2, n)); break;
                     case "lastUpdateCheck": LastUpdateCheck = v; break;
                     case "uiZoom": if (isInt) { UiZoom = Math.Max(ZoomMin, Math.Min(ZoomMax, n)); sawZoom = true; } break;
                     case "uiScale": if (isInt && !sawZoom) UiZoom = new[] { 100, 115, 130 }[Math.Max(0, Math.Min(2, n))]; break;   // older Normal / Large / Larger
                     case "macroGap": if (isDbl && d >= 0) MacroGapMs = d; break;
                     case "macroSpeed": if (isDbl && d >= 0.1 && d <= 10) MacroSpeed = d; break;
-                    case "pauseAway": PauseAway = v == "1"; break;
+                    // "pauseAway" and "stopGameClosed" (before 1.55.1) aren't read: they were on for everybody, and stopped runs on the desktop
+                    case "onlyInFront": PauseAway = v == "1"; break;
                     case "flowMini": FlowMini = v == "1"; break;
                     case "flowCompact": FlowCompact = v == "1"; break;
                     case "flowVertical": FlowVertical = v == "1"; break;
@@ -1267,11 +1268,11 @@ namespace AC
                     "tab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     
-                    "pauseAway=" + (PauseAway ? 1 : 0), "flowMini=" + (FlowMini ? 1 : 0), "flowCompact=" + (FlowCompact ? 1 : 0), "flowVertical=" + (FlowVertical ? 1 : 0), "flowSnap=" + (FlowSnap ? 1 : 0), "flowPics=" + (FlowPics ? 1 : 0), "flowReplay=" + (FlowReplay ? 1 : 0), "flowScreen=" + (FlowScreen ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
+                    "onlyInFront=" + (PauseAway ? 1 : 0), "flowMini=" + (FlowMini ? 1 : 0), "flowCompact=" + (FlowCompact ? 1 : 0), "flowVertical=" + (FlowVertical ? 1 : 0), "flowSnap=" + (FlowSnap ? 1 : 0), "flowPics=" + (FlowPics ? 1 : 0), "flowReplay=" + (FlowReplay ? 1 : 0), "flowScreen=" + (FlowScreen ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
                     "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion, "bgCheck=" + (BgCheck ? 1 : 0), "bgNotified=" + BgNotified,
-                    "stopGameClosed=" + (StopGameClosed ? 1 : 0), "themeAuto=" + ThemeAuto, "uiZoom=" + UiZoom, "lastUpdateCheck=" + LastUpdateCheck,
+                    "stopWithWindow=" + (StopGameClosed ? 1 : 0), "themeAuto=" + ThemeAuto, "uiZoom=" + UiZoom, "lastUpdateCheck=" + LastUpdateCheck,
                     "statClicks=" + StatClicks, "statMs=" + StatMs, "statFinds=" + StatFinds, "statRuns=" + StatRuns,
                     "statSince=" + StatSince
                 });
