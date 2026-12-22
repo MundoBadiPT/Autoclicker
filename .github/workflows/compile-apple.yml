@@ -1,0 +1,27 @@
+name: Compile the Apple apps (temporary)
+on:
+  push:
+    branches: [test/apple-compile]
+concurrency:
+  group: compile-apple-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  go:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version; sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1)" || true; xcodebuild -version
+      - name: Mac
+        working-directory: apple
+        run: xcodebuild build-for-testing -project Autoclicker.xcodeproj -scheme "Autoclicker Mac" -destination "platform=macOS" -derivedDataPath build -quiet 2>&1 | grep -E "error|warning: (unused|var|init)|BUILD" | sort -u | head -80
+      - name: iPhone
+        working-directory: apple
+        run: xcodebuild build-for-testing -project Autoclicker.xcodeproj -scheme "Autoclicker iPhone" -destination "generic/platform=iOS Simulator" -derivedDataPath build -quiet 2>&1 | grep -E "error|BUILD" | sort -u | head -80
+      - name: Checks of the logic
+        working-directory: apple
+        run: xcodebuild test-without-building -project Autoclicker.xcodeproj -scheme "Autoclicker Mac" -destination "platform=macOS" -derivedDataPath build -only-testing:Tests 2>&1 | grep -E "error|failed|Executed|TEST" | head -60
