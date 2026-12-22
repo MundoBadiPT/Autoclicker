@@ -7,3 +7,14 @@ ftest/
 preview/
 sample/look*.png
 tools/patch_*.py
+
+# Mac and iPhone builds
+apple/build/
+apple/dmg/
+apple/ipa/
+apple/out/
+apple/pictures/
+xcuserdata/
+apple/drive
+apple/exported/
+apple/p.jpg

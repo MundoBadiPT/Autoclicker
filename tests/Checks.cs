@@ -126,6 +126,8 @@ namespace AC
                 FlowGraph.Build(st, null);
                 FlowForecast.Run(st.ToArray(), O());
             }
+            Ok(UpdateForm.SkipDownloadLine("## Autoclicker 1.5\n\n**Download `Autoclicker-Setup.exe` below and run it.**\n\n### New\n- a") == "### New\n- a", "the download line of older notes is left out");
+            Ok(UpdateForm.SkipDownloadLine("## New look\n- a\n\n### More\n- b") == "## New look\n- a\n\n### More\n- b", "newer notes are shown whole");
             List<MacroStep> s; string e;
             foreach (var c in FlowTyping.Commands) Ok(FlowTyping.TryRead(c.Key, out s, out e), "command \"" + c.Key + "\": " + e);
             foreach (var t in new[] { "E|press", "ctrl+c|press", "500ms|wait", "300-600|wait", "50|wait", "5|press", "click 400 300|click", "F5|press", "loop 5; click left; 100ms|loop" })
