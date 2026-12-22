@@ -226,7 +226,7 @@ namespace AC
         void ComboKey(int vk)
         {
             var q = AllSeqs().FirstOrDefault(x => x.More.Key == vk);
-            if (q == null || recording || (vk >= 0x20 && vk < 0x5B && Form.ActiveForm != null && (TypingInTextBox() || Form.ActiveForm != this && Form.ActiveForm.ActiveControl is TextBoxBase))) return;   // you're typing it
+            if (q == null || recording || picking || (vk >= 0x20 && vk < 0x5B && Form.ActiveForm != null && (TypingInTextBox() || Form.ActiveForm != this && Form.ActiveForm.ActiveControl is TextBoxBase))) return;   // you're typing it
             if (SeqModel.PointCount(q.Points) == 0) { Flash("\"" + q.Name + "\" has no points yet"); return; }
             if (!ClickEngine.IsRunning) { comboNext = q; StartClicking(0); return; }
             if (comboRun != null) return;   // it's at it already

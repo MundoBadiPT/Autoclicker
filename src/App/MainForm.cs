@@ -5179,6 +5179,7 @@ namespace AC
         /// <summary>Records a macro, or (points) your clicks for the sequence.</summary>
         void ToggleRecord(bool points)
         {
+            if (stage != null) stage.Close();
             if (recording) { StopRecording(); return; }
             if (ClickEngine.IsRunning) return;
             CancelStepCapture();
@@ -6213,6 +6214,7 @@ namespace AC
             UpdateSeqLive(running && seq, wait);
             UpdateClickLive(running, wait);
             CheckHoldKey(false);
+            if (stage != null && !stage.Shows(cfg.Points)) stage.Close();   // another sequence or session was opened with a key
             TrackSeqUndo();
             int activeStep = running && runMacro && runSlot == cfg.CurSlot && wait == 0 ? ClickEngine.CurrentPoint : -1;
             if (activeStep != lastActiveStep)

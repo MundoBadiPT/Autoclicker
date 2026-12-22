@@ -252,6 +252,7 @@ namespace AC
         void RebuildPoints()
         {
             pointList.SetRows(MakePointRows());
+            if (stage != null) stage.Renew();   // a point was added with a key
             if (bigMap != null && !bigMap.IsDisposed) bigMap.List.SetRows(MakePointRows());
             lastActive = -1;
             UpdatePointsInfo();
