@@ -9,6 +9,13 @@ Notes for the people who run this repository.
 3. Push to `main`. GitHub Actions builds `Autoclicker-Setup.exe` and `Autoclicker-Portable.exe` and publishes the release (only if that version has no release yet).
 4. Installed copies see it at their next check and offer the update.
 
+## Publish a Mac and iPhone update
+
+1. Raise `MARKETING_VERSION`, and add 1 to `CURRENT_PROJECT_VERSION`, in `apple/Version.xcconfig`.
+2. Push to `main`. CI publishes one `mac-vX.Y.Z` release with both apps, and copies them onto the latest Windows release.
+
+No Mac needed: GitHub's Macs build and test it. See [apple/README.md](https://github.com/MundoBadiPT/Autoclicker/blob/main/apple/README.md).
+
 ## Publish an Android update
 
 1. Raise `versionName` and add 1 to `versionCode` in `android/version.properties`.
