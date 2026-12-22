@@ -371,7 +371,7 @@ private struct SequenceView: View {
             }
         }
         Card("THE WHOLE SEQUENCE") {
-            Row("Order") { Choice($model.sequence.order, [(.inOrder, "In order"), (.shuffle, "Shuffle"), (.thereAndBack, "There and back"), (.oneOfThem, "Any one")]).frame(maxWidth: 380) }
+            Row("Order") { Choice($model.sequence.order, [(.inOrder, "In order"), (.shuffle, "Shuffle"), (.thereAndBack, "Bounce"), (.oneOfThem, "Any one")]).frame(maxWidth: 380) }
             Row("Speed") { Choice($model.sequence.speed, [(0.5, "0.5x"), (1, "1x"), (2, "2x"), (4, "4x")]).frame(width: 260) }
             Row("Wait between rounds") { Number("Wait between rounds", $model.sequence.gap, 0...86_400_000, step: 100, unit: "ms").frame(width: 170) }
             Row("Spread", note: "Lands up to this far from each spot") { Number("Spread", $model.sequence.spread, 0...500, unit: "px").frame(width: 170) }
