@@ -1,0 +1,4 @@
+# People whose vote counts as "Verified" in the Gallery: one GitHub login per line.
+# A macro is Verified when at least one of them gave it a thumbs up and none gave it a thumbs down.
+# Add or remove people here; the Gallery shows the change within the hour.
+MundoBadiPT

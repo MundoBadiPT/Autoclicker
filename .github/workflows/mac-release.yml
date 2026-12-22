@@ -1,0 +1,50 @@
+name: Release the tested Mac and iPhone build (temporary)
+
+# GitHub had no free Mac for the build on main (run 51133334579, two tries). This publishes the files that run 51055121189
+# built and tested from exactly the same apple/ folder. Never merge this branch.
+on:
+  push:
+    branches: [test/apple-release]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED: 172a8aff28c053cb2e89540a4bbf7d31a78be2ac
+      MERGED: 80072a02beeff90cb9d37f7f4eb1b8cc0a6fc284
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Check that it is the same code, and that the tests passed
+        run: |
+          test "$(gh api repos/$GH_REPO/actions/runs/51055121189 --jq '.head_sha + " " + .conclusion')" = "$TESTED success"
+          git fetch -q origin "$TESTED"
+          A=$(git rev-parse "$TESTED:apple"); echo "$A"
+          test "$A" = "$(git rev-parse "$MERGED:apple")"
+          test "$A" = "$(git rev-parse "HEAD:apple")"
+      - name: Release
+        run: |
+          VER=$(grep -oP '^MARKETING_VERSION = \K[0-9.]+' apple/Version.xcconfig); TAG="mac-v$VER"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG is already released"; exit 0; fi
+          gh run download 51055121189 -n mac -D out
+          gh run download 51055121189 -n iphone -D out
+          (cd out && sha256sum *)
+          (cd out && sha256sum -c <<'S'
+          82109cd97fcb025205fcfcbcf735aa3a37df6adbb5fbceb05b2a15b64fc088f3  Autoclicker-Mac.dmg
+          ec81a31c8176d64a60043d6b2d1e6d4ab9327413e7a73aba7a6836e1d8b39d2d  Autoclicker-iPhone.ipa
+          S
+          )
+          { cat "release-notes/$TAG.md"; echo; echo "---"; echo
+            echo "**Check your download** (SHA-256):"; echo
+            (cd out && sha256sum Autoclicker-Mac.dmg Autoclicker-iPhone.ipa | sed 's/^\([0-9a-f]*\) *\(.*\)$/- `\2`: `\1`/'); } > /tmp/notes.md
+          gh release create "$TAG" out/Autoclicker-Mac.dmg out/Autoclicker-iPhone.ipa --target "$MERGED" --latest=false \
+            --title "Autoclicker for Mac and iPhone $VER" --notes-file /tmp/notes.md
+          LATEST=$(gh release view --json tagName --jq .tagName)
+          echo "Latest: $LATEST"
+          gh release upload "$LATEST" out/Autoclicker-Mac.dmg out/Autoclicker-iPhone.ipa --clobber

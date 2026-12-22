@@ -1,0 +1,72 @@
+name: Add shared macros to the Gallery
+
+# A macro shared from the app (Sessions > Gallery > Share yours) arrives as an issue made from the
+# "Share a macro" form. This puts it in the Gallery (docs/macros: the app's Gallery and the website's
+# Shared macros page) and closes the issue:
+#   - right away when the repository owner shared it,
+#   - for anyone else, when a maintainer adds the "gallery: approved" label after checking it.
+# To update it: the owner edits the issue, or a maintainer removes and adds the label again after
+# checking the new file (an author's own edit is never published by itself). The version goes up, so
+# the app offers the update to people who imported it.
+
+on:
+  issues:
+    types: [opened, edited, labeled, reopened]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: gallery
+  cancel-in-progress: false
+
+jobs:
+  add:
+    if: >-
+      (contains(github.event.issue.body, '### The .acsession file') || contains(github.event.issue.body, '### The Android macro')) &&
+      (github.event.action != 'labeled' || github.event.label.name == 'gallery: approved') &&
+      (github.event.sender.login == github.repository_owner || github.event.action == 'labeled')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Add the macro
+        id: add
+        env:
+          GALLERY_SUMMARY: ${{ runner.temp }}/summary.md
+        run: python3 -I .github/scripts/gallery_add.py
+
+      - name: Publish it
+        if: steps.add.outputs.changed == 'true'
+        env:
+          NUM: ${{ github.event.issue.number }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/macros
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git commit -m "Gallery: add the macro from #$NUM"
+          for i in 1 2 3 4; do git push origin HEAD:main && exit 0; sleep $((i * 5)); git pull --rebase origin main; done
+          exit 1
+
+      - name: Tell the issue and close it
+        if: steps.add.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUM: ${{ github.event.issue.number }}
+          SUMMARY: ${{ runner.temp }}/summary.md
+        run: |
+          printf '%s\n\nIt shows up in the app'"'"'s Gallery in a few minutes. Edit this issue to update it.\n\n**Vote here:** tried it? React to this issue with 👍 if it worked for you, or 👎 if it didn'"'"'t.\n' "$(cat "$SUMMARY")" > "$RUNNER_TEMP/comment.md"
+          gh issue comment "$NUM" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+          gh issue close "$NUM" --repo "$GITHUB_REPOSITORY" --reason completed
+
+      - name: Say what's wrong
+        if: failure() && steps.add.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUM: ${{ github.event.issue.number }}
+          SUMMARY: ${{ runner.temp }}/summary.md
+        run: gh issue comment "$NUM" --repo "$GITHUB_REPOSITORY" --body-file "$SUMMARY"

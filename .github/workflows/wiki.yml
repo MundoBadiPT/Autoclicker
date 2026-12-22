@@ -1,0 +1,38 @@
+name: Publish the Wiki
+
+# Copies the pages in wiki/ to the repository's GitHub Wiki whenever they change on main.
+# The Wiki must have at least one page first (Wiki tab > Create the first page > Save).
+on:
+  push:
+    branches: [main]
+    paths: ['wiki/**', '.github/workflows/wiki.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: wiki
+
+jobs:
+  wiki:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Copy wiki/ to the Wiki
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git clone "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" /tmp/wiki; then
+            echo "::error::The Wiki has no pages yet. Open the Wiki tab, click 'Create the first page', press Save, then run this workflow again (Actions > Publish the Wiki > Run workflow)."
+            exit 1
+          fi
+          # --checksum: a page whose size didn't change (like "1.1" -> "1.3") must still be copied
+          rsync -a --checksum --delete --exclude .git wiki/ /tmp/wiki/
+          cd /tmp/wiki
+          git config user.name "github-actions[bot]"
+          git config user.email "41898729+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "The Wiki is already up to date."; exit 0; fi
+          git commit -m "Update the Wiki from wiki/ (${GITHUB_SHA::7})"
+          git push

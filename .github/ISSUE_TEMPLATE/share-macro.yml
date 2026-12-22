@@ -1,0 +1,38 @@
+name: Share a macro
+description: Send a session or macro for the Shared macros page
+title: "Shared macro: "
+labels: ["shared macro"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing! Export your session in Autoclicker (Sessions > ... > Export) and drop the `.acsession` file in the box below.
+        Please don't share macros that cheat, spam other players or break a game's rules.
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      placeholder: Anti-AFK, Sell loop, Auto rebirth...
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      placeholder: Pet Simulator 99, any Roblox game...
+    validations:
+      required: true
+  - type: textarea
+    id: about
+    attributes:
+      label: What it does
+      description: One or two sentences. Mention anything people need to set up (screen size, keybinds, pictures).
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The .acsession file
+      description: Drag the file here (GitHub attaches it). If GitHub won't take it, zip it first.
+    validations:
+      required: true
