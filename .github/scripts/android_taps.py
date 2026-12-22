@@ -107,9 +107,14 @@ def run(secs, button=False, **data):
     sh('am start -W -n %s/.MainActivity' % P)
     wait_for(lambda: P in focus())
     time.sleep(1.5)   # until it's drawn
-    since = uptime()
-    sh('input tap %d %d' % (W // 2, H - 120 * DPI // 160))   # the Start button
-    time.sleep(1.5)
+    # The Start button. Starting a run hides the app; right after an install, a slow emulator may still show the app's
+    # start picture, and then the press is lost.
+    for again in range(3):
+        since = uptime()
+        sh('input tap %d %d' % (W // 2, H - 120 * DPI // 160))
+        if wait_for(lambda: P + '/' not in focus(), 4): break
+        print('     Start did nothing yet (%s)' % focus().strip())
+    time.sleep(1)
     c = cpu_ms()
     time.sleep(max(0, secs - 1))
     used = (cpu_ms() - c) / max(1, secs - 1) / 10
