@@ -667,7 +667,7 @@ namespace AC
         {
             var s = cfg.Steps[i];
             var cc = System.Globalization.CultureInfo.CurrentCulture;
-            string hint = Places.IsWay(s) ? "How long it may take to arrive once its steps are done, in seconds. Empty = " + Places.ArriveMs / 1000 + "."
+            string hint = Places.IsWay(s) ? "How long it may take to arrive once its steps are done, in seconds. Empty = up to " + Places.ArriveMs / 1000 + ", less once it knows the way is quick."
                         : Places.IsLost(s) ? "How long the screen must be unknown before these steps run, in seconds. Empty = " + Places.LostMs / 1000 + "."
                         : Places.IsGo(s) ? "The longest the whole trip may take, in seconds. Empty = no limit."
                         : "The longest it looks for a place it knows, in seconds. Empty = keep looking.";

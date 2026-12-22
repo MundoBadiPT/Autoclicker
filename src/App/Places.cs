@@ -167,6 +167,17 @@ namespace AC
             public Stat Clone() { return (Stat)MemberwiseClone(); }
         }
 
+        /// <summary>
+        /// How long to wait for a place once its way's steps are done: the way's own limit, else 8 s, or less when it's known
+        /// to be quick (so it doesn't stare at a pop-up).
+        /// </summary>
+        public static int Patience(Way w, int limit, Stat s)
+        {
+            if (w.ByItself) return Math.Max(limit, GoLimit);
+            if (limit > 0) return limit;
+            return s == null || s.Ok == 0 ? ArriveMs : (int)Math.Max(3000, Math.Min(ArriveMs, s.Average * 3));
+        }
+
         /// <summary>What a way costs: its usual time, more when it often fails, much more when it just failed on this trip.</summary>
         public static double Cost(Way w, Stat s, int failedNow)
         {
@@ -506,14 +517,16 @@ namespace AC
             return first;
         }
 
+        const int AgainMs = 2000;   // a way that goes on until it's there has already looked
+
         /// <summary>One step again and again until a place is on the screen.</summary>
         static List<MacroStep> UntilAt(string place, MacroStep step, int gap, int took)
         {
             var l = Logic.NewBlock(BlockType.Until);
             l[0].Text = "at \"" + place + "\"";
-            l[0].Ms = Math.Max(10000, Math.Min(600000, (took / 1000 + 1) * 3000));
+            l[0].Ms = Math.Max(8000, Math.Min(600000, (took / 1000 + 1) * 3000));
             l.Insert(1, step);
-            l.Insert(2, new MacroStep { Kind = StepKind.Wait, Ms = Math.Max(50, gap) });
+            l.Insert(2, new MacroStep { Kind = StepKind.Wait, Ms = Math.Max(50, (gap + 5) / 10 * 10) });
             return l;
         }
 
@@ -568,11 +581,13 @@ namespace AC
                     if (st.Count - has + w.Steps.Count > max) { full = true; continue; }
                     st.RemoveRange(at + 1, has);
                     st.InsertRange(at + 1, w.Steps);
+                    if (w.Again) st[at].Ms = AgainMs;
                     changed++;
                     continue;
                 }
                 if (st.Count + w.Steps.Count + 2 > max) { full = true; continue; }
                 st.AddRange(NewWay(w.From, w.To, w.Steps));
+                if (w.Again) st[st.Count - w.Steps.Count - 2].Ms = AgainMs;
                 added++;
             }
             if (st.Count > 0 && st.Count < max && st.Any(IsPlace) && Logic.Build(st).OnlyActions)

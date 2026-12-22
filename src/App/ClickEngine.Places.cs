@@ -287,7 +287,7 @@ namespace AC
                         else
                         {
                             v.Other = -1;
-                            int wait = w.ByItself ? Math.Max(steps[w.Row].Ms, Places.GoLimit) : steps[w.Row].Ms > 0 ? steps[w.Row].Ms : Places.ArriveMs;
+                            int wait = Places.Patience(w, steps[w.Row].Ms, WayStat(m, w));
                             if (v.Failed) wait = Math.Min(wait, 1500);
                             if (now - v.LookMs < wait)
                             {

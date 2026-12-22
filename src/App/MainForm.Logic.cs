@@ -57,7 +57,7 @@ namespace AC
                             break;
                     }
                     if (r.AddBranches.Count == 0) r.Sentence = Logic.IsGroup(st[o]) ? "end of group " + Logic.GroupName(st[o])
-                                                               : "end of " + Logic.BlockNames[(int)t] + (t == BlockType.Action ? " " + Logic.RowText(st[o]) : "");
+                                                               : "end of " + (Places.IsPlace(st[o]) ? "place" : Places.IsWay(st[o]) ? "way" : Places.IsLost(st[o]) ? "Lost" : Logic.BlockNames[(int)t]) + (t == BlockType.Action && !Places.IsLost(st[o]) ? " " + Logic.RowText(st[o]) : "");
                 }
                 if (s.Kind == StepKind.Branch && Logic.RT(s) == BranchType.Option && o >= 0)
                 {
