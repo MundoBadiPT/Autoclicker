@@ -26,11 +26,11 @@ namespace AC
 
         void BuildSessionExtras(Page pg)
         {
-            btnPlaylist = sesListCard.Add(new PillButton { Text = "Playlist", Icon = "route" }, 160, 6, 80, 24);
+            btnPlaylist = sesListCard.Add(new PillButton { Text = "Playlist", Icon = "route" }, 112, 6, 76, 24);
             btnPlaylist.FontPx = 11f;
             btnPlaylist.Pressed += (s, e) => OpenPlaylist();
             tips.SetToolTip(btnPlaylist, "Run several sessions one after another");
-            btnBin = sesListCard.Add(new PillButton { Text = "Bin", Icon = "trash" }, 246, 6, 52, 24);
+            btnBin = sesListCard.Add(new PillButton { Text = "", Icon = "trash" }, 192, 6, 34, 24);
             btnBin.FontPx = 11f;
             btnBin.Pressed += (s, e) => OpenBin();
             tips.SetToolTip(btnBin, "Recently deleted sessions (kept for 30 days)");
@@ -105,7 +105,7 @@ namespace AC
         {
             if (btnBin == null) return;
             int n = BinFiles().Count;
-            btnBin.Text = n > 0 ? "Bin " + n : "Bin";
+            btnBin.Text = n > 0 ? n.ToString() : "";
             btnBin.Invalidate();
         }
 
