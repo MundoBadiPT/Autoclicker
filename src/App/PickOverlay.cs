@@ -77,13 +77,13 @@ namespace AC
         }
 
         /// <summary>Click several spots in a row; returns them in order. Right-click, Enter or Esc finishes.</summary>
-        public static List<Point> PickMany(IList<Point> existing)
+        public static List<Point> PickMany(IList<Point> existing, string hint = null)
         {
             using (var f = new PickOverlay())
             {
                 f.multi = true;
                 if (existing != null) f.markers.AddRange(existing);
-                f.hint = "Click each spot in order.     Right-click or Esc when done";
+                f.hint = hint ?? "Click each spot in order.     Right-click or Esc when done";
                 f.ShowDialog();
                 return f.added;
             }

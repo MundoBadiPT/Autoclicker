@@ -15,7 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34]
+        include:
+          - { api: 34, what: shots }
+          - { api: 34, what: android_smoke }
+          - { api: 28, what: android_smoke }
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -47,5 +50,4 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           disable-animations: true
           script: |
-            bash .github/scripts/shots.sh
-            true
+            bash .github/scripts/${{ matrix.what }}.sh

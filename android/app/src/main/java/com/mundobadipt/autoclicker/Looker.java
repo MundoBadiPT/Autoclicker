@@ -99,7 +99,10 @@ final class Looker {
     }
 
     /** Takes a screenshot and looks for the pictures, first picture in the list first. */
-    void look(int exact, Seen seen) {
+    void look(int exact, Seen seen) { look(exact, -1, seen); }
+
+    /** The same, but only for this picture (its place in the list; -1: all of them). */
+    void look(int exact, int only, Seen seen) {
         try {
             svc.takeScreenshot(Display.DEFAULT_DISPLAY, workExec, new AccessibilityService.TakeScreenshotCallback() {
                 @Override public void onSuccess(AccessibilityService.ScreenshotResult r) {
@@ -108,7 +111,7 @@ final class Looker {
                     int err = 0;
                     if (shot == null) err = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR;
                     else if (!closed) {
-                        try { hit = search(shot, exact); } catch (RuntimeException | OutOfMemoryError e) { err = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR; }
+                        try { hit = search(shot, exact, only); } catch (RuntimeException | OutOfMemoryError e) { err = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR; }
                         shot.recycle();
                     }
                     final Hit h = hit;
@@ -126,7 +129,7 @@ final class Looker {
      * Pictures are searched at half size on big screens (4 times less work). A picture captured on a screen of
      * another size, or in the other orientation's size, is resized by the short side first (so it fits any screen).
      */
-    private Hit search(Bitmap shot, int exact) {
+    private Hit search(Bitmap shot, int exact, int only) {
         int W = shot.getWidth(), H = shot.getHeight();
         if (tpls == null || W != forW || H != forH) prepare(W, H);
         int f = tplFactor[0];
@@ -140,7 +143,7 @@ final class Looker {
         for (int i = 0; i < tpls.length; i++) {
             if (closed) return null;
             Finder.Tpl t = tpls[i];
-            if (t == null) continue;
+            if (t == null || (only >= 0 && i != only)) continue;
             int[] r = Finder.find(scr, sw, sh, t, exact);
             if (r == null) continue;
             Hit hit = new Hit();

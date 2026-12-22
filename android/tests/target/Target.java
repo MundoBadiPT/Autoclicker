@@ -1,18 +1,92 @@
 package com.mundobadipt.target;
-import android.app.Activity; import android.graphics.*; import android.os.Bundle; import android.os.SystemClock; import android.util.Log; import android.view.*;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.os.Bundle;
+import android.util.Log;
+import android.util.SparseArray;
+import android.view.MotionEvent;
+import android.view.View;
+
+/**
+ * Only for the emulator test: writes every finger it gets to the log (time, x, y, how long it was down, and where it left).
+ * Started with "button", it also shows a button that moves to the next place each time it's tapped.
+ */
 public final class Target extends Activity {
-    long downAt; int x, y;
-    @Override protected void onCreate(Bundle b) { super.onCreate(b); View v = new Farm(this);
-        v.setOnTouchListener((w, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downAt = e.getEventTime(); x = Math.round(e.getRawX()); y = Math.round(e.getRawY()); ((Farm) w).hit(x, y); }
-            else if (e.getActionMasked() == MotionEvent.ACTION_UP) Log.i("TapTarget", "tap " + downAt + " " + x + " " + y + " " + (e.getEventTime() - downAt)); return true; });
-        setContentView(v); }
-    static final class Farm extends View {
-        final long[] at = new long[600]; int n; final Paint p = new Paint(3); static final int T = 135;
-        Farm(Activity a) { super(a); }
-        void hit(int x, int y) { int i = y / T * 8 + x / T; if (i < 600) at[i] = SystemClock.uptimeMillis(); n++; invalidate(); }
-        @Override protected void onDraw(Canvas c) { c.drawColor(0xFF26462C); long now = SystemClock.uptimeMillis();
-            for (int r = 1; r * T < getHeight() - T; r++) for (int k = 0; k < 8; k++) { int i = r * 8 + k; long a = at[i] == 0 ? 99999 : now - at[i]; float x = k * T, y = r * T; p.setColor(a < 420 ? 0xFF78E678 : 0xFF68482E); c.drawRect(x + 5, y + 5, x + T - 5, y + T - 5, p);
-                if (a < 420) { p.setColor(0xFF000000); p.setTextSize(48); p.setFakeBoldText(true); c.drawText("+1", x + 40, y + 84, p); } else { float f = Math.min(1, (a - 420) / 2600f); p.setColor(0xFF46B44B); c.drawCircle(x + T / 2f, y + T / 2f, 8 + f * 30, p); if (f >= 1) { p.setColor(0xFFF05A50); c.drawCircle(x + T / 2f, y + T / 2f, 12, p); } } }
-            p.setColor(-1); p.setTextSize(50); p.setFakeBoldText(true); c.drawText("Test farm   Harvested: " + n, 40, 118, p); postInvalidateDelayed(33); }
+    private final SparseArray<long[]> down = new SparseArray<>();
+    private boolean button;
+    private int place;
+    static final float[][] PLACES = { { 0.6f, 0.3f }, { 0.8f, 0.55f }, { 0.55f, 0.7f }, { 0.8f, 0.35f } };
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        button = getIntent().getBooleanExtra("button", false);
+        setContentView(new Board(this));
+    }
+
+    private final class Board extends View {
+        private final Paint paint = new Paint();
+
+        Board(Context c) { super(c); setBackgroundColor(0xFF205080); }
+
+        private int size() { return getWidth() / 6; }
+        private int left() { return Math.round(getWidth() * PLACES[place][0]) - size() / 2; }
+        private int top() { return Math.round(getHeight() * PLACES[place][1]) - size() / 2; }
+
+        private final java.util.List<long[]> rings = new java.util.ArrayList<>();
+        private int score;
+
+        @Override protected void onDraw(Canvas c) {
+            long now = android.os.SystemClock.uptimeMillis();
+            paint.setAntiAlias(true); paint.setColor(0xFFFFFFFF); paint.setTextSize(getWidth() / 14f);
+            c.drawText("Chests: " + score, getWidth() / 3f, getHeight() / 9f, paint);
+            for (int i = rings.size() - 1; i >= 0; i--) {
+                float k = (now - rings.get(i)[0]) / 450f;
+                if (k > 1) { rings.remove(i); continue; }
+                paint.setColor(((int) (200 * (1 - k)) << 24) | 0x8FE0FF);
+                c.drawCircle(rings.get(i)[1], rings.get(i)[2], getWidth() * (0.03f + 0.07f * k), paint);
+            }
+            if (!rings.isEmpty()) postInvalidateOnAnimation();
+            if (!button) return;
+            int s = size(), x = left(), y = top();
+            paint.setColor(0xFFFFC020);
+            c.drawRect(x, y, x + s, y + s, paint);
+            paint.setColor(0xFF702010);
+            c.drawRect(x + s / 5f, y + s / 5f, x + s / 2f, y + s / 1.2f, paint);
+            c.drawCircle(x + s * 0.72f, y + s * 0.4f, s * 0.15f, paint);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            int i = e.getActionIndex(), id = e.getPointerId(i);
+            // getRawX(i) needs Android 10: the finger's place on the screen is the view's place plus the place in the view
+            int[] at = new int[2];
+            getLocationOnScreen(at);
+            int x = Math.round(e.getX(i) + at[0]), y = Math.round(e.getY(i) + at[1]);
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    down.put(id, new long[] { e.getEventTime(), x, y }); rings.add(new long[] { e.getEventTime(), x - at[0], y - at[1] }); invalidate();
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_POINTER_UP:
+                    long[] d = down.get(id);
+                    if (d == null) break;
+                    Log.i("TapTarget", "tap " + d[0] + " " + d[1] + " " + d[2] + " " + (e.getEventTime() - d[0]) + " " + x + " " + y);
+                    int s = size();
+                    if (button && e.getX(i) >= left() && e.getY(i) >= top() && e.getX(i) < left() + s && e.getY(i) < top() + s) {
+                        score++; place = (place + 1) % PLACES.length;
+                        invalidate();
+                    }
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    Log.i("TapTarget", "cancel " + e.getDownTime());
+                    break;
+                default:
+                    break;
+            }
+            return true;
+        }
     }
 }

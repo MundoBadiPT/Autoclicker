@@ -206,6 +206,182 @@ namespace AC
             Flash("Mouse travel per round: " + Num(before, "#,##0") + " to " + Num(after, "#,##0") + " pixels (" + Num(100 * (before - after) / before, "0") + "% less). Ctrl+Z undoes it.", 6000);
         }
 
+        // ----- when and how rows play
+
+        void ShowWhenMenu(PointRow row)
+        {
+            var which = PointTargets(row).Where(k => cfg.Points[k].IsGroup == row.P.IsGroup && !cfg.Points[k].Grouped).ToList();
+            if (ClickEngine.IsRunning || which.Count == 0) return;
+            var names = new[] { "In its turn, every round", "Once, at the start of the run", "Once, at the end of the run", "Alongside: over and over, at the same time as the rest" };
+            var m = DarkMenu();
+            for (int k = 0; k < names.Length; k++)
+            {
+                int w = k;
+                AddItem(m, Mark(row.P.When == k) + names[k], () => EditPoints(which, q => q.When = w, new[] { "Plays in its turn", "Plays once, when the run starts", "Plays once, when the rounds or the time are up", "Plays at the same time as the rest" }[w]));
+            }
+            m.Show(row, new Point(row.Width - Theme.S(28), row.Height));
+        }
+
+        void ShowPlayModeMenu(PointRow row)
+        {
+            var which = PointTargets(row).Where(k => cfg.Points[k].IsGroup).ToList();
+            if (ClickEngine.IsRunning || which.Count == 0) return;
+            var names = new[] { "All of them, in order", "All of them, shuffled every time", "One of them, picked at random", "One of them, taking turns" };
+            var m = DarkMenu();
+            for (int k = 0; k < names.Length; k++)
+            {
+                int w = k;
+                AddItem(m, Mark(row.P.Play == k) + names[k], () => EditPoints(which, q => q.Play = w, null));
+            }
+            m.Show(row, new Point(row.Width - Theme.S(28), row.Height));
+        }
+
+        /// <summary>Turns "follow its picture" on or off for one point. It takes a picture first if there's none to follow.</summary>
+        void ToggleFollow(int i)
+        {
+            if (ClickEngine.IsRunning || i < 0 || i >= cfg.Points.Count) return;
+            var p = cfg.Points[i];
+            if (p.Finds) { EditPoints(new List<int> { i }, q => q.Find = 0, "Clicks its spot again"); return; }
+            if (PointPics.LookFor(p.Pic) == null) RetakePictures(new List<int> { i });
+            if (PointPics.LookFor(p.Pic) == null) { Flash("Around this spot it's all one color, so there's nothing to follow. Move the point onto the button's text or icon first.", 6000); return; }
+            EditPoints(new List<int> { i }, q => q.Find = 300, "Looks for its picture up to 300 px around, and clicks it there (Options: how far and how long)");
+        }
+
+        // ----- rehearse and report
+
+        /// <summary>Plays the sequence on time without touching anything. Pressed again (or your Start key), it stops.</summary>
+        void Rehearse()
+        {
+            if (rehearsing && ClickEngine.IsRunning) { ClickEngine.Stop(); return; }
+            if (ClickEngine.IsRunning || recording) return;
+            if (segMode.SelectedIndex != 2) segMode.SelectedIndex = 2;
+            rehearseNext = true;
+            StartClicking(0);
+            ShowRehearsing();
+        }
+
+        void ShowRehearsing()
+        {
+            if (bigMap == null || bigMap.IsDisposed) return;
+            bool on = rehearsing && ClickEngine.IsRunning;
+            bigMap.BtnRehearse.Text = on ? "Stop" : "Rehearse";
+            bigMap.BtnRehearse.Icon = on ? "stop" : "eye";
+            bigMap.BtnRehearse.Primary = on;
+            bigMap.BtnRehearse.Invalidate();
+        }
+
+        void ShowSeqReport()
+        {
+            if (ClickEngine.IsRunning) return;
+            var stats = ClickEngine.SeqStats;
+            if (ranPoints == null || stats.Count == 0) { Flash("No run to report on yet. Press Start, let it play a few rounds, then come back."); return; }
+            bool same = ranSeq == cfg.SeqName && Settings.PointsText(ranPoints) == Settings.PointsText(cfg.Points);
+            long rounds = ClickEngine.Rounds;
+            string head = rounds.ToString("#,##0", CultureInfo.CurrentCulture) + (rounds == 1 ? " round in " : " rounds in ") + SeqModel.Duration(ClickEngine.RunMs)
+                        + (rounds > 0 ? ", about " + SeqModel.Duration((double)ClickEngine.RunMs / rounds) + " each" : "") + (same ? "" : "  ·  you changed the sequence since");
+            using (var f = new SeqReportForm((ranRehearsed ? "Last rehearsal: " : "Last run: ") + ranSeq, ranPoints, stats, rounds, head))
+            {
+                f.GoTo = i => { if (same) FindPoints(new[] { i }); else Flash("The sequence changed since that run"); };
+                f.UseNewSpots = rows =>
+                {
+                    if (!same) { Flash("The sequence changed since that run. Run it again first."); return; }
+                    EditPoints(rows, q =>
+                    {
+                        var st = stats[cfg.Points.IndexOf(q)];
+                        q.X += (int)st.MovedX; q.Y += (int)st.MovedY;
+                        q.X2 += q.Kind == 2 ? (int)st.MovedX : 0; q.Y2 += q.Kind == 2 ? (int)st.MovedY : 0;
+                    }, "Moved " + rows.Count + (rows.Count == 1 ? " point" : " points") + " to where the button is now. Ctrl+Z undoes it.");
+                    ranPoints = null;   // those numbers were for the old spots
+                };
+                f.ShowDialog(Form.ActiveForm == bigMap && bigMap != null ? (IWin32Window)bigMap : this);
+            }
+        }
+
+        // ----- ready-made sequences
+
+        void ShowRecipes()
+        {
+            if (ClickEngine.IsRunning || recording) return;
+            SeqRecipe r; bool asNew;
+            bool big = bigMap != null && !bigMap.IsDisposed && bigMap.Visible;
+            using (var f = new RecipeForm(cfg.SeqName, cfg.Points.Count == 0, cfg.SeqLib.Count < 50))
+            {
+                if (f.ShowDialog(big ? (IWin32Window)bigMap : this) != DialogResult.OK || f.Picked == null) return;
+                r = f.Picked; asNew = f.AsNew;
+            }
+            var got = r.Asks.Length == 0 ? new List<SeqRecipe.Got>() : WithWindowHidden(() =>
+            {
+                if (big) { bigMap.Hide(); Application.DoEvents(); System.Threading.Thread.Sleep(150); }
+                try { return AskSpots(r); }
+                finally { if (big && !bigMap.IsDisposed) bigMap.Show(); }
+            });
+            Action back = () => { if (big && !bigMap.IsDisposed) bigMap.Activate(); };   // the main window came back on top of it
+            if (got == null) { Flash("Nothing added"); back(); return; }
+            var pts = r.Make(got);
+            if (asNew)
+            {
+                cfg.SeqLib.Add(CurrentSeq());
+                LoadSeq(new SavedSeq { Name = UniqueSeqName(r.Name), Points = pts, Speed = 1 });
+            }
+            else
+            {
+                if (cfg.Points.Count + pts.Count > MaxPoints) { Flash("That's the limit (" + MaxPoints + " rows)"); return; }
+                cfg.Points.AddRange(pts);
+                RebuildPoints();
+                pointList.ScrollToEnd();
+            }
+            segMode.SelectedIndex = 2;
+            CollectSettings(); cfg.Save();
+            Flash("\"" + r.Name + "\" is ready with " + SeqModel.PointCount(pts) + " points. " + Settings.KeyName(cfg.HkStart) + " starts it.", 6000);
+            back();
+        }
+
+        /// <summary>Asks for the spots a ready-made sequence needs, one after another. Null if you cancel.</summary>
+        List<SeqRecipe.Got> AskSpots(SeqRecipe r)
+        {
+            var l = new List<SeqRecipe.Got>();
+            Func<Point, string> pic = p => { if (!cfg.PointPictures && !r.Follows) return ""; System.Threading.Thread.Sleep(120); return PointPics.Capture(p); };
+            for (int k = 0; k < r.Asks.Length; k++)
+            {
+                var a = r.Asks[k];
+                var g = new SeqRecipe.Got();
+                string hint = (r.Asks.Length > 1 ? (k + 1) + " of " + r.Asks.Length + ":  " : "") + a.Text + ".     " + (a.Kind == SeqRecipe.Want.Spots ? "Right-click when done" : "Esc to cancel");
+                if (a.First != null)
+                    using (var top = new Form { TopMost = true, ShowInTaskbar = false })
+                        if (MessageBox.Show(top, a.First, r.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return null;
+                if (a.First != null) System.Threading.Thread.Sleep(250);
+                switch (a.Kind)
+                {
+                    case SeqRecipe.Want.Box:
+                    {
+                        Bitmap crop;
+                        var b = PickOverlay.PickRegion(hint, false, out crop);
+                        if (crop != null) crop.Dispose();
+                        if (!b.HasValue) return null;
+                        g.Box = b.Value;
+                        break;
+                    }
+                    case SeqRecipe.Want.Spots:
+                        g.Many = PickOverlay.PickMany(null, hint);
+                        if (g.Many.Count == 0) return null;
+                        foreach (var p in g.Many) g.Pics.Add(pic(p));
+                        break;
+                    default:
+                    {
+                        var p = PickOverlay.Pick(hint);
+                        if (!p.HasValue) return null;
+                        g.At = p.Value;
+                        g.Pic = pic(p.Value);
+                        System.Threading.Thread.Sleep(120);   // the picker is off the screen by then
+                        g.Color = Math.Max(0, ClickEngine.ReadPixel(p.Value.X, p.Value.Y));
+                        break;
+                    }
+                }
+                l.Add(g);
+            }
+            return l;
+        }
+
         // ----- the timeline in the big editor
 
         void UpdateTimeline()
@@ -213,6 +389,7 @@ namespace AC
             if (bigMap == null || bigMap.IsDisposed || bigMap.Timeline.Dragging) return;
             bigMap.Timeline.Locked = ClickEngine.IsRunning;
             bigMap.Timeline.Set(cfg.Points, IntervalMs(), cfg.SeqGapMs, cfg.SeqSpeed);
+            bigMap.FitTimeline();
         }
 
         void SetWaitFromTimeline(int row, int ms)

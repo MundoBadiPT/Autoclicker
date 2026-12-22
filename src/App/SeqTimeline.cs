@@ -11,6 +11,7 @@ namespace AC
     /// One round of the sequence on a time line (in the big editor): a block for what each point does, then its wait.
     /// Drag the end of a wait to change it, click a block to pick its row, scroll to zoom, drag to move along.
     /// While the sequence runs, the piece that's playing lights up and a line moves with it.
+    /// What plays alongside has thinner lanes under the round, and the parts at the start and the end sit before and after it.
     /// </summary>
     class SeqTimeline : SkControl
     {
@@ -28,6 +29,14 @@ namespace AC
         double downFrom;
         int liveRow = -1, liveSeg = -1, liveAt;
         double speed = 1;
+        List<List<TimeSeg>> lanes = new List<List<TimeSeg>>();   // what plays alongside
+        int laneHov = -1;                                        // the lane under the mouse
+        int[] liveSides = new int[0];
+        double roundFrom, roundTo;                               // the round, between the start and the end part
+        const int MaxLanes = 4;
+
+        /// <summary>How many lanes it shows under the round.</summary>
+        public int LaneCount { get { return Math.Min(MaxLanes, lanes.Count); } }
 
         /// <summary>A piece was clicked: its row in the list.</summary>
         public event Action<int> RowClicked;
@@ -48,15 +57,20 @@ namespace AC
             segs = SeqTools.Timeline(points, intervalMs, gapMs, speed, MaxPieces, out more);
             double was = total;
             total = segs.Count == 0 ? 0 : segs[segs.Count - 1].End;
+            roundFrom = 0; roundTo = total;
+            foreach (var g in segs) { if (g.Part == 1) roundFrom = g.End; if (g.Part == 2) { roundTo = g.At; break; } }
+            lanes = SeqTools.SideLanes(points, intervalMs, speed, roundFrom, roundTo, MaxPieces);
+            laneHov = -1;
             if (span <= 0 || span >= was - 0.5 || span > total) { from = 0; span = total; }   // it showed everything: it still does
             from = Math.Max(0, Math.Min(from, total - span));
             hov = -1; drag = -1;
             Invalidate();
         }
 
-        /// <summary>The row that's playing now (-1 = nothing runs).</summary>
-        public void Live(int row)
+        /// <summary>The row that's playing now (-1 = nothing runs), and the ones playing alongside.</summary>
+        public void Live(int row, int[] sides = null)
         {
+            liveSides = row < 0 || sides == null ? new int[0] : sides;
             if (row < 0)
             {
                 if (liveRow >= 0) { liveRow = -1; liveSeg = -1; Invalidate(); }
@@ -80,7 +94,9 @@ namespace AC
 
         // ---- where things are ----
 
-        RectangleF Lane { get { return new RectangleF(Theme.SF(10), Theme.SF(26), Width - Theme.SF(20), Height - Theme.SF(26) - Theme.SF(22)); } }
+        public static readonly int LaneH = 20;
+        RectangleF Lane { get { return new RectangleF(Theme.SF(10), Theme.SF(26), Width - Theme.SF(20), Height - Theme.SF(26) - Theme.SF(22) - LaneCount * Theme.SF(LaneH)); } }
+        RectangleF SideLane(int k) { var l = Lane; return new RectangleF(l.X, l.Bottom + Theme.SF(4) + k * Theme.SF(LaneH), l.Width, Theme.SF(LaneH - 4)); }
         float X(double ms) { var l = Lane; return (float)(l.X + (ms - from) / Math.Max(1, span) * l.Width); }
         double Ms(float x) { var l = Lane; return from + (x - l.X) / Math.Max(1, l.Width) * span; }
 
@@ -96,8 +112,9 @@ namespace AC
 
         void Find(Point p)
         {
-            int was = hov; bool wasEnd = hovEnd;
-            hov = -1; hovEnd = false;
+            int was = hov, wasLane = laneHov; bool wasEnd = hovEnd;
+            hov = -1; hovEnd = false; laneHov = -1;
+            for (int k = 0; k < LaneCount; k++) if (SideLane(k).Contains(p)) laneHov = k;
             var l = Lane;
             if (segs.Count > 0 && p.Y >= l.Y - Theme.SF(4) && p.Y <= l.Bottom + Theme.SF(4))
             {
@@ -111,7 +128,15 @@ namespace AC
                     else if (i + 1 < segs.Count && segs[i + 1].At <= t) hov = i + 1;
                 }
             }
-            if (was != hov || wasEnd != hovEnd) Invalidate();
+            if (was != hov || wasEnd != hovEnd || wasLane != laneHov) Invalidate();
+        }
+
+        /// <summary>The row to pick for a lane: its group, or its point.</summary>
+        int LaneRow(int k)
+        {
+            if (k < 0 || k >= lanes.Count || lanes[k].Count == 0) return -1;
+            int row = lanes[k][0].Row, g = SeqModel.GroupOf(pts, row);
+            return g >= 0 ? g : row;
         }
 
         // ---- the mouse ----
@@ -136,10 +161,10 @@ namespace AC
             }
             base.OnMouseMove(e);
             Find(e.Location);
-            Cursor = hovEnd ? Cursors.SizeWE : hov >= 0 && segs[hov].Row >= 0 ? Cursors.Hand : Cursors.Default;
+            Cursor = hovEnd ? Cursors.SizeWE : laneHov >= 0 || (hov >= 0 && segs[hov].Row >= 0) ? Cursors.Hand : Cursors.Default;
         }
 
-        protected override void OnMouseLeave(EventArgs e) { if (drag < 0) { hov = -1; hovEnd = false; } base.OnMouseLeave(e); }
+        protected override void OnMouseLeave(EventArgs e) { if (drag < 0) { hov = -1; hovEnd = false; laneHov = -1; } base.OnMouseLeave(e); }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -162,6 +187,7 @@ namespace AC
                 if (was && h != null) h(segs[d].Row, (int)dragWait);
                 Invalidate();
             }
+            else if (click && laneHov >= 0) { var h = RowClicked; if (h != null && LaneRow(laneHov) >= 0) h(LaneRow(laneHov)); }
             else if (click && hov >= 0 && segs[hov].Row >= 0) { var h = RowClicked; if (h != null) h(segs[hov].Row); }
         }
 
@@ -235,6 +261,21 @@ namespace AC
 
             var clip = g.Save();
             g.SetClip(new RectangleF(l.X, 0, l.Width, Height), CombineMode.Intersect);
+            // the parts at the start and at the end, on a darker ground
+            for (int k = 0; k < 2; k++)
+            {
+                float a = k == 0 ? l.X : Math.Max(l.X, X(roundTo)), z = k == 0 ? Math.Min(l.Right, X(roundFrom)) : l.Right;
+                if (z - a < 1 || (k == 0 ? roundFrom <= 0 : roundTo >= total)) continue;
+                using (var b = new SolidBrush(Theme.Fade(Theme.Accent2, 0.10f))) g.FillRectangle(b, a, Theme.SF(20), z - a, l.Bottom - Theme.SF(20));
+                using (var pen = new Pen(Theme.Fade(Theme.Accent2, 0.7f), Theme.SF(1.5f)) { DashStyle = DashStyle.Dash }) g.DrawLine(pen, k == 0 ? z : a, Theme.SF(4), k == 0 ? z : a, Lane.Bottom);
+                if (z - a > Theme.SF(44))
+                {
+                    var tag = new RectangleF(z - Theme.SF(k == 0 ? 43 : 34), Theme.SF(4), Theme.SF(k == 0 ? 42 : 33), Theme.SF(15));
+                    using (var b = new SolidBrush(Theme.Track)) g.FillRectangle(b, tag);
+                    Theme.DrawText(g, k == 0 ? "START" : "END", Theme.F(9.5f, true), Theme.Accent2, tag);
+                }
+            }
+            for (int k = 0; k < LaneCount; k++) DrawLane(g, k);
             var nf = Theme.F(11f, true);
             double shift = drag >= 0 ? dragWait / speed - segs[drag].Wait : 0;   // what comes after a dragged wait moves along
             float lastX = float.MinValue;
@@ -275,7 +316,44 @@ namespace AC
             g.Restore(clip);
 
             // what's under the mouse, along the bottom
-            Theme.DrawText(g, Caption(), Theme.F(11f), hov >= 0 || drag >= 0 ? Theme.Text : Theme.Muted, new RectangleF(l.X, l.Bottom + Theme.SF(2), l.Width, Theme.SF(19)), StringAlignment.Near);
+            Theme.DrawText(g, Caption(), Theme.F(11f), hov >= 0 || drag >= 0 ? Theme.Text : Theme.Muted, new RectangleF(l.X, Height - Theme.SF(21), l.Width, Theme.SF(19)), StringAlignment.Near);
+        }
+
+        /// <summary>A part that plays alongside: its points small, over and over under the round.</summary>
+        void DrawLane(Graphics g, int k)
+        {
+            var r = SideLane(k);
+            int head = LaneRow(k);
+            bool hot = k == laneHov, on = false;
+            foreach (var s in lanes[k]) if (Array.IndexOf(liveSides, s.Row) >= 0) { on = true; break; }
+            using (var b = new SolidBrush(Theme.Fade(Theme.Text, hot ? 0.10f : 0.05f))) g.FillRectangle(b, r);
+            float last = float.MinValue;
+            foreach (var s in lanes[k])
+            {
+                float x0 = X(s.At), x1 = X(s.At + s.Act), x2 = X(s.End);
+                if (x2 < r.X) continue;
+                if (x0 > r.Right) break;
+                if (x2 - last < 0.7f) continue;
+                last = x2;
+                var c = pts[Math.Min(s.Row, pts.Count - 1)].IsGroup ? Theme.Accent2 : Color(s.Row);
+                if (s.Act > 0) using (var b = new SolidBrush(Theme.Fade(c, on ? 0.95f : s.Sometimes ? 0.4f : 0.65f))) g.FillRectangle(b, x0, r.Y, Math.Max(Theme.SF(2), x1 - x0 - 1), r.Height);
+                if (s.Wait > 0) using (var b = new SolidBrush(Theme.Fade(c, 0.18f))) g.FillRectangle(b, x1, r.Y + r.Height * 0.36f, Math.Max(1, x2 - x1 - 1), r.Height * 0.28f);
+            }
+            if (on) using (var pen = new Pen(Theme.Accent2, 1f)) g.DrawRectangle(pen, r.X, r.Y, r.Width - 1, r.Height - 1);
+            // its name, on the left where the round starts
+            string n = head < 0 ? "" : RowName(head);
+            var f = Theme.F(9.5f, true);
+            float w = g.MeasureString(n, f).Width + Theme.SF(8);
+            float x = X(roundFrom);
+            var tag = new RectangleF(x - w >= r.X ? x - w : Math.Max(r.X, x), r.Y, Math.Min(w, r.Width), r.Height);
+            using (var b = new SolidBrush(Theme.Fade(Theme.Bg, 0.82f))) g.FillRectangle(b, tag);
+            Theme.DrawText(g, n, f, on ? Theme.Accent2 : Theme.Text, tag);
+        }
+
+        string RowName(int row)
+        {
+            var p = pts[row];
+            return p.IsGroup ? (string.IsNullOrEmpty(p.Name) ? "Group" : p.Name) : nums[row] + "  " + (string.IsNullOrEmpty(p.Name) ? SeqModel.ActionText(p) : p.Name);
         }
 
         static Color Color(int row) { return Theme.Kinds[row % Math.Min(4, Theme.Kinds.Length)]; }
@@ -283,8 +361,13 @@ namespace AC
         string Caption()
         {
             int i = drag >= 0 ? drag : hov;
+            if (drag < 0 && laneHov >= 0 && LaneRow(laneHov) >= 0)
+            {
+                string x = SeqModel.Extras(pts[LaneRow(laneHov)]);
+                return RowName(LaneRow(laneHov)) + "   ·   plays at the same time as the rest" + (x.Length > 0 ? "   ·   " + x : "") + (lanes.Count > MaxLanes ? "   ·   " + (lanes.Count - MaxLanes) + " more not shown" : "");
+            }
             if (i < 0 || i >= segs.Count)
-                return "One round: " + SeqModel.Duration(total) + (more ? " and more" : "") + "   ·   drag the end of a wait to change it, scroll to zoom";
+                return "One round: " + SeqModel.Duration(roundTo - roundFrom) + (more ? " and more" : "") + "   ·   drag the end of a wait to change it, scroll to zoom";
             var s = segs[i];
             if (s.Row < 0) return "Pause after the round: " + Wait(drag >= 0 ? dragWait : s.Wait * speed);
             var p = pts[s.Row];

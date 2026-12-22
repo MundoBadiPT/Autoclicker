@@ -77,6 +77,9 @@ namespace AC
                 new ClickPoint { Kind = 6, Text = "Sell loop", Off = true, ColorMode = 1, ColorMiss = 3, X = 5, Y = 6 },
                 new ClickPoint { Kind = 4, Name = "Group", Times = 3, EverySec = 300 }, new ClickPoint { X = 9, Y = 9, Grouped = true, EverySec = 5 },
                 new ClickPoint { Kind = 1, Vk = 69, Mods = 1, Off = true },
+                new ClickPoint { Kind = 4, Name = "Buffs", When = 3, Play = 2, Vk = 87, Mods = 2, ColorMode = 1, Color = 0x123456, EyeX = -7, EyeY = 8, ColorWait = 9000, ColorMiss = 2 },
+                new ClickPoint { X = 3, Y = 4, Find = -1, FindWait = 700, FindMiss = 1, Pic = "abc", ColorMode = 4, EyeOn = true, EyeX = 50, EyeY = 60 },
+                new ClickPoint { X = 3, Y = 4, When = 2, Off = true }, new ClickPoint { X = 3, Y = 4, When = 1 },
             };
             string text = Settings.PointsText(all);
             var back = Settings.ParsePoints(text);
@@ -84,14 +87,23 @@ namespace AC
             for (int i = 0; i < Math.Min(back.Count, all.Count); i++)
             {
                 var a = all[i]; var b = back[i];
-                Same(b.Kind + "," + b.Text + "," + b.EverySec + "," + b.Off + "," + b.Times + "," + b.ColorMiss + "," + b.Grouped + "," + b.Vk,
-                     a.Kind + "," + a.Text + "," + a.EverySec + "," + a.Off + "," + a.Times + "," + a.ColorMiss + "," + a.Grouped + "," + a.Vk, "point " + (i + 1));
+                foreach (var fd in typeof(ClickPoint).GetFields()) Same(fd.GetValue(b), fd.GetValue(a), "point " + (i + 1) + ", " + fd.Name);
             }
             Same(Settings.PointsText(back), text, "saving them again gives the same text");
             // what an older version reads: the kinds it doesn't know are switched off
             foreach (int i in new[] { 1, 2 }) Same(text.Split(';')[i].Split(',')[7], "1", "point " + (i + 1) + " is off in older versions");
             Ok(!P(1, 2).Save().Contains(",0,0,,"), "a plain point stays short");
-            foreach (var junk in new[] { "", ";;;", "1", "a,b", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33" }) Settings.ParsePoints(junk);
+            foreach (var p in all.Where(q => q.When > 0))
+            {
+                // 1.53 reads the first 32 parts, 1.38 the first 28, 1.17 the first 9
+                var f = p.Save().Split(',');
+                Ok(f[7] == "1" && f[24] == "1" && f[31] == "1", "a part older versions would play at the wrong time is off for them");
+            }
+            Same(all[7].Save().Split(',')[19], "0", "older versions don't wait for a color they'd look for at the wrong spot");
+            foreach (var junk in new[] { "", ";;;", "1", "a,b", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33", "1,2,3,4,5,6,7,8,,4,300,99,1,2,3,4,5,6,7,8,9,10,11,12,13,14,,16,17,,18,19,99,99,-99,-5,9,9,x,y,77,1" }) Settings.ParsePoints(junk);
+
+            var wild = Settings.ParsePoints("1,2,3,4,5,6,7,8,,4,300,99,1,2,3,4,5,6,7,8,9,10,11,12,13,14,,16,17,,4,0,99,99,-99,-5,9,9,x,y,77,1")[0];
+            Ok(wild.When == 3 && wild.Play == 3 && wild.Find == -1 && wild.FindWait == 0 && wild.FindMiss == 1 && wild.ColorMode == 4 && wild.Off, "numbers out of range are brought back in");
 
             var s = new Settings();
             s.Points = all; s.Click.Rhythm = 3; s.Click.KeyOn = true; s.Click.KeyVk = 70;
@@ -139,6 +151,21 @@ namespace AC
                 Ok(r > 1000 && r < 1010, "a point every 60 s adds about 8 ms to a round of 1 s, got " + r);
                 clock[0].EverySec = 30;
                 Same(SeqModel.RoundMs(clock, 100, 0, 1) > 0, true, "only clock points still have a time");
+
+                // start, end and alongside parts, and groups that play one of their points
+                var parts = new List<ClickPoint> { P(0, 0, 100), P(1, 1, 900), P(2, 2, 400), P(3, 3), new ClickPoint { Kind = 4, Play = 3, Times = 2 }, P(4, 4), P(5, 5, 200) };
+                parts[1].When = 1; parts[2].When = 2; parts[3].When = 3; parts[5].Grouped = parts[6].Grouped = true;
+                List<SeqBlock> ps, pm, pe, pa;
+                SeqModel.Parts(SeqModel.Blocks(parts), out ps, out pm, out pe, out pa);
+                Same(ps.Count + " " + pm.Count + " " + pe.Count + " " + pa.Count, "1 2 1 1", "the parts of a sequence");
+                Same(SeqModel.RoundMs(parts, 100, 0, 1), 200 + 2 * 200.0, "a round is only what plays every round, and one point of a group that takes turns");
+                SeqModel.Parts(SeqModel.Blocks(new List<ClickPoint> { parts[3], parts[1] }), out ps, out pm, out pe, out pa);
+                Same(ps.Count + " " + pm.Count + " " + pe.Count + " " + pa.Count, "1 1 0 0", "only an alongside part: it is the round");
+                add("P", parts.ToArray());
+                Same(SeqModel.RoundMs(new List<ClickPoint> { play("P") }, 100, 0, 1), 1000 + 600 + 500.0, "a sequence inside plays its start and its end too");
+                Same(SeqModel.RoundMs(new List<ClickPoint> { parts[1], parts[2] }, 100, 0, 1), 1500.0, "only a start and an end");
+                Ok(!SeqModel.Blocks(new List<ClickPoint> { new ClickPoint { Kind = 4 }, new ClickPoint { Grouped = true, When = 2 } }).Any(b => b.When > 0), "in a group, the group says when");
+                foreach (var p in parts) { SeqModel.Explain(p); SeqModel.Extras(p); }
 
                 // the timeline
                 bool more;
@@ -206,6 +233,21 @@ namespace AC
             }
         }
 
+        /// <summary>Points that follow their picture: what's looked for.</summary>
+        static void Looks()
+        {
+            Func<Action<Graphics>, Template> look = paint =>
+            {
+                using (var bmp = new Bitmap(64, 64)) { using (var g = Graphics.FromImage(bmp)) { g.Clear(Color.SteelBlue); paint(g); } string id = PointPics.Store(bmp); return id.Length == 0 ? null : PointPics.LookFor(id); }
+            };
+            Ok(look(g => { }) == null, "one plain color is everywhere: it can't be followed");
+            var t = look(g => g.FillEllipse(Brushes.White, 24, 24, 16, 16));
+            Ok(t != null && t.W == 32, "something in the middle: only the middle counts");
+            t = look(g => { g.FillRectangle(Brushes.White, 0, 0, 64, 7); g.FillRectangle(Brushes.White, 0, 57, 64, 7); });
+            Ok(t != null && t.W == 64, "something at the edges: all of it");
+            Ok(PointPics.LookFor("nothere") == null && PointPics.LookFor("../x") == null && PointPics.LookFor(null) == null, "no picture");
+        }
+
         // ---------------- real runs (checks.exe run): they press F24, a key nothing uses ----------------
 
         const int F24 = 0x87;
@@ -224,7 +266,88 @@ namespace AC
 
         static ClickJob SeqJob(params ClickPoint[] pts) { return new ClickJob { Mode = 2, IntervalMs = 20, Seq = SeqModel.Blocks(pts.ToList()), SeqSpeed = 1, SeqStart = -1 }; }
 
-        static int RealRuns()
+        /// <summary>Ready-made sequences, the timeline's extra parts, the report and turning it all into a macro.</summary>
+        static void ReadyMade()
+        {
+            foreach (var r in SeqRecipe.All)
+            {
+                Ok(!string.IsNullOrEmpty(r.Name) && !string.IsNullOrEmpty(r.What) && r.What.Length < 160 && !string.IsNullOrEmpty(r.Glyph), "a ready-made sequence says what it does: " + r.Name);
+                foreach (int many in new[] { 1, 2, 40 })
+                {
+                    var got = r.Asks.Select((a, i) => new SeqRecipe.Got
+                    {
+                        At = new Point(100 + i * 50, 200), Pic = "p" + i, Color = 0x00FF00, Box = new Rectangle(10, 20, many * 60, many * 30),
+                        Many = Enumerable.Range(0, a.Kind == SeqRecipe.Want.Spots ? many : 0).Select(k => new Point(k * 10, 5)).ToList(), Pics = many == 2 ? new List<string> { "x" } : new List<string>()
+                    }).ToList();
+                    var pts = r.Make(got);
+                    Ok(pts.Count > 0 && pts.Count <= 103 && Enumerable.Range(0, pts.Count).Any(i => !pts[i].IsGroup && SeqModel.Plays(pts, i)), r.Name + " can play");
+                    Ok(!pts.Any(p => p.When > 0 && p.Grouped), r.Name + ": in a group, the group says when");
+                    Ok(pts.All(p => !p.Finds || p.Pic.Length > 0), r.Name + ": what follows a picture has one");
+                    Ok(!pts.Any(p => p.Finds) || r.Follows, r.Name + " says it needs a picture");
+                    var text = string.Join(";", pts.Select(p => p.Save()));
+                    Same(string.Join(";", Settings.ParsePoints(text).Select(p => p.Save())), text, r.Name + " is saved whole");
+                    bool more; List<string> notes;
+                    var line = SeqTools.Timeline(pts, 100, 0, 1, 500, out more);
+                    var lanes = SeqTools.SideLanes(pts, 100, 1, 0, 60000, 500);
+                    Ok(!more && (line.Count > 0 || lanes.Count > 0) && !double.IsNaN(SeqModel.RoundMs(pts, 100, 0, 1)), r.Name + " has a timeline");
+                    var steps = SeqToMacro.Convert(pts, 0, 100, false, out notes);
+                    Ok(steps.Count > 0 && Logic.Check(steps, null).Count == 0, r.Name + " becomes a macro");
+                }
+            }
+            Same(SeqRecipe.All.Select(r => r.Name).Distinct().Count(), SeqRecipe.All.Length, "every ready-made sequence has its own name");
+
+            // the timeline: start, round, end, and lanes for what plays alongside
+            var l = new List<ClickPoint> { P(0, 0, 100), P(1, 1, 900), P(2, 2, 400), new ClickPoint { Kind = 4, When = 3, EverySec = 1 }, P(3, 3, 100), P(4, 4, 100) };
+            l[1].When = 1; l[2].When = 2; l[4].Grouped = l[5].Grouped = true;
+            bool m;
+            var t = SeqTools.Timeline(l, 100, 50, 1, 100, out m);
+            Same(string.Join(" ", t.Select(x => x.Part + ":" + x.Row)), "1:1 0:0 0:-1 2:2", "the start, the round, its pause, the end");
+            Ok(t.Zip(t.Skip(1), (a, b) => Math.Abs(a.End - b.At)).All(d => d < 0.01), "...one right after the other");
+            var side = SeqTools.SideLanes(l, 100, 1, 1000, 4000, 100);
+            Same(side.Count + " / " + string.Join(" ", side[0].Where(x => x.Row == 4).Select(x => (int)x.At)), "1 / 1000 2000 3000", "a lane of its own, on its own clock");
+            Same(SeqTools.SideLanes(l, 100, 1, 0, 1e9, 30)[0].Count, 30, "a lane doesn't grow without end");
+            Same(SeqTools.Timeline(new List<ClickPoint>(), 100, 50, 1, 100, out m).Count, 0, "nothing in it: nothing to show");
+
+            // as a macro
+            List<string> say;
+            var mac = SeqToMacro.Convert(l, 0, 100, false, out say);
+            Ok(mac.Any(x => x.Text == "round == 1") && !mac.Any(x => x.Kind == StepKind.Click && x.X == 2) && say.Count == 3, "a start is an If, the end stays out, and it says so: " + say.Count);
+            var hold = new List<ClickPoint> { new ClickPoint { Kind = 4, Vk = 87, Mods = 2, Play = 3 }, P(3, 3, 100), P(4, 4, 100) };
+            hold[1].Grouped = hold[2].Grouped = true;
+            mac = SeqToMacro.Convert(hold, 0, 100, false, out say);
+            Same(string.Join(" ", mac.Where(x => x.Kind == StepKind.Down || x.Kind == StepKind.Up).Select(x => x.Kind + "" + x.Vk)), "Down160 Down87 Up87 Up160", "held keys go down first and up last");
+            Same(string.Join("; ", mac.Where(x => (x.Text ?? "").StartsWith("round")).Select(x => x.Text)), "round % 2 == 1; round % 2 == 0", "taking turns");
+            Same(Logic.Check(mac, null).Count, 0, "...in a macro that works");
+
+            // the report
+            var pic = new ClickPoint { X = 5, Y = 5, Find = 40, Pic = "a", Name = "Shop" };
+            var col = new ClickPoint { ColorMode = 1, ColorWait = 1000 };
+            var fin = new ClickPoint { When = 2 };
+            var run = new List<ClickPoint> { P(0, 0), pic, col, fin, P(9, 9) };
+            var st = new Dictionary<int, SeqStat>
+            {
+                { 0, new SeqStat { Plays = 10, TimeMs = 1000 } }, { 1, new SeqStat { Plays = 8, Misses = 2, Found = 8, MovedX = 30, MovedY = 40, TimeMs = 500 } },
+                { 2, new SeqStat { Plays = 10, TimeMs = 9000, WaitedMs = 8500, LongestMs = 900 } }, { 4, new SeqStat { Plays = 10, TimeMs = 100 } }
+            };
+            var said = SeqInsight.Of(run, st, 10);
+            Ok(said.Any(x => x.Row == 1 && !x.NewSpot && x.Text.Contains("(Shop)") && x.Text.Contains("twice out of 10")), "a picture it missed");
+            Ok(said.Any(x => x.Row == 1 && x.NewSpot && x.Text.Contains("50 pixels")), "a button that moved");
+            Ok(said.Any(x => x.Row == 3 && x.Text.Contains("stopped before")), "an end that never played");
+            Ok(said.Any(x => x.Row == 2 && x.Text.Contains("85%") && x.Text.Contains("mostly waiting for its color")), "where the time goes");
+            Ok(said.Any(x => x.Row == 2 && x.Text.Contains("close to its limit")), "a wait that's nearly too short");
+            Same(SeqInsight.Of(run, new Dictionary<int, SeqStat>(), 0).Count, 0, "nothing played: nothing to say");
+        }
+
+        /// <summary>which: "run" all of them, "runclick" or "runseq" one half (they can run at the same time).</summary>
+        static int RealRuns(string which)
+        {
+            if (which != "runseq") ClickRuns();
+            if (which != "runclick") SeqRuns();
+            Console.WriteLine(bad == 0 ? "All " + done + " real runs passed" : bad + " of " + done + " real runs failed");
+            return bad;
+        }
+
+        static void ClickRuns()
         {
             // the speeds: within 4% of what was asked (busy test computers get a second and a third try)
             foreach (int rate in new[] { 10, 50, 100, 150, 200 })
@@ -239,6 +362,11 @@ namespace AC
             Ok(n >= 25 && n <= 33, "bursts of 5 every half second for 2.9 s: " + n);
             Same(RunFor(new ClickJob { Mode = 0, IntervalMs = 5, MaxClicks = 37, Extras = new ClickExtras { KeyOn = true, KeyVk = F24 } }, 3000), 37L, "stops after 37");
 
+        }
+
+        static void SeqRuns()
+        {
+            long n;
             // a sequence plays its points in order, a nested one inside its place
             var lib = new SavedSeq { Name = "In", Points = new List<ClickPoint> { Key(20), Key(20) } };
             SeqModel.Library = x => x == "In" ? lib : null;
@@ -270,8 +398,94 @@ namespace AC
             job = SeqJob(Key(), c2, Key());
             job.MaxRounds = 3;
             Same(RunFor(job, 4000), 3L, "a color that doesn't show leaves out the rest of the round");
-            Console.WriteLine(bad == 0 ? "All " + done + " real runs passed" : bad + " of " + done + " real runs failed");
-            return bad;
+            // a part at the start and one at the end, once each
+            var s0 = Key(); s0.When = 1; var e0 = Key(); e0.When = 2;
+            seen.Clear();
+            job = SeqJob(Key(30), e0, s0, Key(30));
+            job.MaxRounds = 3;
+            n = RunFor(job, 5000, () => { int c = ClickEngine.CurrentPoint; if (c >= 0 && (seen.Count == 0 || seen[seen.Count - 1] != c)) seen.Add(c); });
+            Same(n + " / " + string.Join(" ", seen), "8 / 2 0 3 0 3 0 3 1", "start, 3 rounds, end");
+            job = SeqJob(Key(30), e0, s0);
+            job.RunForMs = 600;
+            n = RunFor(job, 4000);
+            var st = ClickEngine.SeqStats;
+            Ok(st[1].Plays == 1 && st[2].Plays == 1 && st[0].Plays >= 8 && ClickEngine.LastEnd == EndReason.Timer, "the end part plays when the time is up");
+            job = SeqJob(Key(30), e0);
+            RunFor(job, 300);
+            Ok(!ClickEngine.SeqStats.ContainsKey(1), "the end part doesn't play when you stop it");
+            job = SeqJob(s0, e0);
+            Same(RunFor(job, 3000), 2L, "only a start and an end: they play once");
+
+            // alongside: a long wait in one doesn't hold up the other
+            var g0 = new ClickPoint { Kind = 4, When = 3, ExtraMs = 100 };
+            var g1 = Key(80); var g2 = Key(80); g1.Grouped = g2.Grouped = true;
+            job = SeqJob(Key(1000), g0, g1, g2);
+            RunFor(job, 3300);
+            st = ClickEngine.SeqStats;
+            Ok(st[0].Plays >= 3 && st[0].Plays <= 4, "a point every second: " + st[0].Plays);
+            Ok(st[2].Plays >= 9 && st[2].Plays <= 12 && Math.Abs(st[2].Plays - st[3].Plays) <= 1, "...while a group of 300 ms plays alongside: " + st[2].Plays + " and " + st[3].Plays);
+            var wait = Key(); wait.ColorMode = 2; wait.Color = c2.Color; wait.X = 3; wait.Y = 3; wait.ColorTol = 255; wait.ColorWait = 0;
+            job = SeqJob(wait, g0, g1, g2);
+            RunFor(job, 1600);
+            st = ClickEngine.SeqStats;
+            Ok(st[2].Plays >= 4 && !st.ContainsKey(0), "waiting for a color doesn't stop what plays alongside: " + st[2].Plays);
+
+            // groups that play one of their points
+            var tg = new ClickPoint { Kind = 4, Play = 3 };
+            job = SeqJob(tg, g1, g2);
+            job.MaxRounds = 6;
+            RunFor(job, 5000);
+            st = ClickEngine.SeqStats;
+            Same(st[1].Plays + " " + st[2].Plays, "3 3", "taking turns");
+            tg.Play = 2; tg.Times = 20;
+            job = SeqJob(tg, new ClickPoint { Kind = 1, Vk = F24, Grouped = true }, new ClickPoint { Kind = 1, Vk = F24, Grouped = true });
+            job.MaxRounds = 2;
+            RunFor(job, 5000);
+            st = ClickEngine.SeqStats;
+            Ok(st[1].Plays + st[2].Plays == 40 && st[1].Plays > 5 && st[2].Plays > 5, "one at random: " + st[1].Plays + " and " + st[2].Plays);
+
+            // color rules: "only if" and "until"
+            var yes = Key(); yes.ColorMode = 3; yes.EyeOn = true; yes.EyeX = 3; yes.EyeY = 3; yes.Color = c2.Color; yes.ColorTol = 255;
+            var no = yes.Clone(); no.ColorMode = 4;
+            job = SeqJob(yes, no);
+            job.MaxRounds = 4;
+            RunFor(job, 4000);
+            st = ClickEngine.SeqStats;
+            Same(st[0].Plays + " " + st[1].Plays + " " + st[1].Skips, "4 0 4", "only if, and unless");
+            var ug = new ClickPoint { Kind = 4, ColorMode = 1, EyeX = 3, EyeY = 3, Color = c2.Color, ColorTol = 255 };
+            job = SeqJob(ug, g1, Key());
+            job.MaxRounds = 3;
+            Same(RunFor(job, 4000), 3L, "until a color that's already there: the group doesn't play");
+            ug.ColorMode = 2; ug.ColorWait = 500;
+            job = SeqJob(ug, g1, Key());
+            job.MaxRounds = 1;
+            RunFor(job, 4000);
+            st = ClickEngine.SeqStats;
+            Ok(st[1].Plays >= 4 && st[1].Plays <= 6 && st[0].Misses == 1 && st[2].Plays == 1, "until a color that never comes, for half a second: " + st[1].Plays);
+
+            // a picture that isn't there
+            var lost = new ClickPoint { X = 5, Y = 5, Find = 40, FindWait = 300, Pic = "nothere" };
+            job = SeqJob(lost, Key());
+            job.MaxRounds = 2;
+            Same(RunFor(job, 4000), 2L, "a point that can't find its picture is left out");
+            Same(ClickEngine.SeqStats[0].Misses, 2L, "...and it's counted");
+
+            // a rehearsal takes its time and touches nothing
+            job = SeqJob(Key(100), P(1, 1, 100), wait);
+            job.MaxRounds = 3; job.Rehearse = true;
+            t0 = Environment.TickCount;
+            Same(RunFor(job, 5000), 0L, "a rehearsal clicks nothing");
+            took = Environment.TickCount - t0;
+            Ok(took > 700 && took < 1300 && ClickEngine.SeqStats[2].Plays == 3, "...and takes as long as the real thing: " + took + " ms");
+
+            // the start, the end and what plays alongside in a sequence that another one plays
+            var inner = new SavedSeq { Name = "In", Points = new List<ClickPoint> { Key(200), s0, e0, g0, g1 } };
+            SeqModel.Library = x => x == "In" ? inner : null;
+            job = SeqJob(new ClickPoint { Kind = 6, Text = "In", Times = 3 }, Key(200));
+            job.MaxRounds = 2;
+            n = RunFor(job, 6000);
+            SeqModel.Library = null;
+            Ok(n >= 2 * (3 + 2 + 1) + 6 && n <= 2 * (3 + 2 + 1) + 12, "a sequence inside, with all its parts: " + n);
         }
     }
 }

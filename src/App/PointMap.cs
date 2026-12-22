@@ -585,7 +585,7 @@ namespace AC
     {
         public readonly PointMap Map;
         public readonly ScrollList List;
-        public readonly PillButton BtnUndo, BtnRedo, BtnAdd, BtnRecord, BtnShow, BtnMore, BtnMax, BtnClose;
+        public readonly PillButton BtnUndo, BtnRedo, BtnAdd, BtnRecord, BtnShow, BtnMore, BtnMax, BtnClose, BtnRehearse, BtnReport, BtnRecipes;
         public readonly SeqTimeline Timeline;
         public readonly TextLabel Status, NameLabel;
         readonly Segmented views;
@@ -643,13 +643,19 @@ namespace AC
             {
                 RowH = Theme.S(56),
                 Gap = Theme.S(5),
-                EmptyText = "No points yet.\nAdd points, Record clicks, or press F8 over a spot.",
+                EmptyText = "No points yet.\nAdd points, Record clicks, or press Ready-made below.",
                 Reorderable = true
             });
             Timeline = Add(new SeqTimeline());
+            BtnRecipes = Add(new PillButton { Text = "Ready-made", Icon = "star", FontPx = 12f });
+            BtnRehearse = Add(new PillButton { Text = "Rehearse", Icon = "eye", FontPx = 12f });
+            BtnReport = Add(new PillButton { Text = "Report", Icon = "chart", FontPx = 12f });
+            tips.SetToolTip(BtnRecipes, "Start from a ready-made sequence: farm and sell, clicker game, skills on cooldown and more. It asks for the spots it needs.");
+            tips.SetToolTip(BtnRehearse, "Plays it here in real time without clicking or pressing anything, so you can check the order and the waits");
+            tips.SetToolTip(BtnReport, "What every point did in the last run: how often it played, what it waited for, what takes the most time");
             hint = Add(new TextLabel
             {
-                Text = "Map: drag a point to move it, arrow keys nudge the picked one (Shift = 10 px), scroll to zoom, drag empty space to move around, double-click to go back. Ctrl+Z undoes.",
+                Text = "Map: drag a point to move it, arrow keys nudge the picked one (Shift = 10 px), scroll to zoom, double-click to go back. Ctrl+Z undoes.",
                 TextFont = Theme.F(11.5f), Color = Theme.Muted, Align = StringAlignment.Near
             });
 
@@ -696,7 +702,7 @@ namespace AC
             int y2 = top + bh + S(14);
             views.SetBounds(m, y2, Math.Min(mapW, S(Math.Min(6, views.Items.Length) * 118)), S(38));
             Status.SetBounds(m + mapW + S(16), y2, listW, S(38));
-            int bodyY = y2 + S(50), tlH = S(H > S(640) ? 104 : 84), bodyH = H - bodyY - S(48) - tlH - S(12);
+            int bodyY = y2 + S(50), tlH = S((H > S(640) ? 104 : 84) + Timeline.LaneCount * SeqTimeline.LaneH), bodyH = H - bodyY - S(48) - tlH - S(12);
             Timeline.SetBounds(m, bodyY + bodyH + S(12), W - 2 * m, tlH);
             Map.SetBounds(m, bodyY, mapW, bodyH);
             int lx = m + mapW + S(16);
@@ -706,11 +712,18 @@ namespace AC
             int[] cw = { S(24), S(120), S(96), S(42), S(82), S(36) };
             for (int i = 0; i < caps.Count; i++) caps[i].SetBounds(lx + cx[i], bodyY, cw[i], S(18));
             List.SetBounds(lx, bodyY + S(22), listW, bodyH - S(22));
-            hint.SetBounds(m, H - S(40), W - 2 * m, S(30));
+            int bx = W - m;
+            foreach (var b in new[] { BtnReport, BtnRehearse, BtnRecipes }) { int w = S(b == BtnReport ? 100 : 122); bx -= w; b.SetBounds(bx, H - S(43), w, S(34)); bx -= S(8); }
+            hint.SetBounds(m, H - S(42), bx - m, S(32));
             Invalidate();
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); LayoutAll(); }
+
+        int lanesShown;
+        /// <summary>The timeline has more or fewer lanes: it gets the room it needs.</summary>
+        public void FitTimeline() { if (Timeline.LaneCount == lanesShown) return; lanesShown = Timeline.LaneCount; LayoutAll(); }
+
         protected override void OnMove(EventArgs e) { base.OnMove(e); if (IsHandleCreated && WindowState != FormWindowState.Maximized) MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; }
 
         void ToggleMax()
