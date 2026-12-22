@@ -8,14 +8,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['tab', 'menu', 'window', 'run', 'other']
+        part: ['the game']
+        exe: ['checks-old.exe', 'checks.exe']
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           cd bin
           (New-Object -ComObject Shell.Application).MinimizeAll()
-          .\checks.exe leaks ${{ matrix.part }}
+          & ".\${{ matrix.exe }}" leaks "${{ matrix.part }}"
           $c = $LASTEXITCODE
           Get-ChildItem "Autoclicker Data\Logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 60 }
           exit $c
