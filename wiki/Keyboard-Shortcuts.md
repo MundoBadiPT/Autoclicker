@@ -18,11 +18,11 @@ The whole app works with the keyboard alone. Global hotkeys work even when Autoc
 | Key | What it does |
 | --- | --- |
 | **Ctrl+K** | Quick search: jump to any setting, macro, session, theme or action |
-| **Ctrl+1 … Ctrl+8** | Click, Sequence, Image, Macro, Sessions, Settings, Stats, Beta |
+| **Ctrl+1 … Ctrl+8** | Click, Sequence, Image, Macro, Circuit, Sessions, Settings, Stats |
 | **Ctrl+S** | Save the session |
 | **F1** | Tutorial |
 | **Ctrl+ +  /  Ctrl+ −  /  Ctrl+0** | Make the app bigger, smaller, or 100% |
-| **Ctrl+F** | Find a step (Macro), find a block (Beta), or search settings |
+| **Ctrl+F** | Find a step (Macro), find a block (Circuit), or search settings |
 | **Ctrl+Z / Ctrl+Y** | Undo / redo |
 | **Esc** | Close a panel or full screen view |
 
@@ -48,7 +48,7 @@ The whole app works with the keyboard alone. Global hotkeys work even when Autoc
 | --- | --- |
 | **Ctrl+V** | Paste a picture |
 
-## Beta tab
+## Circuit tab
 
 | Key | What it does |
 | --- | --- |
@@ -59,12 +59,13 @@ The whole app works with the keyboard alone. Global hotkeys work even when Autoc
 | **Ctrl+C / Ctrl+V / Ctrl+D** | Copy / paste on the wire under the mouse / duplicate |
 | **Delete** | Delete the block |
 | **M** | Show or hide the mini map |
+| **I** | Ready-made circuits |
 | **G** | Start or stop a ghost run |
 | **P** | Forecast (the lab card) |
 | **K** | Stress test |
 | **U** | Tune-up |
 | **C** | Compare with an older version |
-| **S** | Screen view on or off (while a ghost run plays) |
+| **S** | Screen view on or off (while a ghost run or a rewind plays) |
 | **L** | Next lens (Time, Traffic, Reach, off) |
 | **B** | Pause point on the picked block |
 | **/** or **T** | Type steps |

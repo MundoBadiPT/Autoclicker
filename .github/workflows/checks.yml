@@ -92,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [tab, menu, window, run, other]
+        part: [tab, menu, window, run, circuit, other]
     steps:
       - uses: actions/download-artifact@v4
         with:

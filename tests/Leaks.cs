@@ -72,7 +72,7 @@ namespace AC
             return bad;
         }
 
-        static readonly string[] LeakParts = { "tab", "menu", "window", "run" };
+        static readonly string[] LeakParts = { "circuit", "tab", "menu", "window", "run" };
 
         /// <summary>One part of the checks (they can run at the same time on different computers); "other" is what's in none of them.</summary>
         static bool Wanted(string name, string only)
@@ -310,6 +310,7 @@ namespace AC
             yield return LeakJob("a long macro run", 2, i => LeakRun(new ClickJob { Mode = 4, Steps = LeakSteps("loop 1000000\nset a++\npress F24\nend"), TimeSteps = true, RapidGuard = false }, 6000), 1.0);
             yield return LeakJob("recording", 8, i => { SelectTab(TabKeys); ToggleRecord(); Checks.Pump(60); if (recording) StopRecording(); Checks.Pump(40); });
             yield return LeakJob("start and stop from the window", 10, i => { StartClicking(0); Checks.Pump(120); ClickEngine.Stop(); Checks.Pump(60); });
+            foreach (var w in LeakCircuit()) yield return w;
         }
     }
 }

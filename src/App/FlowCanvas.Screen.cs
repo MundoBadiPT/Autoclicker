@@ -57,6 +57,16 @@ namespace AC
             if (ScreenSwitched != null) ScreenSwitched(on);
         }
 
+        /// <summary>It's on the graph right now.</summary>
+        public bool ScreenShows { get { return !ScreenRect().IsEmpty; } }
+        /// <summary>As big as the graph, or small again (a click on it). The small tab has no room for that: it opens full screen.</summary>
+        public void EnlargeScreen()
+        {
+            if (!Big && FullScreen != null) { FullScreen(this, EventArgs.Empty); return; }
+            screenLarge = !screenLarge;
+            Invalidate();
+        }
+
         /// <summary>What it shows (null: nothing is playing).</summary>
         public void SetScreen(FlowScreenNow s) { if (s == null && screen == null) return; screen = s; Invalidate(); }
 
@@ -75,6 +85,8 @@ namespace AC
                 h = w / Math.Max(0.8f, Math.Min(4f, screen.Aspect));
                 most = a.Height - Theme.SF(36 + 8) - cap - (lens != FlowLens.Off ? Theme.SF(26) : 0);
             }
+            // the small window has little room next to the timeline: a smaller picture is better than none
+            if (!Big && photo && !screenLarge) most = Math.Max(Theme.SF(72), Math.Min(most, a.Height - Theme.SF(36 + 8) - cap - (lens != FlowLens.Off ? Theme.SF(26) : 0)));
             if (h > most) { w *= most / h; h = most; }
             float bottom = a.Bottom - Theme.SF(8) - (lens != FlowLens.Off ? Theme.SF(26) : 0);
             var side = CardRect();

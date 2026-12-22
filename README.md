@@ -35,7 +35,7 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, made with
 - **Sequences that think:** points that follow their button when it moves, things that play alongside in their own rhythm, a start and an end, groups that go on until a color shows, a rehearsal without clicks, and a report after every run.
 - **Loop finder:** do something a few times while recording, and it turns the repeat into a loop.
 - **Places:** show it your game once and get a map of its screens. It then plays the whole map by itself, with a timer for each place, finds its own way from any screen, closes pop-ups and takes another way when one fails.
-- **Macro graph (Beta tab):** see your macro as blocks and wires, try it with a ghost run that clicks nothing, rewind real runs, stress test it before you leave it alone, get ideas to make it faster, and share a run as a GIF.
+- **Circuit:** see your macro as blocks and wires, or start from 8 ready-made ones. Try it with a ghost run that clicks nothing, rewind a real run with what your screen looked like, change numbers while it runs, stress test it before you leave it alone, and share a run as a GIF.
 - **30 macros per session,** each with its own name, hotkey, note, tag and star. Type to search them. Drag steps to reorder them, pick several with Ctrl or Shift, and fold steps into named groups.
 - **Logic blocks:** if / else, loops, waits, variables, reading numbers on screen, and steps that run when you're away (when idle).
 - **Quick search:** press **Ctrl+K** and type to jump to any setting, macro, session, theme or action. The whole app works with the keyboard alone.

@@ -69,7 +69,7 @@ namespace AC
         void PressTool(int id)
         {
             if (id == TScreenClose) { SetScreenOn(false); return; }
-            if (id == TScreen) { screenLarge = !screenLarge; Invalidate(); return; }
+            if (id == TScreen) { EnlargeScreen(); return; }
             if (id >= TCardClose) { PressCard(id); return; }
             var r = ToolRect(id - TGhost);
             if (Tool != null) Tool(ToolKeys[id - TGhost], PointToScreen(new Point((int)r.Left, (int)r.Bottom + 2)));

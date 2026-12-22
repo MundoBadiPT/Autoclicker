@@ -27,10 +27,10 @@ That's it. Now try the other tabs.
 | **Sequence** | Ctrl+2 | A list of spots (and keys, drags, scrolls) played in order. [[Sequences]] |
 | **Image** | Ctrl+3 | Pictures to find on screen. [Picture finding](Picture-Finding) |
 | **Macro** | Ctrl+4 | Keyboard and mouse macros. [[Macros]] |
-| **Sessions** | Ctrl+5 | Saved setups, the Gallery, backups. [Sessions and backups](Sessions-And-Backups) |
-| **Settings** (⚙) | Ctrl+6 | Hotkeys, themes, updates, Report a bug |
-| **Stats** | Ctrl+7 | How much you've clicked and run |
-| **Beta** | Ctrl+8 | Your macro as a graph. [Beta graph](Beta-Graph) |
+| **Circuit** | Ctrl+5 | Your macro as blocks and wires. [[Circuit]] |
+| **Sessions** | Ctrl+6 | Saved setups, the Gallery, backups. [Sessions and backups](Sessions-And-Backups) |
+| **Settings** (⚙) | Ctrl+7 | Hotkeys, themes, updates, Report a bug |
+| **Stats** | Ctrl+8 | How much you've clicked and run |
 
 ## 4. Hotkeys you'll use most
 
