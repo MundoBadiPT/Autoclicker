@@ -1,0 +1,42 @@
+name: Windows places (temporary)
+on:
+  push:
+    branches: [test/places-win]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mono-mcs mono-devel binutils-mingw-w64-x86-64
+      - run: |
+          (cd res && for r in app setup; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
+          ./build.sh
+          bash tests/build.sh
+          API=/usr/lib/mono/4.8-api
+          mcs -noconfig -nostdlib $(for r in Accessibility mscorlib System System.Core System.Drawing System.Windows.Forms Microsoft.VisualBasic System.Web.Extensions System.IO.Compression System.IO.Compression.FileSystem; do echo -r:$API/$r.dll; done) -target:exe -unsafe -nowarn:414,649,1635,1690,1702 -main:AC.PlacesT -resource:res/found.wav,found.wav -resource:res/done.wav,done.wav -out:out/placest.exe src/Common/*.cs src/App/*.cs wintest/PlacesT.cs
+      - uses: actions/upload-artifact@v4
+        with: { name: t, path: out }
+
+  modes:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: t, path: t }
+      - shell: pwsh
+        run: |
+          cd t
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Start-Sleep 2; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
+          $exe = (Get-ChildItem Autoclicker*.exe | Where-Object { $_.Name -notmatch 'Setup|Portable' } | Select-Object -First 1).FullName
+          if (-not $exe) { $exe = (Get-ChildItem *Portable*.exe | Select-Object -First 1).FullName }
+          Get-ChildItem *.exe | Format-Table Name, Length
+          New-Item -ItemType Directory app | Out-Null; Copy-Item $exe app\Autoclicker.exe
+          .\placest.exe "$pwd\app\Autoclicker.exe"
+      - shell: pwsh
+        if: always()
+        run: |
+          cd t
+          .\checks.exe | Select-Object -Last 12
+          foreach ($s in 11, 222, 3333) { .\checks.exe 25 $s }
