@@ -13,12 +13,13 @@ jobs:
       - shell: pwsh
         run: |
           cd bin
+          $v = if ("${{ matrix.app }}" -eq "app-2") { "2.0.0" } else { "1.55.2" }
           $end = (Get-Date).AddSeconds(100); $codes = @{}; $n = 0
           while ((Get-Date) -lt $end) {
             $d = "$env:RUNNER_TEMP\x"; Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue
             New-Item -ItemType Directory "$d\Autoclicker Data" -Force | Out-Null
             Copy-Item "${{ matrix.app }}.exe" "$d\Autoclicker.exe"
-            "mode=4`nopenTab=$($n % 8)`ntours=255`ntutorialSeen=1`nupdateEvery=3`nbackground=0`nrecordMouse=1`nlastVersion=9.9.9" | Set-Content "$d\Autoclicker Data\settings.ini"
+            "mode=4`nopenTab=$($n % 8)`ntours=255`ntutorialSeen=1`nupdateEvery=3`nbackground=0`nrecordMouse=1`nlastVersion=$v" | Set-Content "$d\Autoclicker Data\settings.ini"
             $p = Start-Process "$d\Autoclicker.exe" -PassThru; $null = $p.Handle
             Start-Sleep -Milliseconds 1800
             $null = $p.CloseMainWindow()
