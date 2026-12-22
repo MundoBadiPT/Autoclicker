@@ -139,7 +139,7 @@ namespace AC
 
         static FlowSim.Options Copy(FlowSim.Options o)
         {
-            return new FlowSim.Options { Slots = o.Slots, GapMs = o.GapMs, Speed = o.Speed, Vars = o.Vars, StartStep = o.StartStep, SeenPct = o.SeenPct, SeenMs = o.SeenMs, Set = new Dictionary<int, int>(o.Set) };
+            return new FlowSim.Options { Slots = o.Slots, GapMs = o.GapMs, Speed = o.Speed, Vars = o.Vars, StartStep = o.StartStep, SeenPct = o.SeenPct, SeenMs = o.SeenMs, WayStat = o.WayStat, Set = new Dictionary<int, int>(o.Set) };
         }
 
         static void Judge(Case t, MacroStep[] st, Shape sh, FlowForecast normal, FlowForecast f)

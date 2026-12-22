@@ -48,6 +48,7 @@ namespace AC
                 new KeyValuePair<string, Action>("ways through the graph", Ways),
                 new KeyValuePair<string, Action>("stress test", Stress), new KeyValuePair<string, Action>("tune-up", Tune),
                 new KeyValuePair<string, Action>("forecast", Forecast), new KeyValuePair<string, Action>("goals", Goals), new KeyValuePair<string, Action>("compare", Compare), new KeyValuePair<string, Action>("GIFs", Gif),
+                new KeyValuePair<string, Action>("places: the map and its ways", PlacesMap), new KeyValuePair<string, Action>("places: telling screens apart", PlacesLooks), new KeyValuePair<string, Action>("places: learning by watching", PlacesLearn), new KeyValuePair<string, Action>("places: the ghost", PlacesGhost), new KeyValuePair<string, Action>("places: playing the map, pop-ups, testing the ways", PlacesMore),
             })
             {
                 int was = bad, n = done;
@@ -144,12 +145,13 @@ namespace AC
                     var way = graph.PathTo(from, to);
                     string move = "from step " + (from + 1) + " to " + (to + 1) + ": ";
                     if (way.Count == 0) { why = move + "no way"; break; }
-                    if (way[0].Key != graph.Shown(from) && !(way[0].Key.Tag == "TRY" && way[0].Value == 1)) why = move + "starts somewhere else";
+                    if (way[0].Key != graph.Shown(from) && !(way[0].Key.Tag == "TRY" && way[0].Value == 1) && way[0].Key.Tag != "GO TO" && way[0].Key.Tag != "PLAY") why = move + "starts somewhere else";
                     for (int k = 0; k < way.Count && why == null; k++)
                     {
                         int t = way[k].Key.Ports[way[k].Value].Target;
                         if (t == FlowGraph.End) t = FlowGraph.Start;
-                        if (t == FlowGraph.Return && k + 1 < way.Count && way[k + 1].Key.Tag == "CALL" && way[k + 1].Value == 0) continue;   // back to the call
+                        if (t == FlowGraph.Return && k + 1 < way.Count && (way[k + 1].Key.Tag == "CALL" && way[k + 1].Value == 0 || way[k + 1].Key.Tag == "GO TO" || way[k + 1].Key.Tag == "PLAY")) continue;   // back to the call
+                        if (t == FlowGraph.Return && k + 1 == way.Count && (graph.Shown(to).Tag == "GO TO" || graph.Shown(to).Tag == "PLAY")) continue;   // back to look where it is now
                         int next = k + 1 < way.Count ? way[k + 1].Key.Step : graph.Shown(to).Step;
                         if (t != next) why = move + "breaks off at block " + (way[k].Key.Step + 1);
                     }

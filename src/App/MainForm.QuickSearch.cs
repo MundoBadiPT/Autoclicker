@@ -58,6 +58,8 @@ namespace AC
             add("Action", "Find in the macro", "find search steps macro", "search", () => { SelectTab(TabKeys); OpenFind(); });
             keys("Ctrl+F");
             add("Action", "Find a repeat and loop it", "loop finder repeat pattern shorten macro steps laps", "loop", () => { SelectTab(TabKeys); LoopTheRepeat(); });
+            add("Action", "Places: the map of your game", "places map screens navigate route go to where am i teach menu shop lobby find way", "map", () => { SelectTab(TabKeys); ShowPlaces(); });
+            add("Action", "Teach places by playing", "places map screens learn record watch", "record", () => { SelectTab(TabKeys); BeginInvoke((Action)StartTeach); });
             Action<Action> graph = go => { SelectTab(TabFlow); FlowTakeKeys(); BeginInvoke(go); };
             add("Action", "Ready-made sequences", "sequence recipes templates starter farm clicker cooldown skills popup bar random afk", "star", () => { SelectTab(TabSequence); BeginInvoke((Action)ShowRecipes); });
             add("Action", "Rehearse the sequence (no clicks)", "sequence dry run test try preview practice ghost", "eye", () => { SelectTab(TabSequence); BeginInvoke((Action)Rehearse); });

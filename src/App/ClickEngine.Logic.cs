@@ -22,6 +22,7 @@ namespace AC
             public string VarName;
             public long StartMs;        // While / Until time limit
             public int Return = -1;     // Action / Whenever: where the run carries on after it
+            public Nav Nav;             // Action: a way or the Lost steps of this trip (see ClickEngine.Places.cs)
             public int Mark;            // When idle: ClickEngine.userInputs when its steps started
         }
 
@@ -201,7 +202,8 @@ namespace AC
                 if (ok) foundAt = at;
                 return ok;
             }
-            public int Pixel(int x, int y) { var p = Follow(x, y); return ReadPixel(p.X, p.Y); }
+            public int Pixel(int x, int y) { return SpotColor(x, y); }
+            public bool AtPlace(string name) { return ClickEngine.AtPlace(name); }
             public string ReadText(Rectangle area) { return Ocr.ReadScreen(FollowArea(area)); }
             public bool WindowOpen(string name) { return !string.IsNullOrWhiteSpace(name) && WinFind.Find(name.Trim()) != IntPtr.Zero; }
             public bool WindowFront(string name)
@@ -221,25 +223,27 @@ namespace AC
 
         /// <summary>Checks a condition once, right now, on this thread (the condition editor's Test button).
         /// Variables start at the given values. Returns null and a reason when it can't be read.</summary>
-        public static bool? TestNow(string text, Dictionary<string, Template> images, int level, IDictionary<string, double> start, out string error)
+        public static bool? TestNow(string text, Dictionary<string, Template> images, int level, IDictionary<string, double> start, out string error, MacroStep[] steps = null)
         {
             Cond c;
             if (!Logic.TryParseCond(text, out c, out error)) return null;
-            var oldVars = vars; var oldFinder = stepFinder;
+            var oldVars = vars; var oldFinder = stepFinder; var oldEnv = env; var oldSteps = placeSteps; var oldMaps = maps;
+            placeSteps = steps; maps = null;
             vars = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             if (start != null) foreach (var kv in start) vars[kv.Key] = kv.Value;
-            bool pics = Logic.Pictures(c).Any();
+            bool pics = Logic.Pictures(c).Any() || (steps != null && steps.Any(s => Places.IsPlace(s) && s.UsesPictures) && Logic.CondPlaces(text).Any());
             try
             {
                 if (pics) stepFinder = new ImageFinder();
                 var e = new Env { Job = new ClickJob { StepImages = images, StepArea = System.Windows.Forms.SystemInformation.VirtualScreen, MatchLevel = level } };
+                env = e;
                 return Logic.Eval(c, e);
             }
             catch (Exception ex) { error = ex.Message; return null; }
             finally
             {
                 if (pics && stepFinder != null) stepFinder.Dispose();
-                stepFinder = oldFinder; vars = oldVars;
+                stepFinder = oldFinder; vars = oldVars; env = oldEnv; placeSteps = oldSteps; maps = oldMaps;
             }
         }
 
@@ -338,6 +342,7 @@ namespace AC
                         if (jt == JumpType.Return && (f.Type == BlockType.Action || f.Type == BlockType.Whenever))
                         {
                             CutFrom(bs, k);
+                            NavBack(f, false);
                             stepNote = "back to step " + (f.Return + 1);
                             return f.Return;
                         }
@@ -347,10 +352,14 @@ namespace AC
                 }
                 case StepKind.Call:
                 {
+                    if (Places.IsGo(s)) return RunGo(steps, i, bs, job, rel, press);
+                    if (Places.IsHere(s)) return RunHere(steps, sh, i, bs, job, rel, press);
+                    if (Places.IsMap(s)) return RunMap(steps, i, bs, job, rel, press);
+                    if (Places.IsTest(s)) return RunTest(steps, i, bs, job, rel, press);
                     string name = (s.Text ?? "").Trim();
                     int at = -1;
                     for (int k = 0; k < n && at < 0; k++)
-                        if (sh.IsOpener(k) && Logic.BT(steps[k]) == BlockType.Action && string.Equals((steps[k].Text ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)) at = k;
+                        if (sh.IsOpener(k) && Logic.BT(steps[k]) == BlockType.Action && !Places.IsAny(steps[k]) && string.Equals((steps[k].Text ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)) at = k;
                     if (at < 0) { stepNote = "there's no Action called \"" + name + "\""; return i + 1; }
                     if (bs.Count(f => f.Return >= 0) >= 30) { stepNote = "too many Calls inside each other, skipped"; return i + 1; }
                     bs.Add(new BFrame { Op = at, Type = BlockType.Action, Return = i + 1 });
@@ -679,6 +688,7 @@ namespace AC
                 {
                     if (k < 0) return i + 1;
                     int back = bs[k].Return;
+                    NavBack(bs[k], false);
                     CutFrom(bs, k);
                     stepNote = "back to step " + (back + 1);
                     return back >= 0 ? back : i + 1;
@@ -696,6 +706,19 @@ namespace AC
             for (int k = bs.Count - 1; k >= 0; k--)
             {
                 var f = bs[k];
+                if (Places.IsPop(steps[f.Op]))   // closing a pop-up failed: that's not the fault of what it interrupted
+                {
+                    CutFrom(bs, k);
+                    NavBack(f, false);
+                    return f.Return;
+                }
+                if (f.Nav != null)
+                {
+                    // a step of a way failed: the rest of it makes no sense, the Go to looks where it is now
+                    CutFrom(bs, k);
+                    NavBack(f, true);
+                    return f.Return;
+                }
                 if (f.Type != BlockType.Try) continue;
                 CutFrom(bs, k);
                 int fails = sh.Br[f.Op].FirstOrDefault(b => Logic.RT(steps[b]) == BranchType.IfFails && !steps[b].Off);
@@ -709,7 +732,7 @@ namespace AC
         /// <summary>Whenever blocks: the first one that's due and true (gives its first step), or -1.</summary>
         static int WatcherDue(MacroStep[] steps, Shape sh, List<BFrame> bs, int idx, ClickJob job)
         {
-            if (bs.Any(f => f.Type == BlockType.Whenever)) return -1;   // one at a time
+            if (bs.Any(f => f.Type == BlockType.Whenever || Places.IsPop(steps[f.Op]))) return -1;   // one at a time
             if (watchTick == null) watchTick = new Dictionary<int, long>();
             long now = runSw.ElapsedMilliseconds;
             for (int w = 0; w < sh.N; w++)
@@ -723,14 +746,10 @@ namespace AC
                 if (!Test(steps[w].Text, job)) continue;
                 bs.Add(new BFrame { Op = w, Type = BlockType.Whenever, Return = idx });
                 Decide(w, "Whenever " + Short(Logic.RowText(steps[w])) + ": true, ran it");
-                string old;
-                lock (liveLock) liveChips.TryGetValue(w, out old);
-                int times = 0;   // the chip reads "ran 3×": count on from it
-                if (old != null && old.StartsWith("ran ", StringComparison.Ordinal)) int.TryParse(old.Substring(4).TrimEnd('×', ' '), out times);
-                Chip(w, "ran " + (times + 1) + "×");
+                CountChip(w);
                 return w + 1;
             }
-            return -1;
+            return PopDue(steps, bs, idx, job, null, false);
         }
     }
 }

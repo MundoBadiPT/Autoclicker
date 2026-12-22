@@ -21,6 +21,7 @@ namespace AC
         public Func<string, Rectangle?> AreaPicker;                       // hint -> an area on screen
         public Func<string, string> Tester;                               // condition text -> "TRUE right now" / "FALSE right now" / a problem
         public IList<string> VarNames = new List<string>();
+        public IList<string> PlaceNames = new List<string>();
 
         public string Result { get; private set; }
 
@@ -37,9 +38,9 @@ namespace AC
         readonly TextLabel title, reads, readsHead, help;
         readonly InputBox textBox;
 
-        static readonly Cond.K[] KindOrder = { Cond.K.Image, Cond.K.Color, Cond.K.Number, Cond.K.Math, Cond.K.Window, Cond.K.Front, Cond.K.Key, Cond.K.Mouse, Cond.K.Every, Cond.K.Chance, Cond.K.Clock, Cond.K.Yes };
-        static readonly string[] KindNames = { "Picture on screen", "Pixel color", "Number on screen", "Variable", "Window is open", "Window in front", "Key held down", "Mouse in an area", "Every Nth round", "Chance", "Clock time", "Always" };
-        static readonly string[] KindSubs = { "a picture from your Images folder", "a pixel is (or isn't) a color", "read a number, like HP, and compare", "compare a variable: hp < 30", "a window with this title", "that window is the active one", "Shift, Ctrl, a mouse button...", "the mouse is inside a box", "every 2nd, 3rd... round", "a random % of the time", "between two times of day", "always true (handy for testing)" };
+        static readonly Cond.K[] KindOrder = { Cond.K.Image, Cond.K.Color, Cond.K.Number, Cond.K.Math, Cond.K.Window, Cond.K.Front, Cond.K.Key, Cond.K.Mouse, Cond.K.Every, Cond.K.Chance, Cond.K.Clock, Cond.K.At, Cond.K.Look, Cond.K.Yes };
+        static readonly string[] KindNames = { "Picture on screen", "Pixel color", "Number on screen", "Variable", "Window is open", "Window in front", "Key held down", "Mouse in an area", "Every Nth round", "Chance", "Clock time", "I'm at a place", "Screen look", "Always" };
+        static readonly string[] KindSubs = { "a picture from your Images folder", "a pixel is (or isn't) a color", "read a number, like HP, and compare", "compare a variable: hp < 30", "a window with this title", "that window is the active one", "Shift, Ctrl, a mouse button...", "the mouse is inside a box", "every 2nd, 3rd... round", "a random % of the time", "between two times of day", "a place of your map is on the screen", "spots with their colors, taken on the map", "always true (handy for testing)" };
         static readonly string[] Ops = { "<", "<=", "=", "!=", ">=", ">" };
         static readonly string[] OpNames = { "is below", "is at most", "is", "isn't", "is at least", "is above" };
 
@@ -282,6 +283,21 @@ namespace AC
                     opb.Pressed += (s, e) => ShowOpMenu(opb, o => { opb.Text = o; opb.Invalidate(); sync(); });
                     break;
                 }
+                case Cond.K.At:
+                {
+                    PillButton pb = null;
+                    pb = RowBtn(string.IsNullOrEmpty(c.Name) ? "Pick a place" : c.Name, x, y, end - x, () =>
+                    {
+                        var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
+                        foreach (var n in PlaceNames) { string nn = n; m.Items.Add(n, null, (s, e) => { c.Name = nn; Changed(true); }); }
+                        if (PlaceNames.Count == 0) m.Items.Add("No places yet: add them on the map (Macro tab)").Enabled = false;
+                        m.Show(pb, new Point(0, pb.Height));
+                    });
+                    break;
+                }
+                case Cond.K.Look:
+                    RowAdd(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Text = c.Pts == null ? "Add it on the map" : c.Pts.Length / 3 + " spots of the screen have their color", Align = StringAlignment.Near }, x + 6, y, end - x - 6);
+                    break;
                 case Cond.K.Window: case Cond.K.Front:
                 {
                     var ib = RowAdd(new InputBox { Placeholder = "Window title or app, like Roblox" }, x, y, end - x);
@@ -408,6 +424,7 @@ namespace AC
             for (int j = 0; j < KindOrder.Length; j++)
             {
                 var kind = KindOrder[j];
+                if (kind == Cond.K.Look) continue;   // taken on the map
                 bool cur = k >= 0 && items[k].C.Kind == Cond.Op.Check && items[k].C.What == kind;
                 m.Items.Add(MenuItem(KindNames[j] + "    —  " + KindSubs[j], () => SetKind(k, kind), cur));
             }
@@ -421,6 +438,7 @@ namespace AC
             {
                 case Cond.K.Number: c.Cmp = "<"; c.Rhs = "30"; break;
                 case Cond.K.Math: c.MathText = (VarNames.FirstOrDefault() ?? "hp") + " < 30"; break;
+                case Cond.K.At: c.Name = PlaceNames.FirstOrDefault() ?? ""; break;
                 case Cond.K.Chance: c.A = 50; break;
                 case Cond.K.Every: c.A = 2; break;
                 case Cond.K.Clock: c.A = 9 * 60; c.B = 17 * 60; break;

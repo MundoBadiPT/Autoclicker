@@ -50,7 +50,8 @@ namespace AC
             new Sec { Glyph = "record", Title = "Macro tab", Lines = new[] {
                 "Keyboard and mouse macros, " + Settings.SlotCount + " per session. Take the Macro tour above to build your first one.",
                 "Record the same thing a few times in a row and it offers to loop it. For a macro you already have: ··· > Find a repeat and loop it.",
-                "Blocks make it decide: If / Else, Loop, Wait until, Random and more. The Logic tour shows how." } },
+                "Blocks make it decide: If / Else, Loop, Wait until, Random and more. The Logic tour shows how.",
+                "Map: teach it your game's screens by playing once. Then Play the map visits them by itself, and Go to place finds its own way from any screen." } },
             new Sec { Glyph = "bookmark", Title = "Sessions tab", Lines = new[] {
                 "A session saves your whole setup. Click a row to load it; the bar on top shows unsaved changes.",
                 "Star, sort, search, and filter by game. The ··· button opens a session's page: notes, schedule, auto-load and stats.",

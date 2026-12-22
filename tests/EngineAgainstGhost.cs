@@ -29,7 +29,11 @@ namespace AC
                         if (loop) s.AppendLine("if a > " + dice.Next(3, 30) + "\n" + (dice.Next(2) == 0 ? "break" : "next") + "\nend");
                         else s.AppendLine(action ? "return" : "wait 1ms");
                         break;
-                    case 4: s.AppendLine("call Foo"); break;
+                    case 4:
+                        if (!withPlaces || dice.Next(3) == 0) s.AppendLine("call Foo");
+                        else if (action) s.AppendLine("if at " + "ABC"[dice.Next(3)] + "\nset e++\nend");   // Go to inside a place could go round for good
+                        else s.AppendLine(dice.Next(3) == 0 ? (dice.Next(2) == 0 ? "playplace" : "playmap limit 300ms") : dice.Next(8) == 0 ? "set p = 3" : "goto " + "ABC"[dice.Next(3)]);
+                        break;
                     case 5: s.AppendLine(Pick(6, "(off) ") + "loop " + dice.Next(1, 4)); Body(s, depth + 1, true, action, ref budget); s.AppendLine("end"); break;
                     case 6: s.AppendLine("loop i" + depth + " from " + dice.Next(0, 3) + " to " + dice.Next(0, 4)); Body(s, depth + 1, true, action, ref budget); s.AppendLine("end"); break;
                     case 7:
@@ -65,15 +69,35 @@ namespace AC
             }
         }
 
+        static bool withPlaces;
+
         static string RandomMacro()
         {
             var s = new StringBuilder();
             int budget = 14;
+            withPlaces = dice.Next(2) == 0;
             if (dice.Next(4) == 0) s.AppendLine("set q = 0");
             Body(s, 0, false, false, ref budget);
             if (dice.Next(3) == 0) s.AppendLine("set z++\nrepeat " + dice.Next(2, 4) + " from 1");
             if (dice.Next(4) == 0) s.AppendLine("if a < 9 goto 1");
             s.AppendLine("action Foo"); budget = 5; Body(s, 1, false, true, ref budget); s.AppendLine("end");
+            if (withPlaces)
+            {
+                // places told by a variable: A to B to C and round again, a shortcut that doesn't work and one that leads
+                // somewhere else, and Lost for when it's on no place at all
+                foreach (var n in new[] { "A 0", "B 1", "C 2" })
+                {
+                    s.AppendLine("place " + n[0] + " when p = " + n[2]); budget = 3;
+                    if (dice.Next(3) > 0) Body(s, 2, false, true, ref budget);
+                    if (dice.Next(3) == 0) s.AppendLine("set p = " + dice.Next(0, 4));
+                    s.AppendLine("end");
+                }
+                s.AppendLine("way A to B limit 3ms\nset p = 1\nend\nway B to C limit 3ms\nset d++\nset p = 2\nend\nway C to A limit 3ms\nset p = 0\nend");
+                if (dice.Next(2) == 0) s.AppendLine("way A to C limit 3ms\nset d++\nend");
+                if (dice.Next(4) == 0) s.AppendLine("way C to B limit 3ms\nset p = 0\nend");
+                if (dice.Next(4) == 0) s.AppendLine("way B to A limit 3ms\nwaituntil a < 0 limit 1ms\nend\nset p = 0\nend");
+                s.AppendLine("lost after 1ms\nset p = " + dice.Next(0, 3) + "\nend");
+            }
             return s.ToString();
         }
 
@@ -88,6 +112,7 @@ namespace AC
                 var st = M(RandomMacro()).ToArray();
                 var slots = new MacroStep[Settings.SlotCount][];
                 slots[0] = st; slots[1] = other.ToArray();
+                ClickEngine.ForgetWays();
                 ClickEngine.Start(new ClickJob { Mode = 4, Steps = st, SlotSteps = slots, MacroSpeed = 1, MaxRounds = 3, StartDelayMs = 0, TimeSteps = true });
                 int t0 = Environment.TickCount;
                 while (ClickEngine.IsRunning && Environment.TickCount - t0 < Longest) Thread.Sleep(2);

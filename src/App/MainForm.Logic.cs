@@ -57,7 +57,7 @@ namespace AC
                             break;
                     }
                     if (r.AddBranches.Count == 0) r.Sentence = Logic.IsGroup(st[o]) ? "end of group " + Logic.GroupName(st[o])
-                                                               : "end of " + Logic.BlockNames[(int)t] + (t == BlockType.Action ? " " + Logic.RowText(st[o]) : "");
+                                                               : "end of " + (Places.IsPlace(st[o]) ? "place" : Places.IsWay(st[o]) ? "way" : Places.IsPop(st[o]) ? "pop-up" : Places.IsLost(st[o]) ? "Lost" : Logic.BlockNames[(int)t]) + (t == BlockType.Action && !Places.IsLost(st[o]) ? " " + Logic.RowText(st[o]) : "");
                 }
                 if (s.Kind == StepKind.Branch && Logic.RT(s) == BranchType.Option && o >= 0)
                 {
@@ -106,6 +106,7 @@ namespace AC
         {
             if (ClickEngine.IsRunning || recording) return;
             at = Math.Max(0, Math.Min(cfg.Steps.Count, at));
+            if (code >= StepPalette.PlaceCode && code <= StepPalette.PopCode) { InsertPlaceStep(at, code); return; }
             List<MacroStep> add;
             if (code >= 200) add = new List<MacroStep> { new MacroStep { Kind = StepKind.Jump, Button = code - 200 } };
             else if (code == 100) add = new List<MacroStep> { new MacroStep { Kind = StepKind.Call, Text = ActionNames().FirstOrDefault() ?? "" } };
@@ -160,7 +161,7 @@ namespace AC
 
         List<string> ActionNames()
         {
-            return cfg.Steps.Where(x => x.Kind == StepKind.Block && Logic.BT(x) == BlockType.Action && !string.IsNullOrWhiteSpace(x.Text))
+            return cfg.Steps.Where(x => x.Kind == StepKind.Block && Logic.BT(x) == BlockType.Action && !Places.IsAny(x) && !string.IsNullOrWhiteSpace(x.Text))
                 .Select(x => x.Text.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
@@ -199,6 +200,7 @@ namespace AC
         {
             int i = row.Index;
             var s = row.S;
+            if (EditPlaceText(row)) return;
             if (Logic.HasCond(s)) { EditLogicCond(i); return; }
             if (s.Kind == StepKind.Call) { ShowCallMenu(row); return; }
             if (s.Kind == StepKind.Branch)
@@ -286,6 +288,7 @@ namespace AC
                     return r;
                 });
                 f.Tester = TestCondition;
+                f.PlaceNames = cfg.Steps.Where(x => Places.IsPlace(x) && !string.IsNullOrWhiteSpace(x.Text)).Select(x => x.Text.Trim()).ToList();
                 f.VarNames = Logic.VarUses(cfg.Steps).Keys.Concat(Logic.ParseVars(cfg.Vars0).Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 return f.ShowDialog(this) == DialogResult.OK ? f.Result : null;
             }
@@ -299,7 +302,7 @@ namespace AC
             var start = Logic.ParseVars(cfg.Vars0);
             foreach (var kv in ClickEngine.VarsNow) start[kv.Key] = kv.Value;
             string err;
-            var r = ClickEngine.TestNow(text, imgs, cfg.ImgLevel, start, out err);
+            var r = ClickEngine.TestNow(text, imgs, cfg.ImgLevel, start, out err, ResolvedCopy(cfg.Steps));
             if (r == null) return "Can't check it: " + err;
             return r.Value ? "TRUE right now" : "FALSE right now";
         }
@@ -387,7 +390,7 @@ namespace AC
             if (ActionNames().Any(n => n.Equals(t, StringComparison.OrdinalIgnoreCase)) && !t.Equals(old, StringComparison.OrdinalIgnoreCase)) { Flash("There's already an action called \"" + t + "\""); return; }
             int calls = 0;
             foreach (var c in cfg.Steps)
-                if (c.Kind == StepKind.Call && string.Equals((c.Text ?? "").Trim(), old, StringComparison.OrdinalIgnoreCase)) { c.Text = t; calls++; }
+                if (Places.IsPlainCall(c) && string.Equals((c.Text ?? "").Trim(), old, StringComparison.OrdinalIgnoreCase)) { c.Text = t; calls++; }
             s.Text = t;
             LogicChanged(i);
             Flash("Action renamed to \"" + t + "\"" + (calls > 0 ? ", and " + calls + (calls == 1 ? " Call" : " Calls") + " with it" : ""));
@@ -417,7 +420,7 @@ namespace AC
                 stepList.ScrollTo(cfg.Steps.Count - 1);
                 Flash("Added the action \"" + nm + "\" at the end. Put its steps inside.");
             }, cfg.Steps.Count + 2 <= 500));
-            var at = cfg.Steps.FindIndex(x => x.Kind == StepKind.Block && Logic.BT(x) == BlockType.Action && string.Equals((x.Text ?? "").Trim(), (s.Text ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
+            var at = cfg.Steps.FindIndex(x => x.Kind == StepKind.Block && Logic.BT(x) == BlockType.Action && !Places.IsAny(x) && string.Equals((x.Text ?? "").Trim(), (s.Text ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
             m.Items.Add(LItem("Show the action", () => { stepList.ScrollTo(at); stepList.SetSelection(new List<int> { at }); }, at >= 0));
             ShowLMenu(m, row);
         }
@@ -490,6 +493,7 @@ namespace AC
         void EditLimit(int i)
         {
             var s = cfg.Steps[i];
+            if (Places.IsAny(s) || Places.IsMove(s)) { EditPlaceLimit(i); return; }
             var t = Logic.BT(s);
             var cc = CultureInfo.CurrentCulture;
             if (t == BlockType.Whenever)
@@ -723,7 +727,9 @@ namespace AC
                     var b2 = bt;
                     to.DropDownItems.Add(LItem(Logic.BlockNames[(int)bt], () => ChangeBlock(i, b2), bt != t && CanBecome(i, bt), bt == t));
                 }
-                m.Items.Add(to);
+                if (!Places.IsAny(s)) m.Items.Add(to);
+                else if (Places.HasLook(s)) m.Items.Add(LItem(Places.IsPop(s) ? "Name and look..." : "Name, look and ways...", () => EditPlaceText(row), true, true));
+                else m.Items.Add(LItem("Open the map", ShowPlaces, true, true));
                 m.Items.Add(LItem(s.Y2 == 1 ? "Show the steps inside" : "Fold (hide the steps inside)", () => ToggleFold(i)));
                 m.Items.Add(LItem("Fold all blocks", () => FoldAll(true)));
                 m.Items.Add(LItem("Show all blocks", () => FoldAll(false)));
@@ -796,6 +802,8 @@ namespace AC
                         m.Items.Add(LItem(nm + ":  " + Logic.JumpSubs[j], () => { s.Button = jj; LogicChanged(i); }, true, s.Button == j));
                     }
                 }
+                else if (Places.IsGo(s)) AddGoItems(m, s, i);
+                else if (Places.IsHere(s) || Places.IsMap(s)) m.Items.Add(LItem("Open the map", ShowPlaces, true, true));
                 else
                 {
                     foreach (var n in ActionNames())
@@ -896,6 +904,7 @@ namespace AC
         void RefreshVarsWindow()
         {
             if (varsForm != null && !varsForm.IsDisposed && varsForm.Visible) varsForm.Rebuild();
+            if (placesForm != null && !placesForm.IsDisposed && placesForm.Visible) RefreshPlaces();
         }
 
         /// <summary>A Set step from dropdowns. True when it changed.</summary>

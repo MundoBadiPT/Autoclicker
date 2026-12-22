@@ -263,6 +263,7 @@ namespace AC
             if (NeedsImage) return string.IsNullOrEmpty(Text) ? new string[0] : new[] { Text };
             if (Kind == StepKind.FindAny) return Branches().Select(b => b.Name);
             if (Logic.HasCond(this)) return Logic.CondPictures(Text);
+            if (Places.HasLook(this)) return Logic.CondPictures(Goto);
             if (Kind == StepKind.Branch && Button == (int)BranchType.Case && X == 1) return string.IsNullOrEmpty(Text) ? new string[0] : new[] { Text };
             if (ClicksPicture) return new[] { Text };
             return new string[0];
@@ -272,7 +273,7 @@ namespace AC
         /// Older versions just click the spot.</summary>
         public bool ClicksPicture { get { return Kind == StepKind.Click && At && !string.IsNullOrEmpty(Text); } }
 
-        public bool UsesPictures { get { return NeedsImage || Kind == StepKind.FindAny || ClicksPicture || ((Logic.HasCond(this) || Kind == StepKind.Branch) && Pictures().Any()); } }
+        public bool UsesPictures { get { return NeedsImage || Kind == StepKind.FindAny || ClicksPicture || ((Logic.HasCond(this) || Kind == StepKind.Branch || Places.HasLook(this)) && Pictures().Any()); } }
 
         /// <summary>Steps that go to another step: Repeat, If, Counter.</summary>
         public bool IsJump { get { return Kind == StepKind.Repeat || Kind == StepKind.If || Kind == StepKind.Counter; } }
@@ -1181,7 +1182,7 @@ namespace AC
                 + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Text ?? "")) + ","
                 + (st.At ? 1 : 0) + "," + st.X + "," + st.Y + "," + st.X2 + "," + st.Y2 + "," + st.Count + "," + st.Target + "," + st.Color + "," + st.Ms2
                 + "," + (st.Off ? 1 : 0) + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.Note ?? ""))
-                + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.IsJump ? st.Goto ?? "" : ""))));
+                + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(st.IsJump || Places.HasLook(st) ? st.Goto ?? "" : ""))));
         }
 
         /// <summary>The clicking setup as file lines (no notes, links or app preferences).</summary>
