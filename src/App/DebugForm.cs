@@ -40,6 +40,7 @@ namespace AC
             RunOn.Pressed += (s, e) => { var h = RunOnRequested; if (h != null) h(); };
             StopBtn.Pressed += (s, e) => { var h = StopRequested; if (h != null) h(); };
             var tips = new ToolTip();
+            Disposed += (s, e) => tips.Dispose();
             tips.SetToolTip(RunOn, "Stop going step by step: the macro carries on by itself");
         }
 

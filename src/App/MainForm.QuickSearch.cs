@@ -63,16 +63,21 @@ namespace AC
             Action<Action> graph = go => { SelectTab(TabFlow); FlowTakeKeys(); BeginInvoke(go); };
             add("Action", "Ready-made sequences", "sequence recipes templates starter farm clicker cooldown skills popup bar random afk", "star", () => { SelectTab(TabSequence); BeginInvoke((Action)ShowRecipes); });
             add("Action", "Rehearse the sequence (no clicks)", "sequence dry run test try preview practice ghost", "eye", () => { SelectTab(TabSequence); BeginInvoke((Action)Rehearse); });
+            add("Action", "The beat grid", "sequence rhythm music drum machine step sequencer combo pattern song bpm tap", "list", () => { SelectTab(TabSequence); BeginInvoke((Action)(() => { if (!ClickEngine.IsRunning && !recording) segOrder.SelectedIndex = 4; })); });
+            add("Action", "Edit the sequence on the screen", "sequence overlay stage points drag move place waits show all", "crosshair", () => { SelectTab(TabSequence); BeginInvoke((Action)OpenStage); });
+            add("Action", "Smart waits for the sequence", "sequence speed faster lag wait button shows up pictures", "clock", () => { SelectTab(TabSequence); BeginInvoke((Action)(() => { if (!OnBeat) ToggleSmart(); })); });
+            add("Action", "A key for this sequence (combo)", "sequence hotkey combo play once on top", "keyboard", () => { SelectTab(TabSequence); BeginInvoke((Action)(() => AskComboKey(cfg.SeqName))); });
             add("Action", "How the last sequence run went", "sequence report missed slow found stats points", "chart", () => { SelectTab(TabSequence); BeginInvoke((Action)ShowSeqReport); });
-            add("Action", "Ghost run (play the macro without clicking)", "beta graph simulate simulation test try preview dry", "play", () => graph(() => FlowGhostRun(0)));
-            add("Action", "Rewind the last run", "beta graph replay timeline history time travel what happened", "undo", () => graph(FlowRewind));
-            add("Action", "Macro forecast", "beta graph predict per hour rounds time estimate slow never", "chart", () => graph(() => FlowShowCard(CardForecast)));
-            add("Action", "Stress test the macro", "beta graph lab what if goes wrong picture missing stuck forever limit break fail safe", "check", () => graph(() => FlowShowCard(CardStress)));
-            add("Action", "Tune up the macro", "beta graph lab faster shorter clean ideas optimize waits repeat merge", "gear", () => graph(() => FlowShowCard(CardTune)));
-            add("Action", "Compare with an older version", "beta graph lab changes diff history before after different", "undo", () => graph(() => FlowShowCard(CardCompare)));
-            add("Action", "Set a goal (how long until...)", "beta graph lab forecast target gold reach time how long", "star", () => graph(FlowAskGoal));
-            add("Action", "Save a run as a GIF", "beta graph share animation video record export picture", "export", () => graph(FlowSaveGif));
-            add("Action", "Map of all macros", "beta graph overview run each other", "map", () => graph(() => FlowSetMap(true)));
+            add("Action", "Ghost run (play the macro without clicking)", "circuit beta graph simulate simulation test try preview dry", "play", () => graph(() => FlowGhostRun(0)));
+            add("Action", "Ready-made circuits", "circuit beta graph ideas recipes templates starter macro farm sell boss heal fishing buy eggs reconnect", "star", () => graph(ShowIdeas));
+            add("Action", "Rewind the last run", "circuit beta graph replay timeline history time travel what happened screen video black box", "undo", () => graph(FlowRewind));
+            add("Action", "Macro forecast", "circuit beta graph predict per hour rounds time estimate slow never", "chart", () => graph(() => FlowShowCard(CardForecast)));
+            add("Action", "Stress test the macro", "circuit beta graph lab what if goes wrong picture missing stuck forever limit break fail safe", "check", () => graph(() => FlowShowCard(CardStress)));
+            add("Action", "Tune up the macro", "circuit beta graph lab faster shorter clean ideas optimize waits repeat merge", "gear", () => graph(() => FlowShowCard(CardTune)));
+            add("Action", "Compare with an older version", "circuit beta graph lab changes diff history before after different", "undo", () => graph(() => FlowShowCard(CardCompare)));
+            add("Action", "Set a goal (how long until...)", "circuit beta graph lab forecast target gold reach time how long", "star", () => graph(FlowAskGoal));
+            add("Action", "Save a run as a GIF", "circuit beta graph share animation video record export picture", "export", () => graph(FlowSaveGif));
+            add("Action", "Map of all macros", "circuit beta graph overview run each other", "map", () => graph(() => FlowSetMap(true)));
             add("Action", "Bigger app", "zoom size larger scale", "plus", () => SetZoom(SnapZoom(cfg.UiZoom) + ZoomStep));
             keys("Ctrl+Plus");
             add("Action", "Smaller app", "zoom size smaller scale", "down", () => SetZoom(SnapZoom(cfg.UiZoom) - ZoomStep));
@@ -85,7 +90,7 @@ namespace AC
             add("Action", "What's new", "changelog release notes version", "more", ShowChangelog);
             add("Action", "Report a bug", "bug issue problem crash log", "share", ReportBug);
             add("Action", "Gallery: macros shared by players", "gallery community shared share download import macros store library", "star", () => { SelectTab(TabSessions); ShowGallery(); });
-            add("Action", "Click without moving my mouse (Beta)", "background window mouse free keep using pc minimized behind send post game window", "link",
+            add("Action", "Click without moving my mouse", "background window mouse free keep using pc minimized behind send post game window", "link",
                 () => { SelectTab(TabClick); cardWin.Folded = false; LayoutClickPage(); clickScroll.ScrollToTop(cardWin, 0); });
             add("Action", "Macro health", "health reliable reliability score fails failing broken smart wait waits shorter faster", "chart", () => { SelectTab(TabKeys); ShowHealth(); });
             add("Action", "What it saw (miss snapshots)", "miss missed not found snapshot screenshot why recapture", "image", () => ShowMisses(null));
@@ -93,8 +98,8 @@ namespace AC
             add("Action", "Where it clicked (heat map)", "heat map heatmap clicks spots where stats", "cursor", () => { SelectTab(TabStats); if (heatCard != null) statScroll.ScrollToTop(heatCard, 0); });
 
             // Tabs
-            string[] tabNames = { "Click", "Sequence", "Image", "Macro", "Sessions", "Settings", "Stats", "Beta graph" };
-            string[] tabWords = { "auto click speed cps", "points spots order", "find picture image color", "keys steps logic record", "save load profiles", "options hotkeys theme", "history numbers clicks", "beta flow graph nodes blocks map" };
+            string[] tabNames = { "Click", "Sequence", "Image", "Macro", "Circuit", "Sessions", "Settings", "Stats" };
+            string[] tabWords = { "auto click speed cps", "points spots order", "find picture image color", "keys steps logic record", "beta flow graph nodes blocks wires map", "save load profiles", "options hotkeys theme", "history numbers clicks" };
             for (int i = 0; i < tabNames.Length; i++)
             {
                 int t = i;

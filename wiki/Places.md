@@ -118,5 +118,5 @@ A way with no steps means the screen changes by itself, like a fight that ends.
 ## Tips
 
 1. Link your game's window (**Click > Game window**) so its places follow it when it moves.
-2. The **ghost run** in the [[Beta graph|Beta-Graph]] tries your map without clicking.
+2. The **ghost run** in the [[Circuit|Circuit]] tab tries your map without clicking.
 3. The pictures on the map stay on your PC. A macro you share has only the colors of those spots.

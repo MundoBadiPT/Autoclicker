@@ -299,7 +299,7 @@ namespace AC
                 it.Click += (s, e) => { op = kk; Update2(); };
                 m.Items.Add(it);
             }
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(opBtn, new Point(0, opBtn.Height));
         }
 
@@ -325,7 +325,7 @@ namespace AC
                 }
             }
             if (m.Items.Count == 0) m.Items.Add(new ToolStripMenuItem("No variables yet: type a name") { Enabled = false });
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(anchor, new Point(0, anchor.Height));
         }
 

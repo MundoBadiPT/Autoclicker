@@ -42,7 +42,7 @@ Conditions can check: a picture on screen, a pixel color, a number on screen, a 
 2. **Fold** steps into named groups.
 3. **Ctrl+F** finds a step. **Ctrl+T** opens the **Text view**, where the whole macro is plain text you can read, copy or edit.
 4. **Ctrl+Z / Ctrl+Y** undo and redo.
-5. Prefer pictures? The [[Beta graph|Beta-Graph]] (Ctrl+8) edits the same macro as blocks and wires.
+5. Prefer pictures? The [[Circuit|Circuit]] tab (Ctrl+5) edits the same macro as blocks and wires.
 
 ## Play it
 

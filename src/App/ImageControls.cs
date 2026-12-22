@@ -439,7 +439,7 @@ namespace AC
             if (on)
             {
                 using (var b = Theme.Grad(cr, true)) g.FillRectangle(b, cr);
-                Glyphs.Draw(g, "check", cr.X + cr.Width / 2, cr.Y + cr.Height / 2, Theme.SF(12), Color.White);
+                Glyphs.Draw(g, "check", cr.X + cr.Width / 2, cr.Y + cr.Height / 2, Theme.SF(12), Theme.OnAccent);
             }
             else if (hot)
             {

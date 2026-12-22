@@ -343,7 +343,7 @@ namespace AC
             dd.Items.Add(host);
             p.Picked += k => dd.Close();
             p.PickedBlock += k => dd.Close();
-            dd.Closed += (s, e) => anchor.BeginInvoke(new Action(dd.Dispose));
+            dd.Closed += (s, e) => DropGuard.Later(anchor, dd.Dispose);
             dd.Show(anchor, at);
             p.Focus();
             return dd;
@@ -642,7 +642,7 @@ namespace AC
                 bool on = k == group, hot = hov == 100 + k && !Locked && !on;
                 if (on) using (var b = Theme.Grad(t, false, 0.9f)) g.FillRectangle(b, t);
                 else using (var p = new System.Drawing.Drawing2D.GraphicsPath()) { p.AddRectangle(t); Theme.FillGlassHover(g, p, hot); }
-                Theme.DrawText(g, Groups[k] + "  " + Sets[k].Length, Theme.F(12f, true), on ? Color.White : Theme.Text, t);
+                Theme.DrawText(g, Groups[k] + "  " + Sets[k].Length, Theme.F(12f, true), on ? Theme.OnAccent : Theme.Text, t);
             }
             var cur = Cur;
             for (int i = 0; i < cur.Length; i++)

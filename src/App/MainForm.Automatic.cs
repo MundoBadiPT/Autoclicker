@@ -494,7 +494,8 @@ namespace AC
                 var known = names.Select(n => targets.FirstOrDefault(t => string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase))).Where(t => t != null).ToList();
                 var m = DarkMenu();
                 var keep = crop;
-                crop = null;   // the menu owns it now
+                crop = null;   // the menu owns it now: gone with it, after what you picked
+                m.Disposed += (s, e) => { if (IsHandleCreated) BeginInvoke(new Action(keep.Dispose)); else keep.Dispose(); };
                 foreach (var t in known)
                 {
                     var tt = t;

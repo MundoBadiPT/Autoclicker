@@ -64,10 +64,15 @@ public final class ClickService extends AccessibilityService implements Engine.L
     private CropView cropper;
 
     private int countdown = -1;
+    private boolean starting;    // the countdown is over, the first tap comes in a moment
+    private final Runnable tick = this::tickCountdown, begin = this::beginNow;
     private long lastUiTick;
 
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
+        if (engine != null) engine.stop(null);   // Android can connect again without ending the old connection first
+        h.removeCallbacksAndMessages(null);
+        removeAll();
         store = Store.get(this);
         Ui.init(this);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
@@ -82,30 +87,50 @@ public final class ClickService extends AccessibilityService implements Engine.L
     @Override public void onInterrupt() { if (engine != null) engine.stop("Stopped by Android"); }
 
     @Override public boolean onUnbind(Intent intent) {
-        if (engine != null) engine.stop(null);
-        removeAll();
-        instance = null;
+        end();
         tellUi();
         return super.onUnbind(intent);
     }
 
     @Override public void onDestroy() {
-        removeAll();
-        instance = null;
+        end();
         super.onDestroy();
+    }
+
+    /** Turned off: nothing may go on afterwards, and nothing may hold on to this service. */
+    private void end() {
+        if (engine != null) engine.stop(null);
+        countdown = -1;
+        starting = false;
+        h.removeCallbacksAndMessages(null);
+        removeAll();
+        if (instance == this) instance = null;
     }
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         size = null;
-        if (panel != null && panelLp != null) keepOnScreen(panel, panelLp);
+        if (panel != null && panelLp != null) turned(panel, panelLp);
+        if (bubble != null && bubbleLp != null) turned(bubble, bubbleLp);
     }
+
+    private Point place, moved;    // where the floating window was before the phone was turned, and where that put it
+
+    /** The phone was turned: the floating window stays on the screen, and goes back to its place when the phone is turned back. */
+    private void turned(View v, WindowManager.LayoutParams lp) {
+        if (moved == null || lp.x != moved.x || lp.y != moved.y) place = new Point(lp.x, lp.y);   // you moved it since
+        lp.x = place.x; lp.y = place.y;
+        keepOnScreen(v, lp);
+        moved = new Point(lp.x, lp.y);
+    }
+
+    /** A run is going, or about to. */
+    boolean busy() { return engine.running || countdown >= 0 || starting; }
 
     /** Volume Down stops a run (or a countdown, or a recording). */
     @Override protected boolean onKeyEvent(KeyEvent e) {
         if (e.getKeyCode() != KeyEvent.KEYCODE_VOLUME_DOWN || !store.volumeStop) return false;
-        boolean busy = engine.running || countdown >= 0 || recorder != null;
-        if (!busy) return false;
+        if (!busy() && recorder == null) return false;
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
             if (recorder != null) recorder.finish();
             else stopRun();
@@ -115,13 +140,14 @@ public final class ClickService extends AccessibilityService implements Engine.L
 
     // ---------- screen ----------
 
-    private Point size;          // the last known screen size: asking Android for every tap is slow
+    private volatile Point size;   // the last known screen size: asking Android for every tap is slow
     private long sizeAt;
 
     Point screen() {
         long now = SystemClock.uptimeMillis();
-        if (size == null || now - sizeAt > 1000) { size = readScreen(); sizeAt = now; }
-        return new Point(size);
+        Point p = size;          // turning the phone clears it, and the picture search asks from its own thread
+        if (p == null || now - sizeAt > 1000) { size = p = readScreen(); sizeAt = now; }
+        return new Point(p);
     }
 
     @SuppressWarnings("deprecation")
@@ -192,6 +218,9 @@ public final class ClickService extends AccessibilityService implements Engine.L
     void startRun(int mode, int delaySecs) { startRun(mode, delaySecs, false); }
 
     void startRun(int mode, int delaySecs, boolean rehearse) {
+        h.removeCallbacksAndMessages(null);      // a start that was still counting down, or a screenshot that was coming
+        starting = false;
+        if (recorder != null) recorder.finish();
         this.rehearse = rehearse;
         store.mode = mode;
         showPanel();
@@ -204,39 +233,49 @@ public final class ClickService extends AccessibilityService implements Engine.L
         if (countdown < 0) return;
         if (countdown == 0) {
             countdown = -1;
+            starting = true;
             // A short pause so the app has slid away before the first tap.
-            h.postDelayed(this::beginNow, 450);
+            h.postDelayed(begin, 450);
             updatePanel();
+            tellUi();
             return;
         }
         if (statusText != null) statusText.setText("Starting in " + countdown);
         updatePanel();
+        tellUi();
         countdown--;
-        h.postDelayed(this::tickCountdown, 1000);
+        h.postDelayed(tick, 1000);
     }
 
     private void beginNow() {
-        if (countdown >= 0) return;
-        if (panel == null && bubble == null) return;
+        if (!starting) return;
+        starting = false;
+        if (panel == null && bubble == null) { tellUi(); return; }
         String err = engine.start(store, store.mode, rehearse);
         if (err != null) {
             Toast.makeText(this, err, Toast.LENGTH_LONG).show();
+            updatePanel();
             if (statusText != null) statusText.setText("Not started");
+            tellUi();
             return;
         }
+        if (!engine.running) { updatePanel(); tellUi(); return; }   // over before it began (nowhere to tap): no spots to show
         moveClearOfSpots();
         showSpots(true);
         buzz();
     }
 
     void stopRun() {
-        boolean was = engine.running || countdown >= 0;
+        boolean was = busy();
         countdown = -1;
+        starting = false;
         h.removeCallbacksAndMessages(null);
         engine.stop(null);
         showSpots(false);
+        if (picker == null && cropper == null && recorder == null) setFloatingVisible(true);   // it was hidden for a screenshot that isn't coming now
         if (was) { buzz(); store.save(this); }
         updatePanel();
+        tellUi();
     }
 
     @Override public void onEngine() {
@@ -254,12 +293,18 @@ public final class ClickService extends AccessibilityService implements Engine.L
         Set<Integer> now = new HashSet<>();
         for (Taps.Tap t : p.taps) {
             now.add(t.spot.nr);
-            if (t.with != null) for (Taps.Tap w : t.with) now.add(w.spot.nr);
+            if (t.with != null) for (Taps.Tap w : t.with) if (w.after == 0) now.add(w.spot.nr);
         }
         spotsView.light(now);
+        // on the beat, fingers can come later in the same gesture
+        for (Taps.Tap t : p.taps) if (t.with != null) for (Taps.Tap w : t.with)
+            if (w.after > 0) h.postDelayed(() -> { if (spotsView != null && engine.rehearsing) spotsView.light(java.util.Collections.singleton(w.spot.nr)); }, w.after);
     }
 
     private void tellUi() { if (ui != null) ui.onEngine(); }
+
+    /** The panel changed spots or pictures while the app may be on screen: what it shows is old. */
+    private void tellUiChanged() { if (ui != null) ui.onChanged(); }
 
     private void buzz() {
         if (!store.vibrate) return;
@@ -278,7 +323,11 @@ public final class ClickService extends AccessibilityService implements Engine.L
     void showPanel() {
         Ui.init(this);
         if (bubble != null) { remove(bubble); bubble = null; }
-        if (panel != null) { updatePanel(); return; }
+        if (panel != null) {
+            if (picker == null && cropper == null && recorder == null) panel.setVisibility(View.VISIBLE);
+            updatePanel();
+            return;
+        }
         float f = panelScale();
         int bw = Ui.dp(64 * f), bh = Ui.dp(52 * f);
         panel = Ui.column(this);
@@ -293,7 +342,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
         playBtn = Ui.text(this, "▶", 24 * f, Color.WHITE, true);
         playBtn.setGravity(Gravity.CENTER);
         playBtn.setOnClickListener(Ui.haptic(v -> {
-            if (engine.running || countdown >= 0) stopRun();
+            if (busy()) stopRun();
             else startRun(store.mode, 0);
         }));
         playBtn.setOnTouchListener(stopOnTouch);
@@ -307,7 +356,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
         panel.addView(statusText, sp);
 
         modeBtn = panelButton("", v -> {
-            if (engine.running || countdown >= 0) return;
+            if (busy()) return;
             store.mode = (store.mode + 1) % 4;
             store.save(this);
             updatePanel();
@@ -325,7 +374,9 @@ public final class ClickService extends AccessibilityService implements Engine.L
         new Drag(panel, panelLp, null).attach(grip);
         new Drag(panel, panelLp, null).attach(statusText);
         add(panel, panelLp);
-        panel.post(() -> keepOnScreen(panel, panelLp));
+        final View made = panel;
+        final WindowManager.LayoutParams madeLp = panelLp;
+        made.post(() -> { if (panel == made) keepOnScreen(made, madeLp); });
         updatePanel();
     }
 
@@ -356,7 +407,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
      */
     private final View.OnTouchListener stopOnTouch = (v, e) -> {
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            swallow = engine.running || countdown >= 0;
+            swallow = busy();
             if (swallow) stopRun();
             return swallow;
         }
@@ -372,8 +423,8 @@ public final class ClickService extends AccessibilityService implements Engine.L
 
     private static void setText(TextView t, String s) { if (!s.contentEquals(t.getText())) t.setText(s); }
 
-    private void updatePanel() {
-        boolean busy = engine.running || countdown >= 0;
+    void updatePanel() {
+        boolean busy = busy();
         TextView main = bubble != null ? bubble : playBtn;
         boolean same = main == shownOn && busy == shownBusy && store.mode == shownMode;
         if (statusText != null && countdown < 0)
@@ -488,7 +539,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
     }
 
     private void editSpotsFromPanel() {
-        if (engine.running || countdown >= 0) stopRun();
+        if (busy()) stopRun();
         if (store.mode == Store.MODE_MACRO) { openApp(Store.MODE_MACRO); return; }
         if (store.mode == Store.MODE_PICTURE) { capturePicture(false); return; }
         pickClickOrSequence(store.mode, false);
@@ -507,14 +558,14 @@ public final class ClickService extends AccessibilityService implements Engine.L
                 store.areaX = Math.min(a[0], b[0]); store.areaY = Math.min(a[1], b[1]);
                 store.areaW = Math.abs(a[0] - b[0]) + 1; store.areaH = Math.abs(a[1] - b[1]) + 1;
                 store.save(this);
-                if (returnToApp) openApp(Store.MODE_CLICK);
+                if (returnToApp) openApp(Store.MODE_CLICK); else tellUiChanged();
             });
         } else if (mode == Store.MODE_CLICK) {
             List<int[]> start = new ArrayList<>();
             if (store.clickX >= 0) start.add(new int[] { store.clickX, store.clickY });
             pick(PickerView.ONE, start, "Tap where Autoclicker should tap. Drag to fine-tune.", pts -> {
                 if (!pts.isEmpty()) { store.clickX = pts.get(0)[0]; store.clickY = pts.get(0)[1]; store.save(this); }
-                if (returnToApp) openApp(Store.MODE_CLICK);
+                if (returnToApp) openApp(Store.MODE_CLICK); else tellUiChanged();
             });
         } else {
             List<int[]> start = new ArrayList<>();
@@ -530,7 +581,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
                     store.spots.add(sp);
                 }
                 store.save(this);
-                if (returnToApp) openApp(Store.MODE_SEQUENCE);
+                if (returnToApp) openApp(Store.MODE_SEQUENCE); else tellUiChanged();
             });
         }
     }
@@ -548,6 +599,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
 
     void pick(int pickMode, List<int[]> start, String hint, PickDone done) {
         Ui.init(this);
+        if (busy()) stopRun();   // else it would tap on the picker
         remove(picker);
         if (panel != null) panel.setVisibility(View.GONE);
         if (bubble != null) bubble.setVisibility(View.GONE);
@@ -627,8 +679,8 @@ public final class ClickService extends AccessibilityService implements Engine.L
         File f = new File(Store.picDir(this), "pic-" + System.currentTimeMillis() + ".png");
         try (OutputStream out = new FileOutputStream(f)) {
             part = Bitmap.createBitmap(shot, box.left, box.top, box.width(), box.height());
-            if (!part.compress(Bitmap.CompressFormat.PNG, 100, out)) return null;
-        } catch (Exception e) {
+            if (!part.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new java.io.IOException("not written");
+        } catch (Exception | OutOfMemoryError e) {
             f.delete();
             return null;
         } finally {
@@ -646,6 +698,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
         store.save(this);
         updatePanel();
         tellUi();
+        tellUiChanged();
         return p;
     }
 
@@ -671,23 +724,26 @@ public final class ClickService extends AccessibilityService implements Engine.L
     }
 
     private WindowManager.LayoutParams recorderLp;
+    private int passes;          // touches let through so far
 
     /** Lets a recorded touch through to the app below: the recorder stops catching touches, the gesture is replayed, then it catches again. */
     void replayThrough(GestureDescription g, long durMs) {
         if (recorder == null) return;
         setRecorderTouchable(false);
+        final int pass = ++passes;     // what an older touch still has planned must not end this one early
+        final Runnable again = () -> { if (pass == passes) setRecorderTouchable(true); };
         final RecorderView r = recorder;
         h.postDelayed(() -> {
-            if (recorder != r) return;
+            if (recorder != r || pass != passes) return;
             boolean ok;
             try {
                 ok = dispatchGesture(g, new GestureResultCallback() {
-                    @Override public void onCompleted(GestureDescription d) { h.postDelayed(() -> setRecorderTouchable(true), 40); }
-                    @Override public void onCancelled(GestureDescription d) { h.postDelayed(() -> setRecorderTouchable(true), 40); }
+                    @Override public void onCompleted(GestureDescription d) { h.postDelayed(again, 40); }
+                    @Override public void onCancelled(GestureDescription d) { h.postDelayed(again, 40); }
                 }, h);
             } catch (RuntimeException e) { ok = false; }
-            if (!ok) setRecorderTouchable(true);
-            else h.postDelayed(() -> setRecorderTouchable(true), durMs + 1500);
+            if (!ok) again.run();
+            else h.postDelayed(again, durMs + 1500);
         }, 60);
     }
 
@@ -722,7 +778,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     sx = e.getRawX(); sy = e.getRawY(); ox = lp.x; oy = lp.y; moved = false;
-                    if (win == bubble && (engine.running || countdown >= 0)) stopRun();   // it shows a stop sign then
+                    if (win == bubble && busy()) stopRun();   // it shows a stop sign then
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     float dx = e.getRawX() - sx, dy = e.getRawY() - sy;

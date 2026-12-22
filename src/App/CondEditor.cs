@@ -288,10 +288,10 @@ namespace AC
                     PillButton pb = null;
                     pb = RowBtn(string.IsNullOrEmpty(c.Name) ? "Pick a place" : c.Name, x, y, end - x, () =>
                     {
-                        var m = new ContextMenuStrip { Renderer = new Tray.DarkRenderer(), ShowImageMargin = false, Font = Theme.F(12.5f) };
+                        var m = NewMenu();
                         foreach (var n in PlaceNames) { string nn = n; m.Items.Add(n, null, (s, e) => { c.Name = nn; Changed(true); }); }
                         if (PlaceNames.Count == 0) m.Items.Add("No places yet: add them on the map (Macro tab)").Enabled = false;
-                        m.Show(pb, new Point(0, pb.Height));
+                        ShowMenu(m, pb);
                     });
                     break;
                 }
@@ -405,7 +405,7 @@ namespace AC
 
         void ShowMenu(ContextMenuStrip m, Control anchor)
         {
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(anchor, new Point(0, anchor.Height));
         }
 

@@ -28,7 +28,7 @@ namespace AC
     }
 
     /// <summary>
-    /// Beta tab: draws the macro's node graph (FlowGraph). Drag the background to move around, scroll to zoom,
+    /// Circuit tab: draws the macro's node graph (FlowGraph). Drag the background to move around, scroll to zoom,
     /// click a block to pick it (Ctrl+click or Shift+drag picks many), drag blocks to place them, drop one on a
     /// wire to move its step there, and click the + on a wire to add a step there. Arrow keys walk the wires.
     /// The View menu, zoom, Fit, Tidy and Full screen buttons sit in the bottom right corner, the mini map in
@@ -75,7 +75,7 @@ namespace AC
 
         public FlowCanvas()
         {
-            AccessibleName = "Macro graph";
+            AccessibleName = "Circuit";
             scrollTimer.Tick += (s, e) => AutoScroll();
             tipTimer.Tick += (s, e) => { tipTimer.Stop(); if (hovNode != null && drag == Drag.None) { tipNode = hovNode; Invalidate(); } };
         }
@@ -220,6 +220,7 @@ namespace AC
         {
             var b = graph.Bounds;
             foreach (var f in frames) { var fb = FrameBox(f); if (!fb.IsEmpty) b = RectangleF.Union(b, fb); }
+            if (!map) foreach (var n in notes) b = RectangleF.Union(b, NoteBox(n));
             return b;
         }
 
@@ -640,7 +641,7 @@ namespace AC
 
         // ---------------- mouse ----------------
 
-        enum Drag { None, Pan, Node, Box, Frame, Map, Link }
+        enum Drag { None, Pan, Node, Box, Frame, Map, Link, Note }
         Drag drag;
         bool moved;
         Point downAt, lastMouse;
@@ -711,6 +712,8 @@ namespace AC
                 }
                 int fr = FrameAt(e.Location);
                 if (fr >= 0) { if (FrameMenu != null) FrameMenu(fr, at); return; }
+                int nt = NoteAt(e.Location);
+                if (nt >= 0) { if (NoteMenu != null) NoteMenu(nt, at); return; }
                 if (Area().Contains(e.Location) && !MiniRect().Contains(e.Location) && CanvasMenu != null)
                 {
                     var w = WireAt(e.Location);
@@ -748,6 +751,8 @@ namespace AC
                 foreach (int k in frames[f].Keys) { var n = graph.Shown(k); if (n != null && !dragStart.ContainsKey(n)) dragStart[n] = n.Box.Location; }
                 return;
             }
+            int note = NoteAt(e.Location);
+            if (note >= 0) { drag = Drag.Note; dragNote = note; noteFrom = Vert ? notes[note].AtV : notes[note].At; return; }
             if ((shift || ctrlDown) && !map && Area().Contains(e.Location)) { drag = Drag.Box; boxSel = RectangleF.Empty; return; }
             drag = Drag.Pan;
             downPanX = panX; downPanY = panY;
@@ -774,7 +779,9 @@ namespace AC
             bool port = hb < 0 && PortAt(p, out pn, out pk);
             var hn = hb >= 0 ? null : NodeAt(p);
             int hf = hb >= 0 || hn != null ? -1 : FrameAt(p);
-            var hw = hb >= 0 || hn != null || hf >= 0 || port || OnPanel(p) || !Area().Contains(p) || MiniRect().Contains(p) ? null : WireAt(p);
+            int ho = hb >= 0 || hn != null || hf >= 0 ? -1 : NoteAt(p);
+            if (ho != hovNote) { hovNote = ho; Invalidate(); }
+            var hw = hb >= 0 || hn != null || hf >= 0 || ho >= 0 || port || OnPanel(p) || !Area().Contains(p) || MiniRect().Contains(p) ? null : WireAt(p);
             if (hw == null && hovWire != null && PlusRect(hovWire).Contains(p)) hw = hovWire;   // stay on the + you're reaching for
             if (hn != hovNode)
             {
@@ -790,7 +797,7 @@ namespace AC
                 if (part != hovPart) { hovPart = part; Invalidate(); }
             }
             bool plus = hovWire != null && !ReadOnly && hovWire.From.Ports[hovWire.Port].InsertAt >= 0 && PlusRect(hovWire).Contains(p);
-            Cursor = hb >= 0 || plus || port || hl >= 0 || hn != null || MiniRect().Contains(p) ? Cursors.Hand : hf >= 0 ? Cursors.SizeAll : Cursors.Default;
+            Cursor = hb >= 0 || plus || port || hl >= 0 || hn != null || MiniRect().Contains(p) ? Cursors.Hand : hf >= 0 || ho >= 0 ? Cursors.SizeAll : Cursors.Default;
         }
 
         /// <summary>Follows the mouse while dragging (also called while the view slides at the edges).</summary>
@@ -813,6 +820,7 @@ namespace AC
                     break;
                 }
                 case Drag.Link: LinkMove(p); break;
+                case Drag.Note: DragNote(p); Cursor = Cursors.SizeAll; break;
                 case Drag.Node:
                 case Drag.Frame:
                 {
@@ -910,6 +918,7 @@ namespace AC
             if (e.Button == MouseButtons.Middle) { Cursor = Cursors.Default; return; }
             if (e.Button != MouseButtons.Left) return;
             if (d == Drag.Map) return;
+            if (d == Drag.Note) { dragNote = -1; Cursor = Cursors.Default; if (moved && NoteMoved != null) NoteMoved(); Invalidate(); return; }
             if (d == Drag.Link) { EndLink(e.Location); Cursor = Cursors.Default; if (moved) return; }
             if ((d == Drag.Node || d == Drag.Frame) && moved)
             {
@@ -989,6 +998,7 @@ namespace AC
             base.OnMouseLeave(e);
             tipTimer.Stop();
             if (hovLine >= 0) { hovLine = -1; Invalidate(); }
+            if (drag == Drag.None && hovNote >= 0) { hovNote = -1; Invalidate(); }
             if (drag == Drag.None && (hovWire != null || hovBtn >= 0 || hovNode != null || tipNode != null || hovFrame >= 0)) { hovWire = null; hovBtn = -1; hovNode = null; tipNode = null; hovFrame = -1; Invalidate(); }
         }
 
@@ -1005,6 +1015,8 @@ namespace AC
             }
             int f = FrameAt(e.Location);
             if (f >= 0) { if (FrameRename != null) FrameRename(f); return; }
+            int note = NoteAt(e.Location);
+            if (note >= 0) { if (NoteEdit != null) NoteEdit(note); return; }
             FitView(true);
         }
 
@@ -1220,10 +1232,6 @@ namespace AC
                 DrawLegend(g);
                 if (tipNode != null && drag == Drag.None) DrawTip(g, tipNode);
             }
-            // the BETA tag, top left
-            var tag = new RectangleF(Theme.SF(8), Theme.SF(8), Theme.SF(46), Theme.SF(20));
-            using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.9f))) g.FillRectangle(b, tag);
-            Theme.DrawText(g, "BETA", Theme.F(10.5f, true), Color.White, tag);
             if (findQ.Length > 0 && FindRight > 0)
             {
                 string t = findHits.Count == 0 ? "no match" : (findAt + 1) + " of " + findHits.Count + "   Enter: next";
@@ -1257,6 +1265,7 @@ namespace AC
             if (graph != null)
             {
                 for (int i = 0; i < frames.Count; i++) DrawFrame(g, frames[i], i);
+                if (!map) for (int i = 0; i < notes.Count; i++) DrawNote(g, notes[i], i);
                 var wires = Wires().ToList();
                 foreach (var w in wires) DrawWire(g, w);
                 if (!exporting || exportTrail) DrawTrail(g, wires);
@@ -1702,7 +1711,7 @@ namespace AC
         }
     }
 
-    /// <summary>The Beta tab's content: the macro picker and tools on top, the graph, and the picked step under it.</summary>
+    /// <summary>The Circuit tab's content: the macro picker and tools on top, the graph, and the picked step under it.</summary>
     class FlowView : Panel, IRescale
     {
         public readonly MacroPicker Picker = new MacroPicker();
@@ -1871,14 +1880,14 @@ namespace AC
             int floor = Editor.Top - Theme.S(6);
             if (Timeline.Visible)
             {
-                Timeline.Bounds = new Rectangle(0, floor - Theme.S(FlowTimeline.H), w, Theme.S(FlowTimeline.H));
+                Timeline.Bounds = new Rectangle(0, floor - Theme.S(Timeline.Need), w, Theme.S(Timeline.Need));
                 floor = Timeline.Top - Theme.S(6);
             }
             Canvas.Bounds = new Rectangle(0, top + Theme.S(8), w, Math.Max(Theme.S(60), floor - top - Theme.S(8)));
-            TypeBox.Bounds = new Rectangle(Canvas.Left + Theme.S(60), Canvas.Top + Theme.S(5), Math.Min(Theme.S(460), Math.Max(Theme.S(120), Canvas.Width - Theme.S(70))), Theme.S(30));
+            TypeBox.Bounds = new Rectangle(Canvas.Left + Theme.S(8), Canvas.Top + Theme.S(5), Math.Min(Theme.S(460), Math.Max(Theme.S(120), Canvas.Width - Theme.S(16))), Theme.S(30));
             Canvas.TypeBoxAt = new Rectangle(TypeBox.Left - Canvas.Left, TypeBox.Top - Canvas.Top, TypeBox.Width, TypeBox.Height);
             int fw = Math.Min(Theme.S(250), Math.Max(Theme.S(120), Canvas.Width - Theme.S(200)));
-            FindBox.Bounds = new Rectangle(Canvas.Left + Theme.S(60), Canvas.Top + Theme.S(5), fw, Theme.S(30));
+            FindBox.Bounds = new Rectangle(Canvas.Left + Theme.S(8), Canvas.Top + Theme.S(5), fw, Theme.S(30));
             Canvas.FindRight = FindBox.Visible ? FindBox.Right - Canvas.Left : 0;
             LayoutEditor();
         }
@@ -1910,7 +1919,7 @@ namespace AC
     class FlowForm : Form
     {
         public readonly FlowView View = new FlowView { RightGap = 0 };
-        readonly TextLabel title = new TextLabel { TextFont = Theme.F(15f, true), Text = "Macro graph", Align = StringAlignment.Near };
+        readonly TextLabel title = new TextLabel { TextFont = Theme.F(15f, true), Text = "Circuit", Align = StringAlignment.Near };
         readonly PillButton close = new PillButton { Text = "Close", FontPx = 13f };
         readonly TextLabel say = new TextLabel { TextFont = Theme.F(13f, true), Color = Theme.Accent2, Align = StringAlignment.Near };
         readonly Timer sayTimer = new Timer();
@@ -1933,7 +1942,7 @@ namespace AC
 
         public FlowForm(Form owner)
         {
-            Text = "Macro graph (Beta)";
+            Text = "Circuit";
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;

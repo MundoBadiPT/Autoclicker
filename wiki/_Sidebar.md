@@ -13,7 +13,7 @@
 3. [[Macros|Macros]]
 4. [[Places|Places]]
 5. [[Record by meaning|Record-By-Meaning]]
-6. [[Beta graph|Beta-Graph]]
+6. [[Circuit|Circuit]]
 7. [[Picture finding|Picture-Finding]]
 8. [[Macro health|Macro-Health]]
 9. [[Background clicks|Background-Clicks]]

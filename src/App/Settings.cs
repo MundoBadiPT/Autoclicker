@@ -45,6 +45,8 @@ namespace AC
         public int FindMiss;       // ... when it isn't there: 0 skip the point, 1 click the old spot
         public bool EyeOn;         // the color to watch is at EyeX, EyeY instead of at the point
         public int EyeX, EyeY;
+        // ---- v2.1 ----
+        public string Beat = "";   // its lane on the beat grid (see Beats), "" = nothing on it
 
         public bool IsGroup { get { return Kind == 4; } }
         /// <summary>It's at a spot on screen (a group, a key, a text or another sequence isn't).</summary>
@@ -65,13 +67,14 @@ namespace AC
         /// Saved as x,y,button,wait (all that versions before 1.17 read) then times,style,hold,off,name (1.17),
         /// then kind,vk,mods,x2,y2,count,waitMax,every,chance,spread,colorMode,color,colorWait,colorMiss,colorTol,realOff,folded,pic,grouped (1.38),
         /// then everySec,text,kind,off (1.53; kinds older versions don't know are a key point that's off for them),
-        /// then when,play,find,findWait,findMiss,eyeOn,eyeX,eyeY,colorMode,off (1.54; start, end and alongside parts are off for older versions).
+        /// then when,play,find,findWait,findMiss,eyeOn,eyeX,eyeY,colorMode,off (1.54; start, end and alongside parts are off for older versions),
+        /// then the lane on the beat grid (2.1).
         /// Older versions ignore the rest, so a session saved here still opens there. Points they can't do
         /// (keys, drags, scrolls, groups) are saved as off for them, and the real on/off comes later.
         /// </summary>
         public string Save()
         {
-            bool ultra = When != 0 || Play != 0 || Find != 0 || EyeOn || ColorMode > 2 || (IsGroup && ColorMode > 0);
+            bool ultra = When != 0 || Play != 0 || Find != 0 || EyeOn || ColorMode > 2 || (IsGroup && ColorMode > 0) || !string.IsNullOrEmpty(Beat);
             int offBefore = Off || When != 0 ? 1 : 0;   // versions before 1.54 would play it in its turn, every round
             bool oldOff = offBefore == 1 || Kind != 0;
             var s = X + "," + Y + "," + Button + "," + ExtraMs + "," + Times + "," + Style + "," + HoldMs + "," + (oldOff ? 1 : 0) + ","
@@ -85,7 +88,8 @@ namespace AC
             if (!newKind && EverySec == 0 && !ultra) return s;
             s += "," + EverySec + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(Text ?? "")) + "," + Kind + "," + offBefore;
             if (!ultra) return s;
-            return s + "," + When + "," + Play + "," + Find + "," + FindWait + "," + FindMiss + "," + (EyeOn ? 1 : 0) + "," + EyeX + "," + EyeY + "," + ColorMode + "," + (Off ? 1 : 0);
+            return s + "," + When + "," + Play + "," + Find + "," + FindWait + "," + FindMiss + "," + (EyeOn ? 1 : 0) + "," + EyeX + "," + EyeY + "," + ColorMode + "," + (Off ? 1 : 0)
+                + (string.IsNullOrEmpty(Beat) ? "" : "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(Beat)));
         }
     }
 
@@ -96,17 +100,19 @@ namespace AC
         public List<ClickPoint> Points = new List<ClickPoint>();
         public int GapMs, Order;
         public double Speed = 1;
+        public SeqMore More = new SeqMore();
 
         public SavedSeq Clone()
         {
-            return new SavedSeq { Name = Name, Points = Points.Select(p => p.Clone()).ToList(), GapMs = GapMs, Order = Order, Speed = Speed };
+            return new SavedSeq { Name = Name, Points = Points.Select(p => p.Clone()).ToList(), GapMs = GapMs, Order = Order, Speed = Speed, More = More.Clone() };
         }
 
-        /// <summary>One "|" entry: name (base64) ~ gap ~ order ~ speed ~ points (base64 of the points line).</summary>
+        /// <summary>One "|" entry: name (base64) ~ gap ~ order ~ speed ~ points (base64 of the points line), then how it plays (2.1).</summary>
         public string Save()
         {
             return Convert.ToBase64String(Encoding.UTF8.GetBytes(Name ?? "")) + "~" + GapMs + "~" + Order + "~" + Speed.ToString(CultureInfo.InvariantCulture)
-                + "~" + Convert.ToBase64String(Encoding.UTF8.GetBytes(Settings.PointsText(Points)));
+                + "~" + Convert.ToBase64String(Encoding.UTF8.GetBytes(Settings.PointsText(Points)))
+                + (More.IsPlain ? "" : "~" + More.Save());
         }
 
         public static SavedSeq Parse(string e)
@@ -121,6 +127,7 @@ namespace AC
                 if (int.TryParse(f[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) q.Order = Math.Max(0, Math.Min(3, n));
                 if (double.TryParse(f[3], NumberStyles.Float, CultureInfo.InvariantCulture, out d)) q.Speed = Math.Max(0.1, Math.Min(10, d));
                 q.Points = Settings.ParsePoints(Encoding.UTF8.GetString(Convert.FromBase64String(f[4])));
+                if (f.Length > 5) q.More = SeqMore.Parse(f[5]);
                 if (q.Name.Length == 0) q.Name = "Sequence";
                 return q;
             }
@@ -509,6 +516,7 @@ namespace AC
         public int SeqOrder;
         /// <summary>The whole sequence faster or slower (2 = twice as fast), without changing its waits.</summary>
         public double SeqSpeed = 1;
+        public SeqMore SeqMore = new SeqMore();   // on the beat, how it waits, its combo key
         /// <summary>The name of the sequence you're using now (its points are Points).</summary>
         public string SeqName = "Main";
         /// <summary>The session's other saved sequences (the library). The one in use isn't in here.</summary>
@@ -598,12 +606,12 @@ namespace AC
             return Slots[i].Count == 0 && SlotKeys[i] == 0 && SlotNames[i] == "Macro " + (i + 1) && string.IsNullOrEmpty(SlotVars[i])
                 && SlotLimits[i].IsNone && SlotNotes[i].Length == 0 && SlotTags[i].Length == 0 && !SlotFavs[i] && string.IsNullOrEmpty(FlowPos[i]) && string.IsNullOrEmpty(FlowMeta[i]) && SlotTrigs[i].IsNone;
         }
-        /// <summary>Beta tab: blocks placed by hand in each macro's graph ("count|step:x,y;...", empty = automatic).</summary>
+        /// <summary>Circuit tab: blocks placed by hand in each macro's graph ("count|step:x,y;...", empty = automatic).</summary>
         public string[] FlowPos = Enumerable.Repeat("", SlotCount).ToArray();
-        /// <summary>Beta tab: each macro graph's folded blocks, frames and top-to-bottom places ("count|f=..|v=..|g=..").</summary>
+        /// <summary>Circuit tab: each macro graph's folded blocks, frames and top-to-bottom places ("count|f=..|v=..|g=..").</summary>
         public string[] FlowMeta = Enumerable.Repeat("", SlotCount).ToArray();
-        /// <summary>Beta tab view: mini map, small blocks, top to bottom, snap to the grid.</summary>
-        public bool FlowMini = true, FlowCompact, FlowVertical, FlowSnap = true, FlowPics = true, FlowReplay = true, FlowScreen = true;
+        /// <summary>Circuit tab view: mini map, small blocks, top to bottom, snap to the grid.</summary>
+        public bool FlowMini = true, FlowCompact, FlowVertical, FlowSnap = true, FlowPics = true, FlowReplay = true, FlowScreen = true, FlowFilm = true, FlowChart = true;
         public int CurSlot;
         public string Vars0 { get { return SlotVars[CurSlot] ?? ""; } set { SlotVars[CurSlot] = value ?? ""; } }
         /// <summary>The macro being edited and played with Start (the current slot).</summary>
@@ -624,7 +632,7 @@ namespace AC
         public bool BreakOn;                      // human breaks
         public double BreakEveryMin = 60, BreakForMin = 3;
         public bool FollowWin;                    // spots follow the game window
-        public bool BgClicks;                     // Beta: clicks and keys go to the game window, the mouse stays free
+        public bool BgClicks;                     // clicks and keys go to the game window, the mouse stays free
         // the size the game was drawn at when each picture was captured: "w720" (the linked window was 720 pixels high)
         // or "s1080" (the main screen was). Pictures are resized by the run when it's drawn at another size now.
         public Dictionary<string, string> PicRefs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -644,6 +652,7 @@ namespace AC
         public int IconPick = IconMatch;    // app icon colors: IconMatch follows the theme, 0+ an accent preset, IconOwn your own two colors
         public System.Drawing.Color IconTop = System.Drawing.Color.FromArgb(124, 92, 255), IconBottom = System.Drawing.Color.FromArgb(34, 193, 238);
         public int ThemeIdx;                // whole-app theme
+        public int Look;                    // which design these settings have seen (2: the one of 2.0)
         public string LastVersion = "";
         public bool Loaded;                 // the settings file existed
 
@@ -717,6 +726,7 @@ namespace AC
         public static Settings LoadFrom(string path)
         {
             var s = new Settings();
+            bool own = path == FilePath;
             try
             {
                 // a file emptied by a crash or power cut: use the copy kept by the last good save
@@ -724,7 +734,21 @@ namespace AC
                 if (File.Exists(path)) { s.Parse(File.ReadAllLines(path, Encoding.UTF8)); s.Loaded = true; }
             }
             catch { }
+            if (own) s.NewLook();
             return s;
+        }
+
+        /// <summary>2.0 comes in Royal. Whoever picked a theme keeps it, only the old standard one makes place (it's still in the list).</summary>
+        void NewLook()
+        {
+            if (Look >= 3) return;
+            // a test version of 2.0 kept the icon purple by itself: it follows the theme again
+            if (Look == 2 && IconPick == 0) IconPick = IconMatch;
+            bool seen = Look == 2;
+            Look = 3;
+            if (seen || ThemeIdx != 0 || Accent != 0) return;
+            ThemeIdx = SavedLook.Standard;
+            Accent = Theme.Get(ThemeIdx).Accent;
         }
 
         static bool HasContent(string path)
@@ -831,10 +855,13 @@ namespace AC
                     case "flowVertical": FlowVertical = v == "1"; break;
                     case "flowSnap": FlowSnap = v == "1"; break;
                     case "flowPics": FlowPics = v == "1"; break;
+                    case "flowChart": FlowChart = v == "1"; break;
+                    case "flowFilm": FlowFilm = v == "1"; break;
                     case "flowReplay": FlowReplay = v == "1"; break;
                     case "flowScreen": FlowScreen = v == "1"; break;
                     case "overlay": Overlay = v == "1"; break;
                     case "overlayPos": if (isInt) OverlayPos = Math.Max(0, Math.Min(2, n)); break;
+                    case "look": if (isInt) Look = n; break;
                     case "accent": if (isInt) Accent = Math.Max(0, Math.Min(Theme.Accents.Length - 1, n)); break;
                     case "iconPick": if (isInt && (n == IconMatch || n == IconOwn || (n >= 0 && n < Theme.Accents.Length))) IconPick = n; break;
                     case "iconColors": ParseIconColors(v); break;
@@ -885,6 +912,7 @@ namespace AC
                     case "seqShuffle": SeqShuffle = v == "1"; if (!sawSeqOrder) SeqOrder = SeqShuffle ? 1 : 0; break;
                     case "seqOrder": if (isInt) { SeqOrder = Math.Max(0, Math.Min(3, n)); sawSeqOrder = true; SeqShuffle = SeqOrder == 1; } break;
                     case "seqSpeed": if (isDbl) SeqSpeed = Math.Max(0.1, Math.Min(10, d)); break;
+                    case "seqMore": SeqMore = SeqMore.Parse(v); break;
                     case "seqName": SeqName = OneLine(v).Length > 0 ? OneLine(v) : "Main"; break;
                     case "seqLib":
                         SeqLib.Clear();
@@ -977,7 +1005,8 @@ namespace AC
                     case "tours": if (isInt) Tours = n & 0xFF; break;
                     case "failsafe": Failsafe = v == "1"; break;
                     case "rapidGuard": RapidGuard = v == "1"; break;
-                    case "tab": if (isInt) Tab = Math.Max(0, Math.Min(7, n)); break;
+                    case "openTab": if (isInt) Tab = Math.Max(0, Math.Min(7, n)); break;
+                    case "tab": if (isInt) Tab = n == 7 ? 4 : n >= 4 && n < 7 ? n + 1 : Math.Max(0, Math.Min(3, n)); break;   // before 2.0 Circuit was the last tab (as Beta)
                     case "winX": if (isInt) WinX = n; break;
                     case "winW": if (isInt) WinW = Math.Max(0, Math.Min(20000, n)); break;
                     case "winH": if (isInt) WinH = Math.Max(0, Math.Min(20000, n)); break;
@@ -1058,6 +1087,7 @@ namespace AC
                         p.EyeX = num(38, 0); p.EyeY = num(39, 0);
                         p.ColorMode = Math.Max(0, Math.Min(4, num(40, 0)));
                         p.Off = num(41, 0) == 1;
+                        p.Beat = Beats.Tidy(B64(f, 42));
                     }
                     p.Grouped = num(27, 0) == 1 && p.Kind != 4;
                     if (p.Kind == 4) p.Times = Math.Max(1, Math.Min(1000, times));
@@ -1197,7 +1227,7 @@ namespace AC
                 "limit=" + Limit.ToString(Inv),
                 "points=" + string.Join(";", Points.Select(p => p.Save())),
                 "seqGap=" + SeqGapMs.ToString(Inv), "seqShuffle=" + (SeqOrder == 1 ? 1 : 0),
-                "seqOrder=" + SeqOrder, "seqSpeed=" + SeqSpeed.ToString(Inv), "seqName=" + OneLine(SeqName),
+                "seqOrder=" + SeqOrder, "seqSpeed=" + SeqSpeed.ToString(Inv), "seqMore=" + SeqMore.Save(), "seqName=" + OneLine(SeqName),
                 "seqLib=" + string.Join("|", SeqLib.Select(q => q.Save())),
                 "imgLevel=" + ImgLevel, "imgOnce=" + (ImgOnce ? 1 : 0), "imgReturn=" + (ImgReturn ? 1 : 0),
                 "imgUseArea=" + (ImgUseArea ? 1 : 0),
@@ -1265,10 +1295,10 @@ namespace AC
                 {
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "keepAwake=" + (KeepAwake ? 1 : 0), "pointPics=" + (PointPictures ? 1 : 0), "missShots=" + (MissShots ? 1 : 0), "onBattery=" + OnBattery, "lowBattery=" + (LowBatteryStop ? 1 : 0), "autoBackup=" + (AutoBackup ? 1 : 0), "lastAutoBackup=" + LastAutoBackup, "rapidGuard=" + (RapidGuard ? 1 : 0),
-                    "tab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
+                    "openTab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     
-                    "onlyInFront=" + (PauseAway ? 1 : 0), "flowMini=" + (FlowMini ? 1 : 0), "flowCompact=" + (FlowCompact ? 1 : 0), "flowVertical=" + (FlowVertical ? 1 : 0), "flowSnap=" + (FlowSnap ? 1 : 0), "flowPics=" + (FlowPics ? 1 : 0), "flowReplay=" + (FlowReplay ? 1 : 0), "flowScreen=" + (FlowScreen ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
+                    "onlyInFront=" + (PauseAway ? 1 : 0), "flowMini=" + (FlowMini ? 1 : 0), "flowCompact=" + (FlowCompact ? 1 : 0), "flowVertical=" + (FlowVertical ? 1 : 0), "flowSnap=" + (FlowSnap ? 1 : 0), "flowPics=" + (FlowPics ? 1 : 0), "flowReplay=" + (FlowReplay ? 1 : 0), "flowScreen=" + (FlowScreen ? 1 : 0), "flowFilm=" + (FlowFilm ? 1 : 0), "flowChart=" + (FlowChart ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "look=" + Look, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
                     "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion, "bgCheck=" + (BgCheck ? 1 : 0), "bgNotified=" + BgNotified,
@@ -1466,7 +1496,7 @@ namespace AC
             SpeedRangeOn = s.SpeedRangeOn; SpeedTo = s.SpeedTo;
             Double = s.Double; LimitOn = s.LimitOn; Limit = s.Limit;
             Points = s.Points.Select(p => p.Clone()).ToList();
-            SeqGapMs = s.SeqGapMs; SeqShuffle = s.SeqShuffle; SeqOrder = s.SeqOrder; SeqSpeed = s.SeqSpeed; SeqName = s.SeqName;
+            SeqGapMs = s.SeqGapMs; SeqShuffle = s.SeqShuffle; SeqOrder = s.SeqOrder; SeqSpeed = s.SeqSpeed; SeqMore = s.SeqMore.Clone(); SeqName = s.SeqName;
             SeqLib = s.SeqLib.Select(q => q.Clone()).ToList();
             ImgLevel = s.ImgLevel; ImgOnce = s.ImgOnce; ImgReturn = s.ImgReturn;
             ImgUseArea = s.ImgUseArea; ImgArea = s.ImgArea;

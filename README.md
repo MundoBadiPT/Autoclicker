@@ -13,7 +13,7 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, Android a
 - Installs just for you. No admin rights needed.
 - Updates itself: when a new version is published here, the app asks if you want to update.
 - Uninstall from Windows Settings > Apps > Autoclicker.
-- New here? Press the **?** button in the app for a quick tutorial.
+- New here? Press the **?** button at the bottom of the menu for a quick tutorial.
 
 ### Lite
 
@@ -25,6 +25,7 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, Android a
 
 - Turn it on in **Settings > Accessibility**: Android only lets apps tap for you that way. On Android 13+, if it says "Restricted setting", open **App info**, tap **⋮** and **Allow restricted settings** first.
 - Click, Sequence and Macro modes (with tap recording), a floating panel over your games, and Volume Down to stop.
+- **Sequences on a beat** (from 1.7): a grid with a line for every spot, up to 10 fingers at once, and pads to tap your moves in.
 - **Sequences** (from 1.6) with two fingers at once, slides, spots on their own clock, spots that find a picture, and ready-made ones to start from.
 - **Android Gallery** (from 1.3): get macros shared from phones, fitted to your screen, and share yours.
 - **Updates itself** (from 1.2): checks GitHub for a new version and installs it after you confirm.
@@ -54,9 +55,10 @@ Source and build notes for both: [apple/](apple).
 - **Smart clicking:** bursts, warm up and waves, press a key instead of clicking, click only when a color shows up, or only while you hold the key.
 - **Sequences with a timeline:** see one round as a picture and drag the waits, add grids and circles of points, type texts, and play sequences inside sequences.
 - **Sequences that think:** points that follow their button when it moves, things that play alongside in their own rhythm, a start and an end, groups that go on until a color shows, a rehearsal without clicks, and a report after every run.
+- **Sequences on a beat:** a grid like a drum machine, up to 4 patterns and a song. Tap along and your taps land on it. Edit right on your game's screen, give a sequence its own key, and let smart waits follow your game's speed.
 - **Loop finder:** do something a few times while recording, and it turns the repeat into a loop.
 - **Places:** show it your game once and get a map of its screens. It then plays the whole map by itself, with a timer for each place, finds its own way from any screen, closes pop-ups and takes another way when one fails.
-- **Macro graph (Beta tab):** see your macro as blocks and wires, try it with a ghost run that clicks nothing, rewind real runs, stress test it before you leave it alone, get ideas to make it faster, and share a run as a GIF.
+- **Circuit:** see your macro as blocks and wires, or start from 8 ready-made ones. Try it with a ghost run that clicks nothing, rewind a real run with what your screen looked like, change numbers while it runs, stress test it before you leave it alone, and share a run as a GIF.
 - **30 macros per session,** each with its own name, hotkey, note, tag and star. Type to search them. Drag steps to reorder them, pick several with Ctrl or Shift, and fold steps into named groups.
 - **Logic blocks:** if / else, loops, waits, variables, reading numbers on screen, and steps that run when you're away (when idle).
 - **Quick search:** press **Ctrl+K** and type to jump to any setting, macro, session, theme or action. The whole app works with the keyboard alone.

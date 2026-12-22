@@ -6,20 +6,18 @@ using System.Linq;
 
 namespace AC
 {
-    /// <summary>
-    /// Ready-made sequences: each one asks for the few spots it needs, then makes the points with their waits and rules.
-    /// No windows here, so they can be checked.
-    /// </summary>
-    class SeqRecipe
+    /// <summary>Something ready-made that asks for a few things on your screen, one after another (sequences and circuits).</summary>
+    class Guide
     {
-        /// <summary>What it asks for, one after another.</summary>
-        public enum Want { Spot, Spots, Box, Color }
+        /// <summary>What it asks for.</summary>
+        public enum Want { Spot, Spots, Box, Color, Picture, Number, Key }
 
         public class Ask
         {
             public Want Kind;
             public string Text;
             public string First;          // something to do before it can be picked
+            public string Name;           // a picture's name; what a number or key starts with
             public Ask(Want kind, string text, string first = null) { Kind = kind; Text = text; First = first; }
         }
 
@@ -30,14 +28,27 @@ namespace AC
             public List<Point> Many = new List<Point>();
             public Rectangle Box;
             public int Color;
-            public string Pic = "";                  // the picture around At
+            public string Pic = "";                  // the picture around At, or the name of the picture you took
             public List<string> Pics = new List<string>();
+            public Bitmap Crop;                      // a picture you took that isn't saved yet
+            public string Text = "";                 // a number or a key
         }
 
         public string Name, What, Glyph;
         public bool Follows;                         // a point in it follows its picture, so it needs one
         public Ask[] Asks;
+    }
+
+    /// <summary>
+    /// Ready-made sequences: each one asks for the few spots it needs, then makes the points with their waits and rules.
+    /// No windows here, so they can be checked.
+    /// </summary>
+    class SeqRecipe : Guide
+    {
         public Func<List<Got>, List<ClickPoint>> Make;
+        public SeqMore More;                         // it plays on the beat grid, like this
+        static ClickPoint On(ClickPoint p, string beat) { p.Beat = beat; return p; }
+        static ClickPoint Tap(int vk, string name, string beat) { return new ClickPoint { Kind = 1, Vk = vk, Name = name, Beat = beat }; }
 
         static ClickPoint At(Got g, string name, int wait) { return new ClickPoint { X = g.At.X, Y = g.At.Y, Pic = g.Pic, Name = name, ExtraMs = wait }; }
         static ClickPoint Group(string name) { return new ClickPoint { Kind = 4, Name = name }; }
@@ -146,6 +157,30 @@ namespace AC
                     return l;
                 }
             },
+            new SeqRecipe
+            {
+                Name = "Fight on the beat", Glyph = "play",
+                What = "On the beat grid: hits your target twice a beat, uses skills 1 and 2 in between, and jumps at the end of the last bar.",
+                Asks = new[] { new Ask(Want.Spot, "Click the target to attack") },
+                More = new SeqMore { Beat = true, StepMs = 125, Steps = 16, Song = "AAAB" },
+                Make = g => new List<ClickPoint> { On(At(g[0], "Attack", 0), "x.x.x.x.x.x.x.x/x.x.x.x.x.x"), Tap(0x31, "Skill 1", ".....x.......x/.....x"), Tap(0x32, "Skill 2", "/.........x"), Tap(0x20, "Jump", "/............x.x") }
+            },
+            new SeqRecipe
+            {
+                Name = "Two hands", Glyph = "loop",
+                What = "On the beat grid: two spots that take turns in a steady rhythm, and a third one you hold down at the end of every bar.",
+                Asks = new[] { new Ask(Want.Spot, "Click the first spot"), new Ask(Want.Spot, "Click the second spot"), new Ask(Want.Spot, "Click the spot to hold") },
+                More = new SeqMore { Beat = true, StepMs = 150, Steps = 16, Song = "A" },
+                Make = g => new List<ClickPoint> { On(At(g[0], "Left hand", 0), "x...x...x"), On(At(g[1], "Right hand", 0), "..x...x...x"), On(At(g[2], "Hold", 0), "............x---") }
+            },
+            new SeqRecipe
+            {
+                Name = "Rhythm game, 4 keys", Glyph = "keyboard",
+                What = "On the beat grid: D, F, J and K with a pattern to start from. Tap in your song's speed, then play your own notes in. Needs no spots.",
+                Asks = new Ask[0],
+                More = new SeqMore { Beat = true, StepMs = 125, Steps = 16, Song = "AB" },
+                Make = g => new List<ClickPoint> { Tap(0x44, "Lane 1", "x.......x/x---....x"), Tap(0x46, "Lane 2", "..x...x...x...x/......x.....x"), Tap(0x4A, "Lane 3", "....x.......x/....x-....x"), Tap(0x4B, "Lane 4", "......x---......x/............x---") }
+            },
         };
     }
 
@@ -166,8 +201,9 @@ namespace AC
         static string Times(long n) { return n == 1 ? "once" : n == 2 ? "twice" : n.ToString("#,##0", CultureInfo.CurrentCulture) + " times"; }
 
         /// <summary>The things worth knowing about a run, the most useful first.</summary>
-        public static List<SeqInsight> Of(List<ClickPoint> pts, Dictionary<int, SeqStat> stats, long rounds)
+        public static List<SeqInsight> Of(List<ClickPoint> pts, Dictionary<int, SeqStat> stats, long rounds, SeqMore more = null)
         {
+            bool beat = more != null && more.Beat;
             var l = new List<SeqInsight>();
             var nums = SeqModel.Numbers(pts);
             var got = Enumerable.Range(0, pts.Count).Where(stats.ContainsKey).ToList();
@@ -183,6 +219,8 @@ namespace AC
                            : p.ColorWait > 0 && p.ColorWait < 10000 ? "Give it more than " + SeqModel.Duration(p.ColorWait) + ", or pick the color again." : "Pick the color again.";
                 l.Add(new SeqInsight { Row = i, Text = Name(pts, nums, i) + " " + what + Times(s.Misses) + (tries > s.Misses ? " out of " + tries : "") + ". " + fix });
             }
+            foreach (int i in got.Where(i => beat && stats[i].Late * 20 > stats[i].Plays + stats[i].Late))
+                l.Add(new SeqInsight { Row = i, Text = Name(pts, nums, i) + " came too late " + Times(stats[i].Late) + " out of " + (stats[i].Plays + stats[i].Late) + ", so those steps were left out. A longer step, or fewer points on one step, gives it room." });
             foreach (int i in got)
             {
                 var s = stats[i]; var p = pts[i];
@@ -195,7 +233,8 @@ namespace AC
                 if (p.IsGroup || !SeqModel.Plays(pts, i) || (stats.ContainsKey(i) && (stats[i].Plays > 0 || stats[i].Misses > 0))) continue;
                 int g = SeqModel.GroupOf(pts, i);
                 var by = g >= 0 && pts[g].When > 0 ? pts[g] : p;
-                string why = by.When == 2 ? " It plays at the end, and the run was stopped before that."
+                string why = beat && by.When == 0 && !more.Song.Any(c => Beats.Any(p.Beat, c - 'A', more.Steps)) ? (Beats.Tidy(p.Beat).Length > 0 ? " The song doesn't use the pattern it's in." : " There's nothing on its line of the beat grid.")
+                           : by.When == 2 ? " It plays at the end, and the run was stopped before that."
                            : p.Every > rounds && rounds > 0 ? " It plays every " + p.Every + " rounds, and there were only " + rounds + "."
                            : p.ColorMode > 2 ? " Its color rule never let it." : "";
                 l.Add(new SeqInsight { Row = i, Text = Name(pts, nums, i) + " never played." + why });
@@ -203,7 +242,7 @@ namespace AC
             // the time: only what plays in its turn (what's alongside doesn't make a round longer)
             var turn = got.Where(i => !pts[i].IsGroup && When(pts, i) == 0 && stats[i].TimeMs > 0).ToList();
             double all = turn.Sum(i => stats[i].TimeMs);
-            if (turn.Count > 2 && all > 0)
+            if (turn.Count > 2 && all > 0 && !beat)
             {
                 int top = turn.OrderByDescending(i => stats[i].TimeMs).First();
                 double share = stats[top].TimeMs / all, wait = stats[top].WaitedMs;
@@ -215,6 +254,12 @@ namespace AC
                 var s = stats[i]; var p = pts[i];
                 if (p.IsGroup || s.Misses > 0 || s.Plays < 3 || s.LongestMs < 1 || !(p.ColorMode == 1 || p.ColorMode == 2) || p.ColorWait <= 0 || s.LongestMs < p.ColorWait * 0.7) continue;
                 l.Add(new SeqInsight { Row = i, Text = Name(pts, nums, i) + " once waited " + SeqModel.Duration(s.LongestMs) + " for its color, close to its limit of " + SeqModel.Duration(p.ColorWait) + ". A bit more time makes it safe." });
+            }
+            if (more != null && more.Smart && !beat)
+            {
+                double saved = stats.Values.Sum(s => s.SavedMs);
+                if (saved >= 500) l.Add(new SeqInsight { Row = got.OrderByDescending(i => stats[i].SavedMs).First(), Text = "Going on as soon as the next button showed saved " + SeqModel.Duration(saved) + " of waiting in this run. " + Name(pts, nums, got.OrderByDescending(i => stats[i].SavedMs).First()) + " gained the most." });
+                else if (rounds > 1) l.Add(new SeqInsight { Text = "The smart waits saved no time: the next button was already there after each click, or your waits are short already." });
             }
             return l;
         }

@@ -112,7 +112,7 @@ namespace AC
             var open = new ToolStripMenuItem("Open the Backups folder") { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) };
             open.Click += (s, e) => { try { Directory.CreateDirectory(BackupsDir); System.Diagnostics.Process.Start(BackupsDir); } catch { } };
             m.Items.Add(open);
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(btnRestore, new System.Drawing.Point(0, btnRestore.Height));
         }
     }

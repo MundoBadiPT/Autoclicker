@@ -9,6 +9,9 @@ namespace AC
     /// <summary>A window that draws the Aurora Glass backdrop: soft color glows behind see-through cards.</summary>
     public interface IGlassHost { }
 
+    /// <summary>A glass window with its own panels and lines, drawn into the backdrop so they show behind everything on it.</summary>
+    public interface IGlassScene : IGlassHost { void PaintScene(Graphics g, Size s); }
+
     /// <summary>
     /// WinForms controls can't be truly see-through, so every control in a glass window paints its own piece
     /// of one shared background picture (the theme color plus its glows), then the frosted fill of any card
@@ -27,6 +30,9 @@ namespace AC
                 k = k * 31 + Theme.Glow1.ToArgb();
                 k = k * 31 + Theme.Glow2.ToArgb();
                 k = k * 31 + Theme.Glow3.ToArgb();
+                k = k * 31 + Theme.Accent1.ToArgb();
+                k = k * 31 + Theme.Accent2.ToArgb();
+                k = k * 31 + Theme.Scale.GetHashCode();
                 return k;
             }
         }
@@ -47,12 +53,21 @@ namespace AC
 
         static Bitmap For(Form f)
         {
-            var cache = caches.GetOrCreateValue(f);
+            Cache cache;
+            if (!caches.TryGetValue(f, out cache))
+            {
+                caches.Add(f, cache = new Cache());
+                var made = cache;
+                f.Disposed += (s, e) => { if (made.Bmp != null) made.Bmp.Dispose(); made.Bmp = null; };   // as big as the window: don't wait for .NET to find it
+            }
             int key = Key();
             if (cache.Bmp == null || cache.Size != f.ClientSize || cache.Key != key)
             {
                 if (cache.Bmp != null) cache.Bmp.Dispose();
                 cache.Bmp = Render(f.ClientSize);
+                var scene = f as IGlassScene;
+                if (scene != null)
+                    using (var g = Graphics.FromImage(cache.Bmp)) { Theme.Hi(g); scene.PaintScene(g, f.ClientSize); }
                 cache.Size = f.ClientSize;
                 cache.Key = key;
             }

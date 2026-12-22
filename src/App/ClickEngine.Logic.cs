@@ -69,7 +69,7 @@ namespace AC
             Interlocked.Increment(ref hopVersion);
         }
 
-        // ---- Beta tab: which way the run went (graph wire counters and the glowing trail)
+        // ---- Circuit tab: which way the run went (graph wire counters and the glowing trail)
 
         /// <summary>One move of the run from a step to the next one it played (From -1: the run started).</summary>
         public struct FlowHop { public int From, To, At; }
@@ -95,10 +95,28 @@ namespace AC
             Interlocked.Increment(ref hopVersion);
         }
 
-        /// <summary>The run written down move by move, for the Beta tab's timeline. A new run gets a new one.</summary>
+        /// <summary>The run written down move by move, for the Circuit tab's timeline. A new run gets a new one.</summary>
         static FlowTape tape = new FlowTape();
         /// <summary>The last run's tape. Only read it once the run is over (the run writes in it).</summary>
         public static FlowTape LastTape { get { return tape; } }
+
+        /// <summary>Takes small pictures of the screen next to the run (its own thread: the run never waits for them).</summary>
+        static void StartFilm()
+        {
+            int id = myRun;
+            IntPtr game = bgHwnd;
+            var film = new FlowFilm(System.Windows.Forms.SystemInformation.VirtualScreen, System.Windows.Forms.Screen.AllScreens.Length);
+            tape.Film = film;
+            var t = new Thread(delegate ()
+            {
+                try { film.Record(() => running && Volatile.Read(ref liveRun) == id, () => paused || awayNow, () => runSw.Elapsed.TotalMilliseconds, game); }
+                catch (Exception ex) { Log.Error(ex, "pictures of the run"); }
+            });
+            t.IsBackground = true;
+            t.Priority = ThreadPriority.BelowNormal;
+            t.Name = "film";
+            t.Start();
+        }
 
         /// <summary>Pause points: steps of the macro you started where the run goes step by step. Null: none.</summary>
         static volatile HashSet<int> pausePoints;
@@ -634,7 +652,7 @@ namespace AC
                             return o + 1;
                         }
                     }
-                    else if ((f.Total <= 0 || f.Lap < f.Total) && running)
+                    else if (((f.Total = Math.Max(0, steps[o].Count)) <= 0 || f.Lap < f.Total) && running)   // read again: you can change it while it runs
                     {
                         f.Lap++;
                         Chip(o, LapText(f));

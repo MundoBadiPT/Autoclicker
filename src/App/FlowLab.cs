@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace AC
 {
-    // The Beta tab's lab: works things out about a macro with ghost runs, without playing it.
+    // The Circuit tab's lab: works things out about a macro with ghost runs, without playing it.
     //   FlowStress: what happens when a picture never shows, a check is always true, and so on.
     //   FlowTune:   what could be safer, faster or shorter, with a fix.
     //   FlowGoal:   how long until a number gets somewhere.

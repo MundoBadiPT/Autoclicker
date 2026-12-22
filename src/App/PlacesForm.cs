@@ -440,6 +440,7 @@ namespace AC
             BtnLost.Pressed += (s, e) => Call(Lost);
             BtnPlay.Pressed += (s, e) => Call(Play);
             var tips = new ToolTip();
+            Disposed += (s, e) => tips.Dispose();
             tips.SetToolTip(BtnTeach, "Play your game while it watches. Press one key on each new screen; screens it knows are recognized by themselves.");
             tips.SetToolTip(BtnAdd, "Adds the screen your game shows now as a place");
             tips.SetToolTip(BtnLost, "The steps to do when it doesn't know the screen, like pressing Esc to close a pop-up");

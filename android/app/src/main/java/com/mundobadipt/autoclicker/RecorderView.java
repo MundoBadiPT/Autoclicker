@@ -26,7 +26,7 @@ final class RecorderView extends FrameLayout {
     private final List<Store.Step> steps = new ArrayList<>();
     private final LinearLayout bar;
     private final TextView info;
-    private boolean barTop = true, passing, finished;
+    private boolean barTop = true, passing, finished, down;   // down: this touch began while recording
     private float sx, sy, lx, ly;
     private long downT, lastUp = -1;
     private final Path trail = new Path();
@@ -96,28 +96,33 @@ final class RecorderView extends FrameLayout {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if (finished || passing) return true;
+        if (finished || passing) { down = false; return true; }
         float x = e.getRawX(), y = e.getRawY();
         getLocationOnScreen(loc);
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                down = true;
                 sx = lx = x; sy = ly = y; downT = e.getEventTime();
                 trail.reset();
                 trail.moveTo(x - loc[0], y - loc[1]);
                 invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE:
+                if (!down) return true;
                 lx = x; ly = y;
                 trail.lineTo(x - loc[0], y - loc[1]);
                 invalidate();
                 return true;
             case MotionEvent.ACTION_UP:
+                if (!down) return true;
+                down = false;
                 lx = x; ly = y;
                 add(e.getEventTime());
                 trail.reset();
                 invalidate();
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                down = false;
                 trail.reset();
                 invalidate();
                 return true;

@@ -8,7 +8,7 @@ import java.util.Set;
 
 /**
  * Checks where and when Click and Sequence mode tap (Taps.java), without a phone.
- * Run it from the android folder: javac -d /tmp/taps app/src/main/java/com/mundobadipt/autoclicker/Taps.java tests/TapsCheck.java
+ * Run it from the android folder: javac -d /tmp/taps app/src/main/java/com/mundobadipt/autoclicker/Taps.java app/src/main/java/com/mundobadipt/autoclicker/Beat.java tests/TapsCheck.java
  * and then: java -cp /tmp/taps com.mundobadipt.autoclicker.TapsCheck
  */
 final class TapsCheck {
@@ -147,6 +147,7 @@ final class TapsCheck {
         q = again(q); q.spots.get(0).press = 700;
         check(play(q, 1).get(0)[3] == 700, "a spot's own press time");
         parts();
+        grid();
         System.out.println(failed == 0 ? "All " + checks + " tap checks passed" : failed + " of " + checks + " tap checks failed");
         if (failed > 0) System.exit(1);
     }
@@ -195,6 +196,133 @@ final class TapsCheck {
     }
 
     static void same(String got, String want, String what) { check(got.equals(want), what + ": " + got + "  instead of  " + want); }
+
+    /** Every finger as "when:spot/how long", with fingers that come later in the same gesture at their own time. */
+    static String beats(Taps.Sequence q, int max) {
+        List<long[]> l = new ArrayList<>();
+        Taps.Tap[] ahead = new Taps.Tap[1];
+        while (l.size() < max) {
+            Taps.Pack p = Taps.pack(q, ahead, Long.MAX_VALUE);
+            if (p == null) break;
+            int n = 0;
+            for (int i = 0; i < p.taps.size(); i++) {
+                Taps.Tap x = p.taps.get(i);
+                check(x.start - p.taps.get(0).start == p.at.get(i), "a pack keeps every tap's time: " + p.at.get(i));
+                List<Taps.Tap> all = new ArrayList<>();
+                all.add(x);
+                if (x.with != null) all.addAll(x.with);
+                n += all.size();
+                for (Taps.Tap w : all) l.add(new long[] { x.start + w.after, w.spot.nr, w.press });
+            }
+            check(n <= Taps.PACK_MAX, "ten fingers at most in a gesture: " + n);
+            check(ahead[0] == null || ahead[0].start >= p.taps.get(0).start + p.length + Taps.LIFT_MS, "a gesture is over before the next one");
+        }
+        for (int i = 0; i < l.size(); i++) for (int j = 0; j < i; j++)
+            if (l.get(i)[1] == l.get(j)[1]) check(Math.abs(l.get(i)[0] - l.get(j)[0]) >= Math.min(l.get(i)[0] < l.get(j)[0] ? l.get(i)[2] : l.get(j)[2], 100000) + Taps.LIFT_MS, "one spot, one finger");
+        StringBuilder b = new StringBuilder();
+        for (long[] h : l) b.append(h[0]).append(':').append(h[1]).append('/').append(h[2]).append(' ');
+        return b.toString().trim();
+    }
+
+    static Taps.Sequence onBeat(int rounds, int ms, String song, String... lines) {
+        Taps.Spot[] sp = new Taps.Spot[lines.length];
+        for (int i = 0; i < lines.length; i++) { sp[i] = spot(i + 1, 9999); sp[i].beat = lines[i]; }
+        Taps.Sequence q = seq(rounds, sp);
+        q.order = Taps.ON_BEAT; q.beatMs = ms; q.beatSong = song; q.beatSteps = 8;
+        return q;
+    }
+
+    /** The beat grid. */
+    static void grid() {
+        same(Beat.tidy("x..--x-../"), "x....x-", "a tidy line");
+        same(Beat.put("x---..x", 0, 16, 2, 3), "x-x--.x", "a tap cuts the one it lands in");
+        same(Beat.put("", 2, 8, 7, 5), "//.......x", "a tap ends with its pattern");
+        same(Beat.erase("x---..x/x", 0, 3), "......x/x", "erase takes the whole tap");
+        same(Beat.spread("", 0, 16, 5, 0), "x..x..x..x..x", "5 in 16");
+        same(Beat.shift("x-.....x", 0, 8, 1), "xx-", "one step later");
+        same(Beat.copy("x.x", 0, 3), "x.x///x.x", "copy a pattern");
+        check(Beat.length("x---", 0, 3, 0) == 3 && Beat.length("x---", 0, 8, 1) == 0 && Beat.startOf("x---", 0, 3) == 0, "how long a tap is");
+        same(Beat.tidySong("abAxC" + "D".repeat(30)), "AC" + "D".repeat(14), "a tidy song");
+        check(Beat.stepOf(java.util.Arrays.asList(0L, 500L, 1010L, 1500L)) == 125 && Beat.bpm(125) == 120, "tapping the speed in: 120 beats a minute");
+        Random rnd = new Random(11);
+        for (int i = 0; i < 3000; i++) {
+            String b = "";
+            for (int k = 0; k < 12; k++) {
+                int p = rnd.nextInt(4), st = rnd.nextInt(16);
+                String was = b;
+                if (rnd.nextInt(3) > 0) { b = Beat.put(b, p, 16, st, 1 + rnd.nextInt(6)); check(Beat.length(b, p, 16, st) > 0, "it's there: " + b); }
+                else { b = Beat.erase(b, p, st); check(Beat.startOf(b, p, st) < 0, "it's gone: " + b); }
+                for (int o = 0; o < 4; o++) if (o != p) for (int c = 0; c < 16; c++) check(Beat.length(b, o, 16, c) == Beat.length(was, o, 16, c), "other patterns stay");
+                check(b.equals(Beat.tidy(b)), "always tidy: " + b);
+            }
+        }
+
+        same(beats(onBeat(1, 100, "A", "x...x", "..x"), 99), "0:1/20 200:2/20 400:1/20", "taps on their steps");
+        same(beats(onBeat(2, 100, "AB", "x/.x", "x"), 99), "0:1/20 0:2/20 900:1/20 1600:1/20 1600:2/20 2500:1/20", "a song of two patterns, two rounds");
+        same(beats(onBeat(1, 100, "A", "x---....", "..x....x"), 99), "0:1/390 200:2/20 700:2/20", "a finger stays down while another one taps");
+        same(beats(onBeat(1, 100, "A", "xx"), 99), "0:1/20 100:1/20", "next to each other");
+        Taps.Sequence q = onBeat(1, 40, "A", "xxxxxxxx"); q.spots.get(0).press = 500;
+        same(beats(q, 99), "0:1/30 40:1/30 80:1/30 120:1/30 160:1/30 200:1/30 240:1/30 280:1/30", "a long press gets shorter when the next one is close");
+        q = onBeat(1, 100, "A", "x.x"); q.speed = 2;
+        same(beats(q, 99), "0:1/20 100:1/20", "twice as fast");
+        q = onBeat(2, 100, "A", "x......x"); q.gap = 1000;
+        same(beats(q, 99), "0:1/20 700:1/20 1800:1/20 2500:1/20", "a pause between rounds");
+        q = onBeat(0, 100, "A", "x...x"); q.limit = 1000;
+        same(beats(q, 99), "0:1/20 400:1/20 800:1/20", "until the time is up");
+        String[] many = new String[14];
+        for (int i = 0; i < 14; i++) many[i] = i < 7 ? "x-------" : "....x---";
+        q = onBeat(1, 100, "A", many);
+        String s = beats(q, 99);
+        check(s.split(" ").length == 14 && s.contains("0:1/390 ") && s.contains("400:8/390"), "no more than ten fingers: the ones that are down go up first: " + s);
+        // not in its turn: at the start, at the end, on its own clock
+        q = onBeat(1, 100, "A", "x...x", "x", "x", "x");
+        q.spots.get(1).when = Taps.AT_START; q.spots.get(1).wait = 300; q.spots.get(2).when = Taps.AT_END; q.spots.get(3).off = true;
+        same(beats(q, 99), "0:2/20 300:1/20 700:1/20 1100:3/20", "a start and an end around the beat");
+        q = onBeat(0, 200, "A", "x.x.x.x", ""); q.spots.get(1).when = Taps.ON_CLOCK; q.spots.get(1).clock = 1; q.spots.get(1).wait = 50; q.limit = 2500;
+        s = beats(q, 99);
+        for (int t = 0; t < 2500; t += 400) check((" " + s).contains(" " + (t + 30) + ":1/"), "a clock in between doesn't move the beat: " + t + " in " + s);
+        check(s.contains("1000:2/"), "and the clock goes too: " + s);
+        q = onBeat(3, 100, "A", "", ""); check(Taps.pack(q, new Taps.Tap[1], Long.MAX_VALUE) == null, "nothing on the grid: it's over");
+        q = onBeat(0, 100, "A", "", ""); q.spots.get(1).when = Taps.ON_CLOCK; q.spots.get(1).clock = 1; q.spots.get(1).wait = 50;
+        same(story(q, 3, 0, 0), "0:2 1000:2 2000:2", "nothing on the grid, but a clock");
+        q = onBeat(400, 50, "A", "x...x", "..x"); q.spots.get(1).chance = 40; q.spots.get(0).every = 2;
+        int ones = 0, twos = 0;
+        for (String h : beats(q, 9999).split(" ")) {
+            long at = Long.parseLong(h.substring(0, h.indexOf(':')));
+            boolean one = h.contains(":1/");
+            if (one) ones++; else twos++;
+            check(one ? at % 800 == 0 || at % 800 == 200 : at % 400 == 100, "chance and every 2 rounds stay on the beat: " + h);
+        }
+        check(ones == 400 && twos > 120 && twos < 200, "how often: " + ones + ", " + twos);
+        // behind: it leaves out what's over and goes on where the beat is
+        q = onBeat(0, 100, "A", "xxxxxxxx");
+        q.next(); q.sync(1230);
+        long was = -1;
+        for (int i = 0; i < 30; i++) { Taps.Tap t = q.next(); check(t.start == 1230 || t.start % 100 == 0, "back on the beat: " + t.start); check(t.start > was, "never backwards"); was = t.start; }
+        check(q.late > 5, "and says how many: " + q.late);
+        // any grid: every tap on its step, for a long run
+        for (int n = 0; n < 60; n++) {
+            String[] li = new String[1 + rnd.nextInt(6)];
+            for (int i = 0; i < li.length; i++) { li[i] = ""; for (int k = rnd.nextInt(7); k > 0; k--) li[i] = Beat.put(li[i], rnd.nextInt(2), 8, rnd.nextInt(8), 1 + rnd.nextInt(4)); }
+            int ms = 40 + rnd.nextInt(200);
+            q = onBeat(3, ms, "ABBA", li);
+            int want = 0;
+            for (String b : li) for (int c = 0; c < 8; c++) want += 6 * ((Beat.length(b, 0, 8, c) > 0 ? 1 : 0) + (Beat.length(b, 1, 8, c) > 0 ? 1 : 0));
+            s = beats(q, 99999);
+            String[] h = s.isEmpty() ? new String[0] : s.split(" ");
+            check(h.length == want, "all of them play: " + h.length + " of " + want);
+            for (String x : h) check(Long.parseLong(x.substring(0, x.indexOf(':'))) % ms == 0, "on its step: " + x + " with " + ms);
+        }
+        // from the waits
+        List<long[]> hits = new ArrayList<>();
+        for (int i = 0; i < 4; i++) hits.add(new long[] { i, i * 250, i == 3 ? 240 : 0 });
+        Beat.Fit f = Beat.from(hits, 1000, 4);
+        check(f.steps == 8 && f.ms == 125 && f.song.equals("A") && f.lines[2].equals("....x") && f.lines[3].equals("......x-"), "from the waits: " + f.steps + " of " + f.ms + " " + String.join(" ", f.lines));
+        hits.clear();
+        for (int i = 0; i < 40; i++) hits.add(new long[] { 0, i * 100, 0 });
+        f = Beat.from(hits, 4000, 1);
+        check(f.song.length() > 1 && f.lines[0].split("/").length == f.song.length(), "a long round takes more patterns: " + f.song);
+    }
 
     /** What a spot does besides being tapped in its turn. */
     static void parts() {

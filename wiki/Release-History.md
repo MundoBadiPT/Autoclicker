@@ -6,6 +6,9 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
+| **2.1** | **Sequence on a beat:** a grid like a drum machine with 4 patterns and a song, tap your moves in, edit right on your game's screen, smart waits that follow your game's speed, a key for each sequence |
+| **2.0** | **A whole new look:** a menu on the left, Start on its own stage, the Royal theme and an app icon that changes color with your theme. **Circuit:** the Beta tab gets its real name and a big upgrade. Rewind a run with your real screen, change a macro while it runs, 8 ready-made circuits, notes and charts |
+| **1.55.2** | Bug and leak check: background clicks look at the game for colors and stop pictures, memory is let go right away |
 | **1.55.1** | Works everywhere, the desktop too: it no longer pauses when you switch windows or stops when one closes, unless you turn that on |
 | **1.55** | **Places:** a map of your game. Teach it by playing once, then it plays the whole map, with a timer for each place. It finds its own way, closes pop-ups, takes another way when one fails, and tests all its ways |
 | **1.54** | **Sequence, the big one:** points that follow their button, things that play alongside, a start and an end, groups that go on until a color shows, held keys, 8 ready-made sequences, rehearsals and a report of every run |
@@ -34,6 +37,8 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
+| **1.7** | **Sequence on a beat:** a grid with a line for every spot, up to 10 fingers at once, 4 patterns and a song, pads to tap your moves in, 2 new ready-made sequences |
+| **1.6.1** | Bug and leak check: Stop always stops, recording is exact, the floating panel stays on the screen |
 | **1.6** | **Sequence, the big one:** two fingers at once, slides, spots on their own clock, a start and an end, spots that find a picture, ready-made sequences, rehearsals, and many sequences |
 | **1.5** | Exact fast taps, tap an area, breaks, sequence orders, a press time for each spot, and a lighter app |
 | **1.4** | Reactions: while a macro runs, "when I see this picture" tap it, play another macro, or stop (Android 11+) |

@@ -22,16 +22,20 @@ namespace AC
                 "Emergency stop: push the mouse into the top-left corner of your main screen.",
                 "Online games can ban autoclickers. Check each game's rules first.",
                 "For Roblox, stay at 20 clicks a second or less. The Speed card has presets." } },
+            new Sec { Glyph = "list", Title = "The menu", Lines = new[] {
+                "Every page is on the left. Click one, use the Up and Down keys, or press Ctrl+1 to Ctrl+8.",
+                "Search everything (Ctrl+K) finds any page, setting, macro or session by name.",
+                "At the bottom: the theme, help, the mini window and keep on top." } },
             new Sec { Glyph = "target", Title = "The big round button", Lines = new[] {
                 "Starts and stops. Press it, or F6 from anywhere, even inside a game.",
                 "It counts down first, so your first click doesn't land on this window." } },
-            new Sec { Glyph = "keyboard", Title = "Hotkeys (left side)", Lines = new[] {
+            new Sec { Glyph = "keyboard", Title = "Hotkeys (next to Start)", Lines = new[] {
                 "F6 start / stop, F9 pause / resume, F7 set the fixed spot, F8 add a point. Change them in Settings.",
                 "They work even while your game is the active window.",
                 "In the app: Ctrl+1 to Ctrl+8 switch tabs, Ctrl+S saves the session, F1 opens this." } },
             new Sec { Glyph = "crosshair", Title = "Click tab", Lines = new[] {
                 "What to click: Follow mouse clicks wherever your cursor is, Fixed spot clicks one spot you pick.",
-                "For a sequence, pictures or a macro, open that tab and Start uses it. The line under Start shows which.",
+                "For a sequence, pictures or a macro, open that page and Start uses it. The line next to Start shows which.",
                 "Speed: tap 1 to 100 clicks a second, or turn on Random for a range.",
                 "The line at the top says exactly what Start will do.",
                 "Fold-away cards: Click style, Start & stop (timer, limit, stop when a picture shows), Humanize, Game window.",
@@ -42,7 +46,10 @@ namespace AC
                 "When it plays: in its turn, once at the start, once at the end, or alongside, at the same time as the round and in its own rhythm.",
                 "Follow its picture: the point finds its button again when it moved. It can also only play if a color shows, or if it doesn't.",
                 "Groups (Ctrl+G) play points together, several times, every N rounds or until a color shows. They can shuffle, pick one, take turns, or hold a key meanwhile.",
-                "Big editor: Rehearse shows a run without clicking, Report says how the last run went, and Ready-made has 8 sequences to start from.",
+                "Big editor: Rehearse shows a run without clicking, Report says how the last run went, and Ready-made has 11 sequences to start from.",
+                "Beat: a grid like a drum machine. Every point has a line, every box is a moment. Play it in: tap along with keys 1 to 9 and your taps land on the grid.",
+                "On screen: edit right on your game. Drag a point, click an empty place to add one, turn the wheel over a point to change its wait, Space plays it without clicking.",
+                "Smart waits (speed menu): it goes on as soon as the next button shows up. A saved sequence can have its own key, to play it once on top of what runs.",
                 "Ctrl+Z undoes. The picker on top keeps several sequences. Big editor: the map and points side by side; drag a point on the map to move it.",
                 "Right-click a point to test it, play from there, or make a group. ... copies a sequence code or turns it into a macro." } },
             new Sec { Glyph = "image", Title = "Image tab", Lines = new[] {
@@ -184,7 +191,7 @@ namespace AC
                 float p = Theme.SF(16);
                 var ico = new RectangleF(p, p, Theme.SF(36), Theme.SF(36));
                 using (var b = new LinearGradientBrush(ico, Theme.Accent1, Theme.Accent2, 35f)) g.FillRectangle(b, ico);
-                Glyphs.Draw(g, Glyph, ico.X + ico.Width / 2f, ico.Y + ico.Height / 2f, Theme.SF(18), Color.White);
+                Glyphs.Draw(g, Glyph, ico.X + ico.Width / 2f, ico.Y + ico.Height / 2f, Theme.SF(18), Theme.OnAccent);
                 Theme.DrawText(g, Title, Theme.F(15.5f, true), Theme.Text,
                     new RectangleF(ico.Right + Theme.SF(12), p - Theme.SF(1), Width - ico.Right - p * 2, Theme.SF(22)), StringAlignment.Near);
                 Theme.DrawText(g, Done ? "✓ Done. Take it again any time." : Meta, Theme.F(10.5f, Done), Done ? Theme.Good : Theme.Faint,
@@ -196,9 +203,9 @@ namespace AC
                 var bar = new RectangleF(p, Height - p - Theme.SF(28), Width - p * 2, Theme.SF(28));
                 if (Bright || hover) using (var b = Theme.Grad(bar, false)) g.FillRectangle(b, bar);
                 else using (var b = new SolidBrush(Theme.Chip)) g.FillRectangle(b, bar);
-                Theme.DrawText(g, Done ? "Take it again" : "Start the tour", Theme.F(12.5f, true), Bright || hover ? Color.White : Theme.Text,
+                Theme.DrawText(g, Done ? "Take it again" : "Start the tour", Theme.F(12.5f, true), Bright || hover ? Theme.OnAccent : Theme.Text,
                     new RectangleF(bar.X, bar.Y, bar.Width, bar.Height));
-                Glyphs.Draw(g, "right", bar.Right - Theme.SF(18), bar.Y + bar.Height / 2f, Theme.SF(12), Bright || hover ? Color.White : Theme.Text);
+                Glyphs.Draw(g, "right", bar.Right - Theme.SF(18), bar.Y + bar.Height / 2f, Theme.SF(12), Bright || hover ? Theme.OnAccent : Theme.Text);
             }
         }
 
@@ -244,7 +251,7 @@ namespace AC
                 {
                     var ico = new RectangleF(0, y + Theme.SF(1), icoD, icoD);
                     using (var b = new LinearGradientBrush(ico, Theme.Accent1, Theme.Accent2, 35f)) g.FillEllipse(b, ico);
-                    Glyphs.Draw(g, s.Glyph, ico.X + icoD / 2f, ico.Y + icoD / 2f, Theme.SF(14), Color.White);
+                    Glyphs.Draw(g, s.Glyph, ico.X + icoD / 2f, ico.Y + icoD / 2f, Theme.SF(14), Theme.OnAccent);
                     Theme.DrawText(g, s.Title, Theme.F(13.5f, true), Theme.Text,
                         new RectangleF(TextX, y, Width - TextX, Theme.SF(24)), StringAlignment.Near);
                     float ly = y + Theme.SF(26);

@@ -31,7 +31,7 @@ namespace AC
                     it.DropDownItems.Add(by);
                 }
             }
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(row, new Point(Theme.S(214), row.Height - Theme.S(4)));
         }
 

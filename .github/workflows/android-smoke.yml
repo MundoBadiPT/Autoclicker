@@ -34,7 +34,7 @@ jobs:
       - name: Check where and when it taps, and build the app to tap on
         working-directory: android
         run: |
-          javac -d "$RUNNER_TEMP/taps" app/src/main/java/com/mundobadipt/autoclicker/Taps.java tests/TapsCheck.java
+          javac -d "$RUNNER_TEMP/taps" app/src/main/java/com/mundobadipt/autoclicker/Taps.java app/src/main/java/com/mundobadipt/autoclicker/Beat.java tests/TapsCheck.java
           java -cp "$RUNNER_TEMP/taps" com.mundobadipt.autoclicker.TapsCheck
           bash tests/target/build.sh "$GITHUB_WORKSPACE/TapTarget.apk"
       - uses: reactivecircus/android-emulator-runner@v2

@@ -279,7 +279,7 @@ namespace AC
             long rounds = ClickEngine.Rounds;
             string head = rounds.ToString("#,##0", CultureInfo.CurrentCulture) + (rounds == 1 ? " round in " : " rounds in ") + SeqModel.Duration(ClickEngine.RunMs)
                         + (rounds > 0 ? ", about " + SeqModel.Duration((double)ClickEngine.RunMs / rounds) + " each" : "") + (same ? "" : "  ·  you changed the sequence since");
-            using (var f = new SeqReportForm((ranRehearsed ? "Last rehearsal: " : "Last run: ") + ranSeq, ranPoints, stats, rounds, head))
+            using (var f = new SeqReportForm((ranRehearsed ? "Last rehearsal: " : "Last run: ") + ranSeq, ranPoints, stats, rounds, head, ranMore))
             {
                 f.GoTo = i => { if (same) FindPoints(new[] { i }); else Flash("The sequence changed since that run"); };
                 f.UseNewSpots = rows =>
@@ -304,10 +304,10 @@ namespace AC
             if (ClickEngine.IsRunning || recording) return;
             SeqRecipe r; bool asNew;
             bool big = bigMap != null && !bigMap.IsDisposed && bigMap.Visible;
-            using (var f = new RecipeForm(cfg.SeqName, cfg.Points.Count == 0, cfg.SeqLib.Count < 50))
+            using (var f = new RecipeForm("Ready-made sequences", "Pick one, then click the spots it asks for. You can change everything after.", "sequence", SeqRecipe.All, cfg.SeqName, cfg.Points.Count == 0, cfg.SeqLib.Count < 50))
             {
                 if (f.ShowDialog(big ? (IWin32Window)bigMap : this) != DialogResult.OK || f.Picked == null) return;
-                r = f.Picked; asNew = f.AsNew;
+                r = (SeqRecipe)f.Picked; asNew = f.AsNew;
             }
             var got = r.Asks.Length == 0 ? new List<SeqRecipe.Got>() : WithWindowHidden(() =>
             {
@@ -318,14 +318,16 @@ namespace AC
             Action back = () => { if (big && !bigMap.IsDisposed) bigMap.Activate(); };   // the main window came back on top of it
             if (got == null) { Flash("Nothing added"); back(); return; }
             var pts = r.Make(got);
+            if (r.More != null && !asNew && cfg.Points.Count > 0 && !OnBeat && cfg.SeqLib.Count < 50) asNew = true;   // a beat can't go on after waits
             if (asNew)
             {
                 cfg.SeqLib.Add(CurrentSeq());
-                LoadSeq(new SavedSeq { Name = UniqueSeqName(r.Name), Points = pts, Speed = 1 });
+                LoadSeq(new SavedSeq { Name = UniqueSeqName(r.Name), Points = pts, Speed = 1, More = r.More == null ? new SeqMore() : r.More.Clone() });
             }
             else
             {
                 if (cfg.Points.Count + pts.Count > MaxPoints) { Flash("That's the limit (" + MaxPoints + " rows)"); return; }
+                if (r.More != null && cfg.Points.Count == 0) { int key = cfg.SeqMore.Key; cfg.SeqMore = r.More.Clone(); cfg.SeqMore.Key = key; ShowOrder(); }
                 cfg.Points.AddRange(pts);
                 RebuildPoints();
                 pointList.ScrollToEnd();
@@ -336,10 +338,11 @@ namespace AC
             back();
         }
 
-        /// <summary>Asks for the spots a ready-made sequence needs, one after another. Null if you cancel.</summary>
-        List<SeqRecipe.Got> AskSpots(SeqRecipe r)
+        /// <summary>Asks for what a ready-made sequence or circuit needs, one after another. Null if you cancel.</summary>
+        List<SeqRecipe.Got> AskSpots(Guide r)
         {
             var l = new List<SeqRecipe.Got>();
+            Func<List<SeqRecipe.Got>> drop = () => { foreach (var x in l) if (x.Crop != null) x.Crop.Dispose(); return null; };   // cancelled: its pictures were never saved
             Func<Point, string> pic = p => { if (!cfg.PointPictures && !r.Follows) return ""; System.Threading.Thread.Sleep(120); return PointPics.Capture(p); };
             for (int k = 0; k < r.Asks.Length; k++)
             {
@@ -348,7 +351,7 @@ namespace AC
                 string hint = (r.Asks.Length > 1 ? (k + 1) + " of " + r.Asks.Length + ":  " : "") + a.Text + ".     " + (a.Kind == SeqRecipe.Want.Spots ? "Right-click when done" : "Esc to cancel");
                 if (a.First != null)
                     using (var top = new Form { TopMost = true, ShowInTaskbar = false })
-                        if (MessageBox.Show(top, a.First, r.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return null;
+                        if (MessageBox.Show(top, a.First, r.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return drop();
                 if (a.First != null) System.Threading.Thread.Sleep(250);
                 switch (a.Kind)
                 {
@@ -357,19 +360,37 @@ namespace AC
                         Bitmap crop;
                         var b = PickOverlay.PickRegion(hint, false, out crop);
                         if (crop != null) crop.Dispose();
-                        if (!b.HasValue) return null;
+                        if (!b.HasValue) return drop();
                         g.Box = b.Value;
                         break;
                     }
+                    case Guide.Want.Picture:
+                    {
+                        var b = PickOverlay.PickRegion(hint, false, out g.Crop);
+                        if (!b.HasValue || g.Crop == null) return drop();
+                        break;
+                    }
+                    case Guide.Want.Number: case Guide.Want.Key:
+                        for (string note = ""; ; )
+                        {
+                            string t = PromptForm.Ask(null, r.Name, note + a.Text, a.Name ?? "");
+                            if (t == null) return drop();
+                            double v;
+                            g.Text = a.Kind == Guide.Want.Key ? FlowIdea.KeyWord(t) : Ocr.ParseNumber(t, false, out v) ? v.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture) : null;
+                            if (g.Text != null) break;
+                            note = a.Kind == Guide.Want.Key ? "\"" + t + "\" isn't a key. Try one like H, 5 or F2. " : "\"" + t + "\" isn't a number. ";
+                        }
+                        System.Threading.Thread.Sleep(200);
+                        break;
                     case SeqRecipe.Want.Spots:
                         g.Many = PickOverlay.PickMany(null, hint);
-                        if (g.Many.Count == 0) return null;
+                        if (g.Many.Count == 0) return drop();
                         foreach (var p in g.Many) g.Pics.Add(pic(p));
                         break;
                     default:
                     {
                         var p = PickOverlay.Pick(hint);
-                        if (!p.HasValue) return null;
+                        if (!p.HasValue) return drop();
                         g.At = p.Value;
                         g.Pic = pic(p.Value);
                         System.Threading.Thread.Sleep(120);   // the picker is off the screen by then
@@ -387,6 +408,7 @@ namespace AC
         void UpdateTimeline()
         {
             if (bigMap == null || bigMap.IsDisposed || bigMap.Timeline.Dragging) return;
+            if (OnBeat) return;
             bigMap.Timeline.Locked = ClickEngine.IsRunning;
             bigMap.Timeline.Set(cfg.Points, IntervalMs(), cfg.SeqGapMs, cfg.SeqSpeed);
             bigMap.FitTimeline();
