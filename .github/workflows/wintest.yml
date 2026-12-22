@@ -34,8 +34,14 @@ jobs:
           Get-ChildItem *.exe | Format-Table Name, Length
           New-Item -ItemType Directory app | Out-Null; Copy-Item $exe app\Autoclicker.exe
           .\placest.exe "$pwd\app\Autoclicker.exe"
+  checks:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: t, path: t }
       - shell: pwsh
-        if: always()
         run: |
           cd t
           .\checks.exe | Select-Object -Last 12
