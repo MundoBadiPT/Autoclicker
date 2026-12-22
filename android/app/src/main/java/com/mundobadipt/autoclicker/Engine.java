@@ -22,6 +22,8 @@ final class Engine {
     static final int MIN_GAP_MS = 10;
     static final int DOUBLE_GAP_MS = 80;
     private static final int GLOBAL_ACTION_WAIT = 350;
+    private static final int SLIDE_REST_MS = 17;       // Android moves the finger every 16 ms, so its last two places are the same
+    private static final float REST_STEP = 0.4f;       // px, less than what counts as a move
     /** Android allows about 3 screenshots a second (333 ms apart). */
     private static final int SHOT_GAP_MS = 360;
 
@@ -329,8 +331,21 @@ final class Engine {
 
     private static GestureDescription.StrokeDescription stroke(Taps.Tap t, int at) {
         Path p = spot(t.x, t.y);
-        if (t.slide) p.lineTo(Math.max(0, t.x2), Math.max(0, t.y2));
+        if (t.slide) slideTo(p, t);
         return new GestureDescription.StrokeDescription(p, at, dur(t.press));
+    }
+
+    /**
+     * The way of a slide, with a tiny rest at its end. Android guesses a few ms ahead while a finger moves, so an app can
+     * see a finger that is lifted at full speed let go a bit past the end. A gesture has one speed, so the rest is a way
+     * back and forth that is too small to see.
+     */
+    private static void slideTo(Path p, Taps.Tap t) {
+        float x = Math.max(0, t.x2), y = Math.max(0, t.y2);
+        p.lineTo(x, y);
+        int ms = (int) dur(t.press), rest = Math.min(SLIDE_REST_MS, ms / 4);
+        double way = Math.hypot(x - Math.max(0, t.x), y - Math.max(0, t.y)) * rest / Math.max(1, ms - rest);
+        for (int i = 0; i < way / (2 * REST_STEP); i++) { p.lineTo(x + REST_STEP, y); p.lineTo(x, y); }
     }
 
     private void lookAgain(Taps.Sequence q, Taps.Tap t, int ms) {

@@ -18,6 +18,7 @@ public final class Target extends Activity {
     private final SparseArray<long[]> down = new SparseArray<>();
     private boolean button;
     private int place;
+    private android.view.VelocityTracker vt;
     private String path = "";
     static final float[][] PLACES = { { 0.6f, 0.3f }, { 0.8f, 0.55f }, { 0.55f, 0.7f }, { 0.8f, 0.35f } };
 
@@ -65,9 +66,11 @@ public final class Target extends Activity {
             int[] at = new int[2];
             getLocationOnScreen(at);
             int x = Math.round(e.getX(i) + at[0]), y = Math.round(e.getY(i) + at[1]);
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) vt = android.view.VelocityTracker.obtain();
+            if (vt != null) vt.addMovement(e);
             for (int k = 0; k < e.getHistorySize(); k++) path += " h" + (e.getHistoricalEventTime(k) - e.getDownTime()) + ":" + e.getHistoricalX(i, k) + "," + e.getHistoricalY(i, k);
             path += " a" + e.getActionMasked() + "@" + (e.getEventTime() - e.getDownTime()) + ":" + e.getX(i) + "," + e.getY(i) + "+" + at[0] + "," + at[1];
-            if (e.getActionMasked() == MotionEvent.ACTION_UP) { Log.i("TapPath", path); path = ""; }
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) { vt.computeCurrentVelocity(1000); Log.i("TapPath", "v=" + Math.round(Math.hypot(vt.getXVelocity(), vt.getYVelocity())) + path); path = ""; }
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_POINTER_DOWN:

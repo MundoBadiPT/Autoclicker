@@ -136,13 +136,14 @@ adb('root'); time.sleep(3); adb('wait-for-device')
 
 bad = total = 0
 adb('logcat', '-G', '8M')
-for n in range(4):
+for n, PRESS in enumerate((200, 200, 200, 200, 300, 120)):
     adb('logcat', '-c')
-    taps, _ = run(18, mode=1, pressMs=60, seqStop=1, seqRounds=50, spots=[{'x': W * 3 // 4, 'y': H // 3 + 240, 'wait': 100, 'slide': True, 'x2': W // 2, 'y2': H // 4, 'press': 200}])
+    taps, _ = run(18, mode=1, pressMs=60, seqStop=1, seqRounds=50, spots=[{'x': W * 3 // 4, 'y': H // 3 + 240, 'wait': 100, 'slide': True, 'x2': W // 2, 'y2': H // 4, 'press': PRESS}])
     paths = [l.split('TapPath')[1] for l in adb('logcat', '-d', '-s', 'TapPath').splitlines() if ' a1@' in l]
     off = [i for i, t in enumerate(taps) if abs(t[4] - W // 2) > 4 or abs(t[5] - H // 4) > 4]
     total += len(taps); bad += len(off)
+    v = sorted(int(re.search(r'v=(\d+)', p)[1]) for p in paths); print('  speed at the end: %d to %d, middle %d' % (v[0], v[-1], v[len(v) // 2]) if v else 'none')
     print('run', n, len(taps), 'slides,', len(off), 'off:', [(i, taps[i]) for i in off][:12])
     for p in [p for p in paths if '160.0,160.0+' not in p.split(' a1@')[1]][:8]: print('  OFF', p)
     for p in paths[:2]: print('  any', p)
-print('TOTAL', total, 'off', bad)
+print('TOTAL, press', PRESS, ':',, total, 'off', bad)
