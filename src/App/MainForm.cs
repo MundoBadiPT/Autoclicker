@@ -5717,6 +5717,7 @@ namespace AC
                 MacroSpeed = cfg.MacroSpeed,
                 StartStep = Math.Max(0, startStep),
                 TimeSteps = testStep == null && goTo == null,
+                Film = cfg.FlowFilm && macro && testStep == null && goTo == null,
                 Debug = debug && macro && testStep == null,
                 StepImages = stepImages,
                 StartVars = macro && slot >= 0 ? Logic.ParseVars(cfg.SlotVars[slot]) : null,

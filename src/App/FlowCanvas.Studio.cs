@@ -22,9 +22,10 @@ namespace AC
 
         // ---------------- the tools strip ----------------
 
-        const int TGhost = 100, TForecast = 101, TLens = 102, TBuild = 103, TMap = 104, TScreenClose = 105, TCardClose = 110, TCardTab = 120, TCardPill = 200;
-        static readonly string[] ToolKeys = { "ghost", "forecast", "lens", "build", "map" };
-        static readonly string[] ToolIcon = { "play", "chart", "eye", "plus", "map" };
+        const int TGhost = 100, TForecast = 101, TLens = 102, TBuild = 103, TIdeas = 104, TMap = 105, TScreenClose = 107, TScreen = 108, TCardClose = 110, TCardTab = 120, TCardPill = 200;
+        const int KMap = 5;   // the map's place in the strip
+        static readonly string[] ToolKeys = { "ghost", "forecast", "lens", "build", "ideas", "map" };
+        static readonly string[] ToolIcon = { "play", "chart", "eye", "plus", "star", "map" };
         static readonly string[] LensNames = { "Lens", "Time", "Traffic", "Reach" };
 
         /// <summary>The ghost run is on (its button stops it).</summary>
@@ -40,16 +41,17 @@ namespace AC
                 case 1: return "Lab";
                 case 2: return LensNames[(int)lens];
                 case 3: return "Build";
+                case 4: return "Ideas";
                 default: return map ? "Back" : "All macros";
             }
         }
 
-        static readonly float[] ToolW = { 88, 56, 66, 62, 92 };
+        static readonly float[] ToolW = { 88, 56, 66, 62, 62, 92 };
 
         RectangleF ToolRect(int k)
         {
             if (HideTools || exporting || graph == null || findQ.Length > 0) return RectangleF.Empty;
-            if (map && k != 4) return RectangleF.Empty;
+            if (map && k != KMap) return RectangleF.Empty;
             float x = Theme.SF(8);
             if (!map) for (int j = 0; j < k; j++) x += Theme.SF(ToolW[j] + 4);
             var r = new RectangleF(x, Theme.SF(6), Theme.SF(ToolW[k]), Theme.SF(24));
@@ -61,12 +63,13 @@ namespace AC
             for (int k = 0; k < ToolKeys.Length; k++) if (ToolRect(k).Contains(p)) return TGhost + k;
             int c = CardPartAt(p);
             if (c >= 0) return c;
-            return ScreenCloseRect().Contains(p) ? TScreenClose : -1;
+            return ScreenCloseRect().Contains(p) ? TScreenClose : ScreenRect().Contains(p) ? TScreen : -1;
         }
 
         void PressTool(int id)
         {
             if (id == TScreenClose) { SetScreenOn(false); return; }
+            if (id == TScreen) { screenLarge = !screenLarge; Invalidate(); return; }
             if (id >= TCardClose) { PressCard(id); return; }
             var r = ToolRect(id - TGhost);
             if (Tool != null) Tool(ToolKeys[id - TGhost], PointToScreen(new Point((int)r.Left, (int)r.Bottom + 2)));
@@ -85,14 +88,14 @@ namespace AC
             {
                 var r = ToolRect(k);
                 if (r.IsEmpty) continue;
-                bool hot = hovBtn == TGhost + k, on = (k == 0 && Ghosting) || (k == 2 && lens != FlowLens.Off) || (k == 4 && map) || (k == 1 && card != null);
-                bool dead = ReadOnly && k != 2 && k != 4;
+                bool hot = hovBtn == TGhost + k, on = (k == 0 && Ghosting) || (k == 2 && lens != FlowLens.Off) || (k == KMap && map) || (k == 1 && card != null);
+                bool dead = ReadOnly && k != 2 && k != KMap;
                 using (var b = new SolidBrush(Theme.Fade(Theme.Card, 0.92f))) g.FillRectangle(b, r);
                 if (on) using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.4f))) g.FillRectangle(b, r);
                 if (hot && !dead) using (var b = new SolidBrush(Color.FromArgb(26, 255, 255, 255))) g.FillRectangle(b, r);
                 using (var pen = new Pen(on || (hot && !dead) ? Theme.Fade(Theme.Accent1, 0.8f) : glass ? Theme.Line : Theme.CardBorder, 1f)) g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
                 var ink = Theme.Fade(Theme.Text, dead ? 0.4f : 1f);
-                Glyphs.Draw(g, k == 0 && Ghosting ? "stop" : k == 4 && map ? "left" : ToolIcon[k], r.X + Theme.SF(13), r.Y + r.Height / 2f, Theme.SF(12), ink);
+                Glyphs.Draw(g, k == 0 && Ghosting ? "stop" : k == KMap && map ? "left" : ToolIcon[k], r.X + Theme.SF(13), r.Y + r.Height / 2f, Theme.SF(12), ink);
                 Theme.DrawText(g, ToolText(k), Theme.F(11f, true), ink, new RectangleF(r.X + Theme.SF(23), r.Y, r.Width - Theme.SF(23), r.Height), StringAlignment.Near);
             }
         }
@@ -403,7 +406,7 @@ namespace AC
             if (map)
             {
                 if (k == Keys.Enter || k == Keys.Space) { OpenPicked(graph == null ? null : graph.Find(picked)); return true; }
-                if (k == Keys.Escape || k == Keys.A) { ToolKey(4); return true; }
+                if (k == Keys.Escape || k == Keys.A) { ToolKey(KMap); return true; }
                 return false;
             }
             switch (k)
@@ -411,9 +414,10 @@ namespace AC
                 case Keys.G: ToolKey(0); return true;
                 case Keys.P: if (Tool != null) Tool("predict", Point.Empty); return true;
                 case Keys.K: case Keys.U: case Keys.C: if (Tool != null) Tool(k == Keys.K ? "stress" : k == Keys.U ? "tune" : "compare", Point.Empty); return true;
-                case Keys.S: SetScreenOn(!ScreenOn); return true;
+                case Keys.S: SwitchScreen(); return true;
                 case Keys.L: if (Tool != null) Tool("lensnext", Point.Empty); return true;
-                case Keys.A: ToolKey(4); return true;
+                case Keys.A: ToolKey(KMap); return true;
+                case Keys.I: if (!ReadOnly) ToolKey(4); return true;
                 case Keys.B: if (picked >= 0 && PausePoint != null) PausePoint(picked); return true;
                 case Keys.T: case Keys.OemQuestion: case Keys.Divide: if (!ReadOnly && Tool != null) Tool("type", Point.Empty); return true;
             }

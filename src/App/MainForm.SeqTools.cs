@@ -304,10 +304,10 @@ namespace AC
             if (ClickEngine.IsRunning || recording) return;
             SeqRecipe r; bool asNew;
             bool big = bigMap != null && !bigMap.IsDisposed && bigMap.Visible;
-            using (var f = new RecipeForm(cfg.SeqName, cfg.Points.Count == 0, cfg.SeqLib.Count < 50))
+            using (var f = new RecipeForm("Ready-made sequences", "Pick one, then click the spots it asks for. You can change everything after.", "sequence", SeqRecipe.All, cfg.SeqName, cfg.Points.Count == 0, cfg.SeqLib.Count < 50))
             {
                 if (f.ShowDialog(big ? (IWin32Window)bigMap : this) != DialogResult.OK || f.Picked == null) return;
-                r = f.Picked; asNew = f.AsNew;
+                r = (SeqRecipe)f.Picked; asNew = f.AsNew;
             }
             var got = r.Asks.Length == 0 ? new List<SeqRecipe.Got>() : WithWindowHidden(() =>
             {
@@ -336,10 +336,11 @@ namespace AC
             back();
         }
 
-        /// <summary>Asks for the spots a ready-made sequence needs, one after another. Null if you cancel.</summary>
-        List<SeqRecipe.Got> AskSpots(SeqRecipe r)
+        /// <summary>Asks for what a ready-made sequence or circuit needs, one after another. Null if you cancel.</summary>
+        List<SeqRecipe.Got> AskSpots(Guide r)
         {
             var l = new List<SeqRecipe.Got>();
+            Func<List<SeqRecipe.Got>> drop = () => { foreach (var x in l) if (x.Crop != null) x.Crop.Dispose(); return null; };   // cancelled: its pictures were never saved
             Func<Point, string> pic = p => { if (!cfg.PointPictures && !r.Follows) return ""; System.Threading.Thread.Sleep(120); return PointPics.Capture(p); };
             for (int k = 0; k < r.Asks.Length; k++)
             {
@@ -348,7 +349,7 @@ namespace AC
                 string hint = (r.Asks.Length > 1 ? (k + 1) + " of " + r.Asks.Length + ":  " : "") + a.Text + ".     " + (a.Kind == SeqRecipe.Want.Spots ? "Right-click when done" : "Esc to cancel");
                 if (a.First != null)
                     using (var top = new Form { TopMost = true, ShowInTaskbar = false })
-                        if (MessageBox.Show(top, a.First, r.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return null;
+                        if (MessageBox.Show(top, a.First, r.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return drop();
                 if (a.First != null) System.Threading.Thread.Sleep(250);
                 switch (a.Kind)
                 {
@@ -357,19 +358,37 @@ namespace AC
                         Bitmap crop;
                         var b = PickOverlay.PickRegion(hint, false, out crop);
                         if (crop != null) crop.Dispose();
-                        if (!b.HasValue) return null;
+                        if (!b.HasValue) return drop();
                         g.Box = b.Value;
                         break;
                     }
+                    case Guide.Want.Picture:
+                    {
+                        var b = PickOverlay.PickRegion(hint, false, out g.Crop);
+                        if (!b.HasValue || g.Crop == null) return drop();
+                        break;
+                    }
+                    case Guide.Want.Number: case Guide.Want.Key:
+                        for (string note = ""; ; )
+                        {
+                            string t = PromptForm.Ask(null, r.Name, note + a.Text, a.Name ?? "");
+                            if (t == null) return drop();
+                            double v;
+                            g.Text = a.Kind == Guide.Want.Key ? FlowIdea.KeyWord(t) : Ocr.ParseNumber(t, false, out v) ? v.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture) : null;
+                            if (g.Text != null) break;
+                            note = a.Kind == Guide.Want.Key ? "\"" + t + "\" isn't a key. Try one like H, 5 or F2. " : "\"" + t + "\" isn't a number. ";
+                        }
+                        System.Threading.Thread.Sleep(200);
+                        break;
                     case SeqRecipe.Want.Spots:
                         g.Many = PickOverlay.PickMany(null, hint);
-                        if (g.Many.Count == 0) return null;
+                        if (g.Many.Count == 0) return drop();
                         foreach (var p in g.Many) g.Pics.Add(pic(p));
                         break;
                     default:
                     {
                         var p = PickOverlay.Pick(hint);
-                        if (!p.HasValue) return null;
+                        if (!p.HasValue) return drop();
                         g.At = p.Value;
                         g.Pic = pic(p.Value);
                         System.Threading.Thread.Sleep(120);   // the picker is off the screen by then

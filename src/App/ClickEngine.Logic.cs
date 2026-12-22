@@ -100,6 +100,24 @@ namespace AC
         /// <summary>The last run's tape. Only read it once the run is over (the run writes in it).</summary>
         public static FlowTape LastTape { get { return tape; } }
 
+        /// <summary>Takes small pictures of the screen next to the run (its own thread: the run never waits for them).</summary>
+        static void StartFilm()
+        {
+            int id = myRun;
+            IntPtr game = bgHwnd;
+            var film = new FlowFilm(System.Windows.Forms.SystemInformation.VirtualScreen, System.Windows.Forms.Screen.AllScreens.Length);
+            tape.Film = film;
+            var t = new Thread(delegate ()
+            {
+                try { film.Record(() => running && Volatile.Read(ref liveRun) == id, () => paused || awayNow, () => runSw.Elapsed.TotalMilliseconds, game); }
+                catch (Exception ex) { Log.Error(ex, "pictures of the run"); }
+            });
+            t.IsBackground = true;
+            t.Priority = ThreadPriority.BelowNormal;
+            t.Name = "film";
+            t.Start();
+        }
+
         /// <summary>Pause points: steps of the macro you started where the run goes step by step. Null: none.</summary>
         static volatile HashSet<int> pausePoints;
         /// <summary>Sets the pause points (a new set each time: the run may be reading the old one).</summary>
@@ -634,7 +652,7 @@ namespace AC
                             return o + 1;
                         }
                     }
-                    else if ((f.Total <= 0 || f.Lap < f.Total) && running)
+                    else if (((f.Total = Math.Max(0, steps[o].Count)) <= 0 || f.Lap < f.Total) && running)   // read again: you can change it while it runs
                     {
                         f.Lap++;
                         Chip(o, LapText(f));

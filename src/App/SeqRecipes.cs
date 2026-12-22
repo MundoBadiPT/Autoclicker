@@ -6,20 +6,18 @@ using System.Linq;
 
 namespace AC
 {
-    /// <summary>
-    /// Ready-made sequences: each one asks for the few spots it needs, then makes the points with their waits and rules.
-    /// No windows here, so they can be checked.
-    /// </summary>
-    class SeqRecipe
+    /// <summary>Something ready-made that asks for a few things on your screen, one after another (sequences and circuits).</summary>
+    class Guide
     {
-        /// <summary>What it asks for, one after another.</summary>
-        public enum Want { Spot, Spots, Box, Color }
+        /// <summary>What it asks for.</summary>
+        public enum Want { Spot, Spots, Box, Color, Picture, Number, Key }
 
         public class Ask
         {
             public Want Kind;
             public string Text;
             public string First;          // something to do before it can be picked
+            public string Name;           // a picture's name; what a number or key starts with
             public Ask(Want kind, string text, string first = null) { Kind = kind; Text = text; First = first; }
         }
 
@@ -30,13 +28,23 @@ namespace AC
             public List<Point> Many = new List<Point>();
             public Rectangle Box;
             public int Color;
-            public string Pic = "";                  // the picture around At
+            public string Pic = "";                  // the picture around At, or the name of the picture you took
             public List<string> Pics = new List<string>();
+            public Bitmap Crop;                      // a picture you took that isn't saved yet
+            public string Text = "";                 // a number or a key
         }
 
         public string Name, What, Glyph;
         public bool Follows;                         // a point in it follows its picture, so it needs one
         public Ask[] Asks;
+    }
+
+    /// <summary>
+    /// Ready-made sequences: each one asks for the few spots it needs, then makes the points with their waits and rules.
+    /// No windows here, so they can be checked.
+    /// </summary>
+    class SeqRecipe : Guide
+    {
         public Func<List<Got>, List<ClickPoint>> Make;
 
         static ClickPoint At(Got g, string name, int wait) { return new ClickPoint { X = g.At.X, Y = g.At.Y, Pic = g.Pic, Name = name, ExtraMs = wait }; }

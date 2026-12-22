@@ -45,7 +45,7 @@ namespace AC
                 new KeyValuePair<string, Action>("Click mode's settings", ClickSettings), new KeyValuePair<string, Action>("works everywhere unless you say so", WorksEverywhere), new KeyValuePair<string, Action>("areas to click in", Areas),
                 new KeyValuePair<string, Action>("rhythms", Rhythms), new KeyValuePair<string, Action>("points as they're saved", SavedPoints),
                 new KeyValuePair<string, Action>("how long a sequence takes", SeqTimes), new KeyValuePair<string, Action>("shapes and tidying up", Shapes), new KeyValuePair<string, Action>("ready-made sequences and the report", ReadyMade), new KeyValuePair<string, Action>("pictures to follow", Looks),
-                new KeyValuePair<string, Action>("blueprints and typing", Pieces), new KeyValuePair<string, Action>("the run's tape", Tape),
+                new KeyValuePair<string, Action>("blueprints and typing", Pieces), new KeyValuePair<string, Action>("the run's tape", Tape), new KeyValuePair<string, Action>("ready-made circuits", Ideas), new KeyValuePair<string, Action>("pictures and charts of a run", Films),
                 new KeyValuePair<string, Action>("ways through the graph", Ways),
                 new KeyValuePair<string, Action>("stress test", Stress), new KeyValuePair<string, Action>("tune-up", Tune),
                 new KeyValuePair<string, Action>("forecast", Forecast), new KeyValuePair<string, Action>("goals", Goals), new KeyValuePair<string, Action>("compare", Compare), new KeyValuePair<string, Action>("GIFs", Gif),
@@ -58,6 +58,58 @@ namespace AC
             }
             Console.WriteLine(bad == 0 ? "All " + done + " checks passed" : bad + " of " + done + " checks failed");
             return bad;
+        }
+
+        /// <summary>What someone could have picked for a ready-made circuit.</summary>
+        internal static List<Guide.Got> IdeaPicks(Guide r)
+        {
+            return r.Asks.Select((a, i) => new Guide.Got
+            {
+                At = new Point(100 + 40 * i, 200), Many = new List<Point> { new Point(10, 20), new Point(-30, 40), new Point(50, 60) }, Box = new Rectangle(5, 6, 120, 30), Color = 0x22CC44,
+                Pic = a.Kind == Guide.Want.Picture ? a.Name + " \"2\"" : "", Text = a.Kind == Guide.Want.Key ? FlowIdea.KeyWord(a.Name) : a.Name ?? ""
+            }).ToList();
+        }
+
+        static void Ideas()
+        {
+            foreach (var r in FlowIdea.All)
+            {
+                List<MacroStep> st; int line; string err;
+                string text = r.Make(IdeaPicks(r));
+                bool ok = MacroScript.TryParse(text, out st, out line, out err);
+                Ok(ok, "circuit \"" + r.Name + "\", line " + line + ": " + err + "\n" + text);
+                if (!ok) continue;
+                foreach (var p in Logic.Build(st).Problems) Ok(false, "circuit \"" + r.Name + "\", step " + (p.Step + 1) + ": " + p.Text);
+                Ok(st.All(s => !s.NeedsSpot || s.At), "circuit \"" + r.Name + "\" has a step without a spot");
+                List<MacroStep> back;
+                Ok(MacroScript.TryParse(MacroScript.ToText(st), out back, out line, out err) && Settings.StepsText(back) == Settings.StepsText(st), "circuit \"" + r.Name + "\" reads back the same");
+                FlowGraph.Build(st, null);
+                var f = FlowForecast.Run(st.ToArray(), O());
+                Ok(f.Rounds > 0 || r.Name == "Boss hunter", "circuit \"" + r.Name + "\" gets through a round");
+                Ok(r.Asks.All(a => a.Kind != Guide.Want.Picture || !string.IsNullOrEmpty(a.Name)), "circuit \"" + r.Name + "\": its pictures have names");
+            }
+            Ok(FlowIdea.KeyWord("h") != null && FlowIdea.KeyWord(" F5 ") != null && FlowIdea.KeyWord("space") != null && FlowIdea.KeyWord("nope") == null && FlowIdea.KeyWord("") == null, "keys as you type them");
+        }
+
+        static void Films()
+        {
+            var f = new FlowFilm(new Rectangle(-1920, 0, 3840, 1080), 2);
+            Ok(f.Size == new Size(1200, 338), "a film of two screens: " + f.Size);
+            Ok(f.IndexAt(5) == -1 && f.At(5) == null, "an empty film has no picture");
+            f.Add(0, new byte[] { 1, 2 }); f.Add(400, new byte[] { 1, 2 }); f.Add(800, new byte[] { 1, 3 });
+            Ok(f.Count == 2 && f.IndexAt(799) == 0 && f.IndexAt(800) == 1 && f.IndexAt(1e9) == 1 && f.IndexAt(-1) == 0, "the same picture isn't kept twice, and the last one by then shows");
+            var r = new Random(4);
+            for (int i = 0; i < 3000; i++) { var b = new byte[30000]; r.NextBytes(b); f.Add(1000 + i * 400, b); if (f.Bytes > FlowFilm.MaxBytes) break; }
+            Ok(f.Bytes <= FlowFilm.MaxBytes && f.Count > 200, "a long film stays under its limit: " + f.Bytes + " bytes, " + f.Count + " pictures");
+            Ok(f.IndexAt(1e9) == f.Count - 1 && f.IndexAt(1000) < 3, "a long film keeps its start and its end");
+
+            var t = new FlowTape { StepCount = 3 };
+            t.Set("gold", 5);
+            t.Add(0, 0, 0); t.Set("gold", 7); t.Add(1, 100, 0); t.Set("Gold", 9); t.Set("hp", 1); t.Add(0, 200, 1); t.Add(2, 300, 1);
+            var g = t.Series("gold");
+            Ok(string.Join(" ", g.Select(k => k.Key + "=" + k.Value)) == "0=5 0=7 100=9", "a variable over the run: " + string.Join(" ", g.Select(k => k.Key + "=" + k.Value)));
+            Ok(string.Join(",", t.Names()).ToLowerInvariant() == "gold,hp", "the variable that changes most comes first");
+            Ok(t.LastOf(0) == 2 && t.LastOf(2) == 3 && t.LastOf(9) == -1, "the last time a step ran");
         }
 
         static void Pieces()

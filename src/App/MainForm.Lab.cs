@@ -421,6 +421,16 @@ namespace AC
                 Aspect = w / h, Part = (float)p.Part,
                 Screens = Screen.AllScreens.Select(s => new RectangleF((s.Bounds.X - vs.X) / w, (s.Bounds.Y - vs.Y) / h, s.Bounds.Width / w, s.Bounds.Height / h)).ToArray()
             };
+            if (p.At >= 0)
+            {
+                // a rewind: the screen at that moment. A ghost run: the screen when the last real run was at the same step.
+                if (p.Sim == null) { if (p.Tape.Film != null) r.Photo = p.Tape.Film.At(p.Now); }
+                else if (flowLastRun != null && flowLastRun.Film != null && flowLastRun.StepCount == cfg.Steps.Count)
+                {
+                    int same = flowLastRun.LastOf(p.Tape.Moves[Math.Min(p.At, p.Tape.Moves.Count - 1)].Step);
+                    if (same >= 0) r.Photo = flowLastRun.Film.At(flowLastRun.Moves[same].At + flowLastRun.Dur(same) * p.Part);
+                }
+            }
             PointF? pos = null;
             for (int i = Math.Max(0, p.At - 80); i <= p.At && i < p.Tape.Moves.Count; i++)
             {
@@ -553,7 +563,7 @@ namespace AC
                         if (next) round = tape.Moves[p.At].Round;
                         over = done >= Longest || p.AtEnd || (next && done >= Shortest);
                     }
-                    foreach (var v in FlowViews()) v.Timeline.Set(play, "Making the GIF: " + (done / 1000).ToString("0") + " seconds so far (20 at most)", v.Timeline.Colors);
+                    foreach (var v in FlowViews()) v.Timeline.Set(play, "Making the GIF: " + (done / 1000).ToString("0") + " seconds so far (20 at most)", v.Timeline.ChartVar, v.Timeline.Colors);
                     if (!over) return;
                     using (gif) { }
                     file.Dispose(); file = null;

@@ -485,6 +485,9 @@ namespace AC
             g.CopyFromScreen(area.X, area.Y, 0, 0, area.Size, CopyPixelOperation.SourceCopy);
         }
 
+        /// <summary>The game window as it is now, even when it's covered (BgWindow). False: it can't be drawn.</summary>
+        public static bool DrawGame(Graphics g, Rectangle area) { return BgWindow != IntPtr.Zero && DrawWindow(BgWindow, area, g); }
+
         /// <summary>Has the window draw itself (even when covered) and copies the part at <paramref name="area"/> (screen pixels).</summary>
         static bool DrawWindow(IntPtr hwnd, Rectangle area, Graphics g)
         {

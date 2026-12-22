@@ -26,6 +26,8 @@ namespace AC
         readonly HashSet<MacroStep> flowFold = new HashSet<MacroStep>();
         /// <summary>Frames drawn around blocks.</summary>
         readonly List<FlowFrameData> flowFrames = new List<FlowFrameData>();
+        /// <summary>Your notes on the graph.</summary>
+        readonly List<FlowNote> flowNotes = new List<FlowNote>();
         /// <summary>The blocks picked together (Ctrl+click, Shift+drag).</summary>
         readonly HashSet<MacroStep> flowSel = new HashSet<MacroStep>();
         List<MacroStep> flowPosList;     // the step list the places were loaded for
@@ -76,6 +78,9 @@ namespace AC
             c.CanvasMenu += (at, p) => FlowCanvasMenu(v, at, p);
             c.FrameMenu += (i, p) => FlowFrameMenu(v, i, p);
             c.FrameRename += i => FlowRenameFrame(i);
+            c.NoteMenu += (i, p) => FlowNoteMenu(v, i, p);
+            c.NoteEdit += i => FlowEditNote(i);
+            c.NoteMoved += () => { SaveFlowPlaces(); foreach (var x in FlowViews()) x.Canvas.Invalidate(); };
             c.DeleteNodes += keys => { var ok = keys.Where(k => k >= 0 && k < cfg.Steps.Count).ToList(); if (ok.Count > 0) { flowSel.Clear(); DeleteSteps(ok); } };
             c.Toggle += k => FlowToggle(new List<int> { k });
             c.Fold += k => FlowFoldToggle(k);
@@ -104,8 +109,8 @@ namespace AC
             if (!ClickEngine.IsRunning)
             {
                 // the counts, the last run and the timeline were for the old steps
-                flowHops = null; flowTrail = null; flowLastRun = null;
-                FlowClosePlayer();
+                flowHops = null; flowTrail = null;
+                FlowForgetRun();
             }
             if (FlowShowing && IsHandleCreated) BeginInvoke(new Action(() => { if (flowDirty) RefreshFlow(); }));
         }
@@ -146,6 +151,7 @@ namespace AC
                 var g = flowMapOn ? BuildFlowMap(v) : BuildFlowGraph(v);
                 if (flowGraph == null) flowGraph = g;
                 v.Canvas.Frames = flowMapOn ? null : FlowFramesNow();
+                v.Canvas.Notes = flowMapOn ? null : flowNotes;
                 v.Canvas.SetSelection(flowMapOn ? new int[0] : flowSel.Select(s => steps.IndexOf(s)));
                 v.Canvas.SetHops(flowHopSlot == cfg.CurSlot && !flowMapOn ? flowHops : null, flowHopSlot == cfg.CurSlot && !flowMapOn ? flowTrail : null);
                 v.Canvas.SetGraph(g, fit);
@@ -193,9 +199,11 @@ namespace AC
         void ShowFlowEditor()
         {
             int i = flowPickStep == null ? -1 : cfg.Steps.IndexOf(flowPickStep);
+            bool tune = FlowCanTune;
             foreach (var v in FlowViews())
             {
                 if (flowMapOn) { v.ShowHint("All your macros. A wire means one runs the other. Click one to open it, or press Back."); continue; }
+                if (tune) { v.ShowRow(FlowTuneBar(i)); continue; }
                 if (flowSel.Count > 1)
                 {
                     var keys = FlowSelKeys();
@@ -216,7 +224,7 @@ namespace AC
                 {
                     v.ShowHint(flowPickKey == FlowGraph.Start ? "Start: the macro begins here each round. Press Start (or your Start key) to play it."
                              : flowPickKey == FlowGraph.End ? "End: the round is over. The macro starts again from the top until you stop it (or a stop rule does)."
-                             : cfg.Steps.Count == 0 ? "No steps yet. Press Add step, or record one in the Macro tab."
+                             : cfg.Steps.Count == 0 ? "No steps yet. Press Ideas for a circuit that's ready to use, press Add step, or record one in the Macro tab."
                              : "Click a block to edit it here. Drag a wire off a block to add the next step, right-click for more, / types steps.");
                     continue;
                 }
@@ -244,8 +252,7 @@ namespace AC
             if (what == "changed" || what == "toggle" || what == "key")
             {
                 flowDirty = true;
-                flowLastRun = null;   // it ran with the old settings
-                FlowClosePlayer();
+                FlowForgetRun();   // it ran with the old settings
                 BeginInvoke(new Action(() =>
                 {
                     if (!flowDirty || flowGraph == null) return;
@@ -615,6 +622,8 @@ namespace AC
             var own = FlowBlueprints.Own();
             if (own.Count > 0) m.Items.Add(FlowBlueprintMenu(insertAt >= 0 ? "My blueprint on this wire" : "My blueprint at the end", own, where));
             m.Items.Add(new ToolStripSeparator());
+            var spot = v.Canvas.GraphAt(at);
+            m.Items.Add(LItem("Write a note here...", () => FlowNewNote(spot), flowNotes.Count < FlowNote.Max));
             if (flowLastRun != null) m.Items.Add(LItem("Rewind the last run", FlowRewind));
             if (flowPlay != null) m.Items.Add(LItem("Save this run as a GIF...", FlowSaveGif));
             m.Items.Add(LItem("Pick all blocks   (Ctrl+A)", () => FlowSelChanged(Enumerable.Range(0, cfg.Steps.Count).Where(k => v.Canvas.Graph != null && v.Canvas.Graph.Find(k) != null).ToList())));
@@ -643,7 +652,14 @@ namespace AC
             m.Items.Add(LItem(Check(cfg.FlowMini, "Mini map   (M)"), () => { cfg.FlowMini = !cfg.FlowMini; cfg.Save(); FlowApplyView(); }));
             m.Items.Add(LItem(Check(cfg.FlowSnap, "Snap to grid and line up blocks (Alt: off)"), () => { cfg.FlowSnap = !cfg.FlowSnap; cfg.Save(); FlowApplyView(); }));
             m.Items.Add(LItem(Check(cfg.FlowPics, "Pictures, colors and spots on blocks"), () => { cfg.FlowPics = !cfg.FlowPics; cfg.Save(); RedrawFlowGraphs(); }));
-            m.Items.Add(LItem(Check(v.Canvas.ScreenOn, "Screen view while a ghost run plays   (S)"), () => FlowSwitchScreen(v)));
+            m.Items.Add(LItem(Check(v.Canvas.ScreenOn, "Screen view while something plays   (S)"), () => FlowSwitchScreen(v)));
+            m.Items.Add(LItem(Check(cfg.FlowFilm, "Remember my screen during runs, to rewind it"), () =>
+            {
+                cfg.FlowFilm = !cfg.FlowFilm; cfg.Save();
+                if (!cfg.FlowFilm && !ClickEngine.IsRunning) { if (flowLastRun != null) { FlowClosePlayer(); flowLastRun.Film = null; } ClickEngine.LastTape.Film = null; }
+                Flash(cfg.FlowFilm ? "Your next runs can be rewound with your real screen. The pictures stay in memory and are gone when you close the app." : "No pictures of your screen are taken during runs", 5000);
+            }));
+            m.Items.Add(LItem(Check(cfg.FlowChart, "Chart of a variable on the timeline"), () => { cfg.FlowChart = !cfg.FlowChart; cfg.Save(); FlowShowPlayer(false); }));
             m.Items.Add(LItem(Check(cfg.FlowReplay, "Show the timeline after each run"), () => { cfg.FlowReplay = !cfg.FlowReplay; cfg.Save(); }));
             if (flowPauses.Count > 0) m.Items.Add(LItem("Remove all pause points (" + flowPauses.Count + ")", () => { flowPauses.Clear(); SaveFlowPlaces(); FlowMarks(); }));
             m.Items.Add(new ToolStripSeparator());
@@ -759,6 +775,58 @@ namespace AC
             ShowFlowMenu(m, v.Canvas, at);
         }
 
+        // ---------------- notes ----------------
+
+        static string FlowNoteText(string t)
+        {
+            t = (t ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+            return t.Length > FlowNote.MaxText ? t.Substring(0, FlowNote.MaxText) : t;
+        }
+
+        void FlowNewNote(PointF at)
+        {
+            if (flowNotes.Count >= FlowNote.Max) { Flash("A macro can have up to " + FlowNote.Max + " notes"); return; }
+            string t = PromptForm.Ask(this, "New note", "Your own words on the graph. Drag the note anywhere, double-click it to change it.", "");
+            if (t == null) return;
+            flowNotes.Add(new FlowNote { Text = FlowNoteText(t), At = at, AtV = at });
+            FlowNotesChanged();
+        }
+
+        void FlowEditNote(int i)
+        {
+            if (i < 0 || i >= flowNotes.Count) return;
+            var n = flowNotes[i];
+            string t = PromptForm.Ask(this, "Change the note", "Leave it empty to delete the note.", n.Text, true);
+            if (t == null) return;
+            t = FlowNoteText(t);
+            if (t.Length == 0) flowNotes.Remove(n); else n.Text = t;
+            FlowNotesChanged();
+        }
+
+        void FlowNoteMenu(FlowView v, int i, Point at)
+        {
+            if (i < 0 || i >= flowNotes.Count) return;
+            var n = flowNotes[i];
+            var m = LMenu();
+            m.Items.Add(LItem("Change the words...", () => FlowEditNote(flowNotes.IndexOf(n)), true, true));
+            var colors = LItem("Color", null);
+            for (int c = 0; c < FlowFrame.ColorNames.Length; c++)
+            {
+                int cc = c;
+                colors.DropDownItems.Add(LItem(Check(n.Color == c, FlowFrame.ColorNames[c]), () => { n.Color = cc; FlowNotesChanged(); }, true, n.Color == c));
+            }
+            m.Items.Add(colors);
+            m.Items.Add(new ToolStripSeparator());
+            m.Items.Add(LItem("Delete the note", () => { flowNotes.Remove(n); FlowNotesChanged(); }));
+            ShowFlowMenu(m, v.Canvas, at);
+        }
+
+        void FlowNotesChanged()
+        {
+            SaveFlowPlaces();
+            foreach (var v in FlowViews()) v.Canvas.Notes = flowMapOn ? null : flowNotes;
+        }
+
         // ---------------- save as picture ----------------
 
         void FlowSavePicture(FlowView v)
@@ -862,7 +930,7 @@ namespace AC
             var steps = cfg.Steps;
             if (!ReferenceEquals(flowPosList, steps) || flowSlot != cfg.CurSlot)
             {
-                flowPos.Clear(); flowPosV.Clear(); flowFold.Clear(); flowFrames.Clear(); flowSel.Clear(); flowPauses.Clear(); flowGuess.Clear(); flowSeenPct.Clear(); flowSeenMs.Clear(); flowGoal = ""; flowBase = null;
+                flowPos.Clear(); flowPosV.Clear(); flowFold.Clear(); flowFrames.Clear(); flowNotes.Clear(); flowSel.Clear(); flowPauses.Clear(); flowGuess.Clear(); flowSeenPct.Clear(); flowSeenMs.Clear(); flowGoal = ""; flowBase = null;
                 flowPosList = steps;
                 LoadFlowPlaces(cfg.FlowPos[cfg.CurSlot], steps, flowPos);
                 LoadFlowMeta(cfg.FlowMeta[cfg.CurSlot], steps);
@@ -952,13 +1020,21 @@ namespace AC
             return string.Join(";", parts);
         }
 
-        /// <summary>"count|f=1,5|v=3:10,20;4:0,5|b=2|w=4:80|g=title~color~1,2,3|g=..." (title in base64; b: pause points, w: how often ghost runs say yes, q: the goal in base64). Only used while the macro still has that many steps.</summary>
+        /// <summary>"count|f=1,5|v=3:10,20;4:0,5|b=2|w=4:80|g=title~color~1,2,3|g=..." (title in base64; b: pause points, w: how often ghost runs say yes, q: the goal in base64, t=x,y,x,y,color,text in base64: a note). Only used while the macro still has that many steps; notes always.</summary>
         void LoadFlowMeta(string text, List<MacroStep> steps)
         {
             if (string.IsNullOrEmpty(text)) return;
             var I = CultureInfo.InvariantCulture;
             var parts = text.Split('|');
             int count;
+            foreach (var t in parts.Where(x => x.StartsWith("t=")).Take(FlowNote.Max))
+            {
+                var f = t.Substring(2).Split(',');
+                float x, y, xv, yv; int color;
+                if (f.Length != 6 || !float.TryParse(f[0], NumberStyles.Float, I, out x) || !float.TryParse(f[1], NumberStyles.Float, I, out y) || !float.TryParse(f[2], NumberStyles.Float, I, out xv) || !float.TryParse(f[3], NumberStyles.Float, I, out yv) || !int.TryParse(f[4], NumberStyles.Integer, I, out color)) continue;
+                if (new[] { x, y, xv, yv }.Any(q => !(Math.Abs(q) < 200000))) continue;
+                try { flowNotes.Add(new FlowNote { At = new PointF(x, y), AtV = new PointF(xv, yv), Color = Math.Max(0, Math.Min(7, color)), Text = FlowNoteText(Encoding.UTF8.GetString(Convert.FromBase64String(f[5]))) }); } catch (FormatException) { }
+            }
             if (parts.Length < 1 || !int.TryParse(parts[0], NumberStyles.Integer, I, out count) || count != steps.Count) return;
             Func<string, List<MacroStep>> list = s =>
             {
@@ -1014,6 +1090,8 @@ namespace AC
             if (marks.Count > 0) meta.Add("b=" + string.Join(",", marks));
             var guess = steps.Select((x, i) => { int p; return flowGuess.TryGetValue(x, out p) ? i.ToString(I) + ":" + p.ToString(I) : null; }).Where(x => x != null).ToList();
             if (guess.Count > 0) meta.Add("w=" + string.Join(",", guess));
+            foreach (var n in flowNotes)
+                meta.Add("t=" + string.Join(",", new[] { n.At.X, n.At.Y, n.AtV.X, n.AtV.Y }.Select(q => Math.Round(q).ToString(I))) + "," + n.Color.ToString(I) + "," + Convert.ToBase64String(Encoding.UTF8.GetBytes(n.Text)));
             if (flowGoal.Length > 0) meta.Add("q=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(flowGoal)));
             string pv = WritePlaces(steps, flowPosV);
             if (pv.Length > 0) meta.Add("v=" + pv);

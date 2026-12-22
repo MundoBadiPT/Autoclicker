@@ -220,6 +220,7 @@ namespace AC
         {
             var b = graph.Bounds;
             foreach (var f in frames) { var fb = FrameBox(f); if (!fb.IsEmpty) b = RectangleF.Union(b, fb); }
+            if (!map) foreach (var n in notes) b = RectangleF.Union(b, NoteBox(n));
             return b;
         }
 
@@ -640,7 +641,7 @@ namespace AC
 
         // ---------------- mouse ----------------
 
-        enum Drag { None, Pan, Node, Box, Frame, Map, Link }
+        enum Drag { None, Pan, Node, Box, Frame, Map, Link, Note }
         Drag drag;
         bool moved;
         Point downAt, lastMouse;
@@ -711,6 +712,8 @@ namespace AC
                 }
                 int fr = FrameAt(e.Location);
                 if (fr >= 0) { if (FrameMenu != null) FrameMenu(fr, at); return; }
+                int nt = NoteAt(e.Location);
+                if (nt >= 0) { if (NoteMenu != null) NoteMenu(nt, at); return; }
                 if (Area().Contains(e.Location) && !MiniRect().Contains(e.Location) && CanvasMenu != null)
                 {
                     var w = WireAt(e.Location);
@@ -748,6 +751,8 @@ namespace AC
                 foreach (int k in frames[f].Keys) { var n = graph.Shown(k); if (n != null && !dragStart.ContainsKey(n)) dragStart[n] = n.Box.Location; }
                 return;
             }
+            int note = NoteAt(e.Location);
+            if (note >= 0) { drag = Drag.Note; dragNote = note; noteFrom = Vert ? notes[note].AtV : notes[note].At; return; }
             if ((shift || ctrlDown) && !map && Area().Contains(e.Location)) { drag = Drag.Box; boxSel = RectangleF.Empty; return; }
             drag = Drag.Pan;
             downPanX = panX; downPanY = panY;
@@ -774,7 +779,9 @@ namespace AC
             bool port = hb < 0 && PortAt(p, out pn, out pk);
             var hn = hb >= 0 ? null : NodeAt(p);
             int hf = hb >= 0 || hn != null ? -1 : FrameAt(p);
-            var hw = hb >= 0 || hn != null || hf >= 0 || port || OnPanel(p) || !Area().Contains(p) || MiniRect().Contains(p) ? null : WireAt(p);
+            int ho = hb >= 0 || hn != null || hf >= 0 ? -1 : NoteAt(p);
+            if (ho != hovNote) { hovNote = ho; Invalidate(); }
+            var hw = hb >= 0 || hn != null || hf >= 0 || ho >= 0 || port || OnPanel(p) || !Area().Contains(p) || MiniRect().Contains(p) ? null : WireAt(p);
             if (hw == null && hovWire != null && PlusRect(hovWire).Contains(p)) hw = hovWire;   // stay on the + you're reaching for
             if (hn != hovNode)
             {
@@ -790,7 +797,7 @@ namespace AC
                 if (part != hovPart) { hovPart = part; Invalidate(); }
             }
             bool plus = hovWire != null && !ReadOnly && hovWire.From.Ports[hovWire.Port].InsertAt >= 0 && PlusRect(hovWire).Contains(p);
-            Cursor = hb >= 0 || plus || port || hl >= 0 || hn != null || MiniRect().Contains(p) ? Cursors.Hand : hf >= 0 ? Cursors.SizeAll : Cursors.Default;
+            Cursor = hb >= 0 || plus || port || hl >= 0 || hn != null || MiniRect().Contains(p) ? Cursors.Hand : hf >= 0 || ho >= 0 ? Cursors.SizeAll : Cursors.Default;
         }
 
         /// <summary>Follows the mouse while dragging (also called while the view slides at the edges).</summary>
@@ -813,6 +820,7 @@ namespace AC
                     break;
                 }
                 case Drag.Link: LinkMove(p); break;
+                case Drag.Note: DragNote(p); Cursor = Cursors.SizeAll; break;
                 case Drag.Node:
                 case Drag.Frame:
                 {
@@ -910,6 +918,7 @@ namespace AC
             if (e.Button == MouseButtons.Middle) { Cursor = Cursors.Default; return; }
             if (e.Button != MouseButtons.Left) return;
             if (d == Drag.Map) return;
+            if (d == Drag.Note) { dragNote = -1; Cursor = Cursors.Default; if (moved && NoteMoved != null) NoteMoved(); Invalidate(); return; }
             if (d == Drag.Link) { EndLink(e.Location); Cursor = Cursors.Default; if (moved) return; }
             if ((d == Drag.Node || d == Drag.Frame) && moved)
             {
@@ -989,6 +998,7 @@ namespace AC
             base.OnMouseLeave(e);
             tipTimer.Stop();
             if (hovLine >= 0) { hovLine = -1; Invalidate(); }
+            if (drag == Drag.None && hovNote >= 0) { hovNote = -1; Invalidate(); }
             if (drag == Drag.None && (hovWire != null || hovBtn >= 0 || hovNode != null || tipNode != null || hovFrame >= 0)) { hovWire = null; hovBtn = -1; hovNode = null; tipNode = null; hovFrame = -1; Invalidate(); }
         }
 
@@ -1005,6 +1015,8 @@ namespace AC
             }
             int f = FrameAt(e.Location);
             if (f >= 0) { if (FrameRename != null) FrameRename(f); return; }
+            int note = NoteAt(e.Location);
+            if (note >= 0) { if (NoteEdit != null) NoteEdit(note); return; }
             FitView(true);
         }
 
@@ -1253,6 +1265,7 @@ namespace AC
             if (graph != null)
             {
                 for (int i = 0; i < frames.Count; i++) DrawFrame(g, frames[i], i);
+                if (!map) for (int i = 0; i < notes.Count; i++) DrawNote(g, notes[i], i);
                 var wires = Wires().ToList();
                 foreach (var w in wires) DrawWire(g, w);
                 if (!exporting || exportTrail) DrawTrail(g, wires);
@@ -1867,7 +1880,7 @@ namespace AC
             int floor = Editor.Top - Theme.S(6);
             if (Timeline.Visible)
             {
-                Timeline.Bounds = new Rectangle(0, floor - Theme.S(FlowTimeline.H), w, Theme.S(FlowTimeline.H));
+                Timeline.Bounds = new Rectangle(0, floor - Theme.S(Timeline.Need), w, Theme.S(Timeline.Need));
                 floor = Timeline.Top - Theme.S(6);
             }
             Canvas.Bounds = new Rectangle(0, top + Theme.S(8), w, Math.Max(Theme.S(60), floor - top - Theme.S(8)));

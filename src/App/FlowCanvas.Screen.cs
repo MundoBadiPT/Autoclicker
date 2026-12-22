@@ -30,6 +30,8 @@ namespace AC
         public float Part;
         /// <summary>Every spot it clicked so far, and how often.</summary>
         public List<KeyValuePair<PointF, int>> Visits = new List<KeyValuePair<PointF, int>>();
+        /// <summary>What the screen really looked like then (null: no picture; it belongs to the run's film).</summary>
+        public Bitmap Photo;
     }
 
     // The screen view: a small screen in the corner of the graph with where the ghost would click right now.
@@ -40,11 +42,17 @@ namespace AC
         public bool ScreenOn;
         public event Action<bool> ScreenSwitched;
 
-        public void SwitchScreen() { SetScreenOn(!ScreenOn); }
+        bool screenAsked, screenLarge;
+
+        public void SwitchScreen() { SetScreenOn(screen == null ? !ScreenOn : ScreenRect().IsEmpty); }
+
+        /// <summary>The app's window is small: there the view only comes up by itself when it has the real screen to show.</summary>
+        bool ScreenWanted { get { return ScreenOn && screen != null && (Big || screenAsked || screen.Photo != null); } }
 
         void SetScreenOn(bool on)
         {
-            ScreenOn = on;
+            ScreenOn = screenAsked = on;
+            if (!on) screenLarge = false;
             Invalidate();
             if (ScreenSwitched != null) ScreenSwitched(on);
         }
@@ -54,15 +62,24 @@ namespace AC
 
         RectangleF ScreenRect()
         {
-            if (!ScreenOn || screen == null || exporting || map || graph == null || (card != null && !Big)) return RectangleF.Empty;
+            if (!ScreenWanted || exporting || map || graph == null || (card != null && !Big)) return RectangleF.Empty;
             var a = Area();
-            float w = Theme.SF(Big ? 300 : 176), cap = Theme.SF(20);
+            bool photo = screen.Photo != null;
+            float w = Theme.SF(Big ? (photo ? 420 : 300) : (photo ? 200 : 176)), cap = Theme.SF(20);
             float h = w / Math.Max(0.8f, Math.Min(4f, screen.Aspect));
-            float most = Theme.SF(Big ? 200 : 110);
+            float most = Theme.SF(Big ? (photo ? 280 : 200) : (photo ? 124 : 110));
+            if (screenLarge)
+            {
+                // as big as there's room for (under the tools)
+                w = a.Width - Theme.SF(16);
+                h = w / Math.Max(0.8f, Math.Min(4f, screen.Aspect));
+                most = a.Height - Theme.SF(36 + 8) - cap - (lens != FlowLens.Off ? Theme.SF(26) : 0);
+            }
             if (h > most) { w *= most / h; h = most; }
             float bottom = a.Bottom - Theme.SF(8) - (lens != FlowLens.Off ? Theme.SF(26) : 0);
             var side = CardRect();
             var r = new RectangleF(a.Right - Theme.SF(8) - w, bottom - h - cap, w, h + cap);
+            if (screenLarge) return r;
             if (!side.IsEmpty && side.IntersectsWith(r)) r.X = side.Left - Theme.SF(8) - w;
             return r.X < a.Left + Theme.SF(8) || r.Y < a.Top + Theme.SF(36) || r.IntersectsWith(MiniRect()) ? RectangleF.Empty : r;
         }
@@ -82,14 +99,21 @@ namespace AC
             float cap = Theme.SF(20);
             var head = new RectangleF(r.X + Theme.SF(8), r.Y, r.Width - Theme.SF(30), cap);
             var now = screen.Now;
-            Theme.DrawText(g, now != null && now.Words.Length > 0 ? now.Words : "Your screen", Theme.F(10.5f, true), now != null ? Theme.Text : Theme.Muted, head, StringAlignment.Near);
+            Theme.DrawText(g, now != null && now.Words.Length > 0 ? now.Words : screen.Photo != null ? "Your screen then" : "Your screen", Theme.F(10.5f, true), now != null ? Theme.Text : Theme.Muted, head, StringAlignment.Near);
             var x = ScreenCloseRect();
             Glyphs.Draw(g, "x", x.X + x.Width / 2f, x.Y + x.Height / 2f, Theme.SF(9), hovBtn == TScreenClose ? Theme.Text : Theme.Muted);
             var s = new RectangleF(r.X + Theme.SF(4), r.Y + cap, r.Width - Theme.SF(8), r.Height - cap - Theme.SF(4));
             using (var b = new SolidBrush(Theme.Fade(Theme.Track, 0.9f))) g.FillRectangle(b, s);
             var clip = g.Clip;
             g.SetClip(s, CombineMode.Intersect);
-            foreach (var m in screen.Screens)
+            if (screen.Photo != null)
+            {
+                var im = g.InterpolationMode;
+                g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                g.DrawImage(screen.Photo, s);
+                g.InterpolationMode = im;
+            }
+            else foreach (var m in screen.Screens)
             {
                 var mr = new RectangleF(s.X + m.X * s.Width, s.Y + m.Y * s.Height, m.Width * s.Width, m.Height * s.Height);
                 using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.07f))) g.FillRectangle(b, mr);
@@ -103,7 +127,7 @@ namespace AC
                 double t = Math.Sqrt(v.Value / (double)top);
                 float d = Theme.SF(5 + 6 * (float)t);
                 var p = at(v.Key);
-                using (var b = new SolidBrush(Theme.Fade(Heat(t), 0.55f))) g.FillEllipse(b, p.X - d / 2, p.Y - d / 2, d, d);
+                using (var b = new SolidBrush(Theme.Fade(Heat(t), screen.Photo != null ? 0.3f : 0.55f))) g.FillEllipse(b, p.X - d / 2, p.Y - d / 2, d, d);
             }
             // the way the mouse went: the last few places, fading
             var way = new List<PointF>();
@@ -157,9 +181,10 @@ namespace AC
             }
             if (n.Pic != null)
             {
-                // it looks for a picture: nobody knows where it is, so it sits in the middle
-                float k = Math.Min(1.5f * Theme.Scale, Math.Min(s.Width * 0.6f / n.Pic.Width, s.Height * 0.6f / n.Pic.Height));
+                // it looks for a picture: nobody knows where it is, so it sits in the middle (in a corner when there's a real screen to see)
+                float k = Math.Min(1.5f * Theme.Scale, Math.Min(s.Width * (screen.Photo != null ? 0.25f : 0.6f) / n.Pic.Width, s.Height * (screen.Photo != null ? 0.25f : 0.6f) / n.Pic.Height));
                 var pr = new RectangleF(s.X + (s.Width - n.Pic.Width * k) / 2f, s.Y + (s.Height - n.Pic.Height * k) / 2f, n.Pic.Width * k, n.Pic.Height * k);
+                if (screen.Photo != null) pr.Location = new PointF(s.X + Theme.SF(6), s.Bottom - pr.Height - Theme.SF(6));
                 g.DrawImage(n.Pic, pr);
                 using (var pen = new Pen(Theme.Good, Theme.SF(1.5f)) { DashStyle = DashStyle.Dash }) g.DrawRectangle(pen, pr.X - 2, pr.Y - 2, pr.Width + 4, pr.Height + 4);
                 return;
@@ -170,7 +195,7 @@ namespace AC
                 var f = Theme.F(Big ? 16f : 12f, true);
                 string t = n.Words.Length > 24 ? n.Words.Substring(0, 23) + "…" : n.Words;
                 float w = Math.Min(s.Width - Theme.SF(8), TextW(t, f) + Theme.SF(20)), h = Theme.SF(Big ? 34 : 24);
-                var kr = new RectangleF(s.X + (s.Width - w) / 2f, s.Y + (s.Height - h) / 2f, w, h);
+                var kr = new RectangleF(s.X + (s.Width - w) / 2f, screen.Photo != null ? s.Bottom - h - Theme.SF(6) : s.Y + (s.Height - h) / 2f, w, h);
                 using (var b = new SolidBrush(Theme.Fade(Theme.Card, 0.96f))) g.FillRectangle(b, kr);
                 using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.5f))) g.FillRectangle(b, kr.X, kr.Bottom - Theme.SF(3), kr.Width, Theme.SF(3));
                 using (var pen = new Pen(Theme.Accent1, Theme.SF(1.4f))) g.DrawRectangle(pen, kr.X, kr.Y, kr.Width, kr.Height);

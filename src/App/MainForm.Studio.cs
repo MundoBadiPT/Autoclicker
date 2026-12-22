@@ -39,11 +39,11 @@ namespace AC
             c.OpenMacro += FlowOpenMacro;
             c.CardClosed += (s, e) => FlowCloseCard();
             c.CardTabPicked += FlowShowCard;
-            c.ScreenOn = v.Canvas.Big && cfg.FlowScreen;
+            c.ScreenOn = cfg.FlowScreen;
             c.ScreenSwitched += on =>
             {
-                if (c.Big) { cfg.FlowScreen = on; cfg.Save(); }
-                Flash(!on ? "Screen view off. S brings it back." : flowPlay == null ? "Screen view on: a ghost run (G) or a rewind shows where it clicks" : "Screen view on");
+                cfg.FlowScreen = on; cfg.Save();
+                Flash(!on ? "Screen view off. S brings it back." : flowPlay == null ? "Screen view on: a rewind shows your screen, a ghost run (G) where it clicks" : "Screen view on");
                 if (flowPlay != null) FlowShowPlayer(false);
             };
             v.Timeline.Button += FlowTimelineButton;
@@ -96,6 +96,7 @@ namespace AC
                 case "lens": FlowLensMenu(v, at); break;
                 case "lensnext": FlowSetLens((FlowLens)(((int)flowLens + 1) % 4)); break;
                 case "build": if (!FlowLocked) FlowBuildMenu(v, at); break;
+                case "ideas": if (!FlowLocked) ShowIdeas(); break;
                 case "map": FlowSetMap(!flowMapOn); break;
                 case "type": if (!FlowLocked) v.OpenType(); break;
             }
@@ -133,6 +134,14 @@ namespace AC
             Flash("Ghost run: nothing gets clicked. Right-click a check to choose how it goes.");
         }
 
+        /// <summary>The last run's steps changed: it can't be played on this graph anymore, so its pictures don't have to stay in memory.</summary>
+        void FlowForgetRun()
+        {
+            FlowClosePlayer();
+            if (flowLastRun != null) flowLastRun.Film = null;
+            flowLastRun = null;
+        }
+
         void FlowRewind()
         {
             if (flowLastRun == null || flowLastRun.Moves.Count == 0) { Flash("Play the macro once first, then you can rewind it here"); return; }
@@ -162,12 +171,14 @@ namespace AC
         void FlowClosePlayer()
         {
             if (flowPlay == null) return;
+            if (flowPlay.Tape.Film != null) flowPlay.Tape.Film.LetGo();
+            if (flowLastRun != null && flowLastRun.Film != null) flowLastRun.Film.LetGo();
             flowPlay = null;
             flowPlayTimer.Stop();
             foreach (var v in FlowViews())
             {
                 v.ShowTimeline(false);
-                v.Timeline.Set(null, "", null);
+                v.Timeline.Set(null, "", null, null);
                 v.Canvas.Ghosting = false;
                 v.Canvas.SetScreen(null);
                 v.Canvas.SetLive(-1, null);
@@ -203,9 +214,37 @@ namespace AC
                 v.Canvas.SetScreen(v.Canvas.ScreenOn ? FlowScreenOf(p) : null);
                 v.Canvas.SetLive(step, p.Notes);
                 if (follow && step >= 0 && !v.Canvas.Map) v.Canvas.Reveal(step);
-                v.Timeline.Set(p, words, k => { var n = g == null ? null : g.Shown(k); return n == null ? Theme.Faint : n.Color; });
+                v.Timeline.Set(p, words, cfg.FlowChart ? FlowChartVar(p.Tape) : null, k => { var n = g == null ? null : g.Shown(k); return n == null ? Theme.Faint : n.Color; });
                 v.ShowTimeline(true);
             }
+        }
+
+        /// <summary>The variable you picked for the chart ("": the one that changes most).</summary>
+        string flowChartVar = "";
+
+        string FlowChartVar(FlowTape t)
+        {
+            var names = t.Names();
+            return names.FirstOrDefault(n => string.Equals(n, flowChartVar, StringComparison.OrdinalIgnoreCase)) ?? names.FirstOrDefault();
+        }
+
+        /// <summary>The chart's name was clicked: which variable it shows.</summary>
+        void FlowPickChart()
+        {
+            if (flowPlay == null) return;
+            var t = flowPlay.Tape;
+            string now = FlowChartVar(t);
+            var m = LMenu();
+            foreach (var n in t.Names().Take(20))
+            {
+                string name = n;
+                m.Items.Add(LItem(Check(name == now, name), () => { flowChartVar = name; FlowShowPlayer(false); }, true, name == now));
+            }
+            m.Items.Add(new ToolStripSeparator());
+            m.Items.Add(LItem("Hide the chart", () => { cfg.FlowChart = false; cfg.Save(); FlowShowPlayer(false); Flash("Chart hidden. View brings it back."); }));
+            var at = FlowFront.Timeline;
+            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Show(at, at.ChartNameAt, ToolStripDropDownDirection.AboveRight);
         }
 
         string FlowPlayerText(FlowPlayer p)
@@ -239,6 +278,7 @@ namespace AC
                 case 3: p.Speed = FlowPlayer.Speeds[(Math.Max(0, Array.IndexOf(FlowPlayer.Speeds, p.Speed)) + 1) % FlowPlayer.Speeds.Length]; break;
                 case 4: FlowClosePlayer(); return;
                 case 5: FlowSaveGif(); return;
+                case 6: FlowPickChart(); return;
             }
             FlowShowPlayer(true);
         }
@@ -251,12 +291,12 @@ namespace AC
             if (running)
             {
                 FlowClosePlayer();
-                flowLastRun = null;
+                flowLastRun = null;   // the engine started a new tape already
                 return;
             }
-            if (runIsTest || !runMacro || runSlot != cfg.CurSlot) return;
+            FlowTuneOver();
             var tape = ClickEngine.LastTape;
-            if (tape.Moves.Count == 0 || tape.StepCount != cfg.Steps.Count) return;
+            if (runIsTest || !runMacro || runSlot != cfg.CurSlot || tape.Moves.Count == 0 || tape.StepCount != cfg.Steps.Count) { tape.Film = null; return; }
             tape.Slot = runSlot;
             flowLastRun = tape;
             FlowLearn(tape);

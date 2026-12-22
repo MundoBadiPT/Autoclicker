@@ -7,19 +7,19 @@ using System.Windows.Forms;
 
 namespace AC
 {
-    /// <summary>"Ready-made sequences": a tile for each one. Click a tile, then pick the spots it asks for.</summary>
+    /// <summary>Ready-made sequences and circuits: a tile for each one. Click a tile, then pick the spots it asks for.</summary>
     class RecipeForm : Form
     {
         const int W = 760, Pad = 24, TileH = 104, Gap = 10;
         readonly Segmented where;
 
-        public SeqRecipe Picked { get; private set; }
+        public Guide Picked { get; private set; }
         /// <summary>Make a new sequence for it (else it's added at the end of this one).</summary>
         public bool AsNew { get { return where.SelectedIndex == 0; } }
 
-        public RecipeForm(string current, bool empty, bool canAddNew)
+        public RecipeForm(string title, string what, string home, Guide[] all, string current, bool empty, bool canAddNew)
         {
-            Text = "Ready-made sequences";
+            Text = title;
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterParent;
@@ -28,10 +28,9 @@ namespace AC
             DoubleBuffered = true;
             KeyPreview = true;
             ShowInTaskbar = false;
-            Put(new TextLabel { Text = "Ready-made sequences", TextFont = Theme.F(14.5f, true), Align = StringAlignment.Near }, Pad, 18, W - 2 * Pad, 28);
-            Put(new TextLabel { Text = "Pick one, then click the spots it asks for. You can change everything after.", TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near }, Pad, 44, W - 2 * Pad, 22);
+            Put(new TextLabel { Text = title, TextFont = Theme.F(14.5f, true), Align = StringAlignment.Near }, Pad, 18, W - 2 * Pad, 28);
+            Put(new TextLabel { Text = what, TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near }, Pad, 44, W - 2 * Pad, 22);
             float w = (W - 2 * Pad - Gap) / 2f;
-            var all = SeqRecipe.All;
             for (int i = 0; i < all.Length; i++)
             {
                 var r = all[i];
@@ -40,9 +39,9 @@ namespace AC
             }
             int y = 78 + (all.Length + 1) / 2 * (TileH + Gap) + 8;
             Put(new TextLabel { Text = "Put it in", Align = StringAlignment.Near }, Pad, y, 70, 36);
-            where = Put(new Segmented("A new sequence", "This one, at the end") { FontPx = 12f }, Pad + 74, y, 330, 36);
+            where = Put(new Segmented("A new " + home, "This one, at the end") { FontPx = 12f }, Pad + 74, y, 330, 36);
             where.SelectedIndex = empty || !canAddNew ? 1 : 0;
-            where.Tooltips = new[] { "Your current sequence stays in your list (the picker at the top of the tab)", "Added after the points of \"" + current + "\"" };
+            where.Tooltips = new[] { "Your current " + home + " stays in your list (the picker at the top of the tab)", "Added after what's in \"" + current + "\"" };
             var close = Put(new PillButton { Text = "Cancel", FontPx = 13f }, W - Pad - 104, y - 1, 104, 38);
             close.Pressed += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
             ClientSize = new Size(Theme.S(W), Theme.S(y + 56));
@@ -50,8 +49,8 @@ namespace AC
 
         class Tile : SkControl
         {
-            readonly SeqRecipe r;
-            public Tile(SeqRecipe r) { this.r = r; AccessibleRole = AccessibleRole.PushButton; AccessibleName = r.Name; AccessibleDescription = r.What; Cursor = Cursors.Hand; }
+            readonly Guide r;
+            public Tile(Guide r) { this.r = r; AccessibleRole = AccessibleRole.PushButton; AccessibleName = r.Name; AccessibleDescription = r.What; Cursor = Cursors.Hand; }
             protected override void Draw(Graphics g)
             {
                 var b = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);

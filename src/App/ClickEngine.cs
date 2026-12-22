@@ -11,6 +11,7 @@ namespace AC
     class ClickJob
     {
         public int Mode;              // 0 follow mouse, 1 fixed spot, 2 sequence, 3 find image, 4 keyboard macro
+        public bool Film;             // macros: keep small pictures of the screen, for the Circuit tab's rewind
         public int X, Y, Button;
         public ClickExtras Extras;    // Click mode: area, rhythm, key, color
         public bool Double;
@@ -401,6 +402,7 @@ namespace AC
             stopGameClosed = job.StopGameClosed;
             startAt = Environment.TickCount + job.StartDelayMs;
             int id = Interlocked.Increment(ref liveRun);
+            liveJob = job;
             running = true;
             worker = new Thread(delegate () { myRun = id; Loop(job); });
             worker.IsBackground = true;
@@ -534,6 +536,7 @@ namespace AC
                 if (Mine)
                 {
                     runSw.Stop();
+                    liveJob = null;
                     running = false;
                     paused = false;
                 }
@@ -1027,6 +1030,7 @@ namespace AC
             varsText = "";
             varsAll = "";
             ResetLive();
+            if (job.Film && Mine) StartFilm();
             condCache = new Dictionary<string, Cond>();
             shapes = null;
             watchTick = null;
@@ -1309,6 +1313,36 @@ namespace AC
             }
         }
 
+        /// <summary>A step's time, random when it has two. Read once: you may be changing them while it runs.</summary>
+        static int Between(MacroStep st)
+        {
+            int lo = st.Ms, hi = st.Ms2;
+            return hi > lo ? wrng.Next(lo, hi + 1) : lo;
+        }
+
+        // ---- changing a macro while it runs (Circuit tab)
+
+        static volatile ClickJob liveJob;
+
+        /// <summary>Changes a step of the macro that's running (from its next turn on). False: nothing runs, or it has no such step.</summary>
+        public static bool TuneStep(int step, Action<MacroStep> change)
+        {
+            var job = liveJob;
+            if (job == null || !running || job.Mode != 4 || job.Steps == null || step < 0 || step >= job.Steps.Length) return false;
+            change(job.Steps[step]);
+            return true;
+        }
+
+        /// <summary>Changes the running macro's speed and the pause after each step.</summary>
+        public static bool TuneSpeed(double speed, int gapMs)
+        {
+            var job = liveJob;
+            if (job == null || !running || job.Mode != 4) return false;
+            Interlocked.Exchange(ref job.MacroSpeed, speed);
+            job.MacroGapMs = gapMs;
+            return true;
+        }
+
         static void RunStep(MacroStep st, ClickJob job, HashSet<int> held, Action releaseHeld, Action pressHeld)
         {
             if (st.NeedsKey && st.Vk <= 0) return;      // no key picked: skip
@@ -1319,7 +1353,7 @@ namespace AC
                 case StepKind.Press: KeyCombo(st.Vk, st.Mods, Vary(40)); break;
                 case StepKind.Hold:
                 {
-                    int ms = st.Ms2 > st.Ms ? wrng.Next(st.Ms, st.Ms2 + 1) : st.Ms;   // random length, like Wait
+                    int ms = Between(st);   // random length, like Wait
                     KeyCombo(st.Vk, st.Mods, Math.Max(1, Scaled(job, Vary(ms))));
                     break;
                 }
@@ -1347,7 +1381,7 @@ namespace AC
                 case StepKind.Screenshot: TakeScreenshot(st); break;
                 case StepKind.Wait:
                 {
-                    int ms = st.Ms2 > st.Ms ? wrng.Next(st.Ms, st.Ms2 + 1) : st.Ms;
+                    int ms = Between(st);
                     SleepI(Scaled(job, Vary(ms)), releaseHeld, pressHeld);
                     break;
                 }

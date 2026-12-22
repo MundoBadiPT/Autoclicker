@@ -65,7 +65,8 @@ namespace AC
             add("Action", "Rehearse the sequence (no clicks)", "sequence dry run test try preview practice ghost", "eye", () => { SelectTab(TabSequence); BeginInvoke((Action)Rehearse); });
             add("Action", "How the last sequence run went", "sequence report missed slow found stats points", "chart", () => { SelectTab(TabSequence); BeginInvoke((Action)ShowSeqReport); });
             add("Action", "Ghost run (play the macro without clicking)", "circuit beta graph simulate simulation test try preview dry", "play", () => graph(() => FlowGhostRun(0)));
-            add("Action", "Rewind the last run", "circuit beta graph replay timeline history time travel what happened", "undo", () => graph(FlowRewind));
+            add("Action", "Ready-made circuits", "circuit beta graph ideas recipes templates starter macro farm sell boss heal fishing buy eggs reconnect", "star", () => graph(ShowIdeas));
+            add("Action", "Rewind the last run", "circuit beta graph replay timeline history time travel what happened screen video black box", "undo", () => graph(FlowRewind));
             add("Action", "Macro forecast", "circuit beta graph predict per hour rounds time estimate slow never", "chart", () => graph(() => FlowShowCard(CardForecast)));
             add("Action", "Stress test the macro", "circuit beta graph lab what if goes wrong picture missing stuck forever limit break fail safe", "check", () => graph(() => FlowShowCard(CardStress)));
             add("Action", "Tune up the macro", "circuit beta graph lab faster shorter clean ideas optimize waits repeat merge", "gear", () => graph(() => FlowShowCard(CardTune)));
