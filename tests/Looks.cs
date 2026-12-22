@@ -37,9 +37,15 @@ namespace AC
 
     partial class MainForm
     {
+        int shotNo;
+
         /// <summary>The website's pictures: the pages with made-up things in them.</summary>
         void LooksSite()
         {
+            Cursor.Position = new Point(Screen.PrimaryScreen.Bounds.Right - 3, 300);   // off the window: no hover, no tooltips
+            SelectTab(TabClick);
+            Checks.Pump(500);
+            LeakShot("site-click", this);
             var names = new[] { "Shop", "Buy x10", "Close", "Rebirth", "Yes" };
             var at = new[] { new Point(420, 410), new Point(780, 560), new Point(1110, 240), new Point(1300, 720), new Point(760, 580) };
             for (int i = 0; i < names.Length; i++) cfg.Points.Add(new ClickPoint { X = at[i].X, Y = at[i].Y, Name = names[i], ExtraMs = i == 3 ? 400 : 0 });
@@ -69,7 +75,24 @@ namespace AC
             for (int i = 0; i < saved.Length; i++) { SelectTab(on[i]); Checks.Pump(150); WriteSession(saved[i], false); Checks.Pump(1100); }
             Checks.Pump(2600);
             string[] shots = { "click", "sequence", "image", "keys", "circuit", "sessions", "settings", "stats" };
-            for (int i = 0; i < shots.Length; i++) { tabs.SelectedIndex = i; Checks.Pump(700); LeakShot("site-" + shots[i], this); }
+            for (int i = 1; i < shots.Length; i++)
+            {
+                tabs.SelectedIndex = i;
+                Checks.Pump(500);
+                if (i == TabFlow) foreach (var v in FlowViews()) v.Canvas.FitView(true);
+                Checks.Pump(400);
+                LeakShot("site-" + shots[i], this);
+            }
+            SelectTab(TabKeys);
+            ShowQuickSearch();
+            var box = quickOpen.Controls.OfType<InputBox>().First().Box;
+            foreach (var t in new[] { "", "k", "ke", "kee", "keep", "", "f", "fa", "far", "farm", "", "r", "ro", "roy", "roya", "royal" })
+            {
+                box.Text = t;
+                Checks.Pump(200);
+                LeakShot("search-" + (++shotNo).ToString("00") + "-" + t, this);
+            }
+            quickOpen.Close();
         }
 
         internal void LooksClose() { exiting = true; updateExit = true; Close(); }

@@ -125,7 +125,7 @@
       <a class="btn ghost" href="https://github.com/MundoBadiPT/Autoclicker/releases">All versions</a>
     </div>
     <p class="small">Free and open source (MIT) · Windows 10 and 11 · Android 7.0+ (APK) · Updates itself · <a href="macros.html">Shared macros</a></p>
-    <div class="shot"><img src="img/tour.gif" alt="A tour of the Autoclicker window: Click, Sequence, Image, Macro, Sessions and Settings tabs" width="760" height="528"></div>
+    <div class="shot"><img src="img/tour.gif" alt="A tour of the Autoclicker window: the menu on the left with Click, Sequence, Image, Macro, Circuit, Sessions and Settings" width="760" height="586"></div>
   </div>
 </div>
 
@@ -136,6 +136,7 @@
     <div class="grid">
       <div class="card"><div class="ico">🎯</div><h3>5 ways to click</h3><p>Follow your mouse, a fixed spot, a sequence of spots, a picture it finds on screen, or a full macro.</p></div>
       <div class="card"><div class="ico">⌨️</div><h3>Keyboard and mouse macros</h3><p>Record what you do, or build it step by step: keys, clicks, waits, scrolls, drags, If, Repeat, Counter, variables and math. It can even read numbers on screen, like your HP.</p></div>
+      <div class="card"><div class="ico">🔌</div><h3>Circuit</h3><p>See a macro as blocks and wires. Do a ghost run that clicks nothing, change numbers while it plays, and rewind a real run to see what your screen looked like.</p></div>
       <div class="card"><div class="ico">🗂️</div><h3>30 macros per game</h3><p>Farm, Rebirth, Sell... each with its own hotkey (Mouse 4 and 5 work too), a note, a tag and a star. Type to search them. One macro can play another.</p></div>
       <div class="card"><div class="ico">🖼️</div><h3>Image finding</h3><p>Capture a button once and it clicks it wherever it appears, or every copy of it on screen. Or wait for a picture before moving on.</p></div>
       <div class="card"><div class="ico">💾</div><h3>Sessions</h3><p>Save a whole setup per game, with notes. It can load by itself when that game comes to the front.</p></div>
@@ -157,10 +158,11 @@
       <button data-i="1">Sequence</button>
       <button data-i="2">Image</button>
       <button data-i="3">Macros</button>
-      <button data-i="4">Sessions</button>
-      <button data-i="5">Settings</button>
+      <button data-i="4">Circuit</button>
+      <button data-i="5">Sessions</button>
+      <button data-i="6">Settings</button>
     </div>
-    <div class="shot"><img id="gimg" src="img/click.png" alt="Click tab" width="760" height="528"></div>
+    <div class="shot"><img id="gimg" src="img/click.jpg" alt="Click page" width="760" height="586"></div>
     <p id="gtxt">Pick what to click, how fast, and when to stop. "Recommended" has safe speeds for popular game types.</p>
   </div>
 </section>
@@ -176,7 +178,7 @@
         <li><b>F1</b> opens the tutorial at any time.</li>
       </ul>
     </div>
-    <div class="shot" style="margin:0"><img src="img/quick-search.gif" alt="Typing in quick search finds Keep the PC awake, a macro and the dark theme" width="760" height="528" loading="lazy"></div>
+    <div class="shot" style="margin:0"><img src="img/quick-search.gif" alt="Typing in quick search finds Keep the PC awake, a macro and the Royal theme" width="760" height="586" loading="lazy"></div>
   </div>
 </section>
 
@@ -256,12 +258,13 @@
 
 <script>
   var shots = [
-    ["img/click.png", "Pick what to click, how fast, and when to stop. \"Recommended\" has safe speeds for popular game types."],
-    ["img/sequence.png", "Click a list of spots in order, each with its own button and extra wait. Add one by hovering a spot and pressing F8."],
-    ["img/image.png", "Capture a button once, sort pictures into folders, and it clicks them wherever they show up. Test them all with one press."],
-    ["img/keys.png", "Build macros with blocks: loops, if and else, waits for a picture, named groups you can fold away. Up to 30 macros, each with a hotkey."],
-    ["img/sessions.png", "A saved setup per game, with notes, stars and tags. Play several in a row with the playlist."],
-    ["img/settings.png", "18 themes, light mode by day, app size, hotkeys, daily backups and update checks."]
+    ["img/click.jpg", "Pick what to click, how fast, and when to stop. \"Recommended\" has safe speeds for popular game types."],
+    ["img/sequence.jpg", "Click a list of spots in order, each with its own button and extra wait. Add one by hovering a spot and pressing F8."],
+    ["img/image.jpg", "Capture a button once, sort pictures into folders, and it clicks them wherever they show up. Test them all with one press."],
+    ["img/keys.jpg", "Build macros with blocks: loops, if and else, waits for a picture, named groups you can fold away. Up to 30 macros, each with a hotkey."],
+    ["img/circuit.jpg", "Your macro as blocks and wires. Try it without clicking, rewind a real run with your screen, or start from 8 ready-made circuits."],
+    ["img/sessions.jpg", "A saved setup per game, with notes, stars and tags. Play several in a row with the playlist."],
+    ["img/settings.jpg", "18 themes, light mode by day, app size, hotkeys, daily backups and update checks."]
   ];
   var btns = document.querySelectorAll(".tabs button");
   btns.forEach(function (b) {
@@ -270,7 +273,7 @@
       b.classList.add("on");
       var s = shots[+b.dataset.i];
       document.getElementById("gimg").src = s[0];
-      document.getElementById("gimg").alt = b.textContent + " tab";
+      document.getElementById("gimg").alt = b.textContent + " page";
       document.getElementById("gtxt").textContent = s[1];
     });
   });

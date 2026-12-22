@@ -619,7 +619,7 @@ namespace AC
             for (int i = 0; i < items.Length; i++)
             {
                 var cell = new RectangleF(ed[i], 0, ed[i + 1] - ed[i], Height);
-                Color c = Theme.Fade(i == sel ? Theme.OnAccent : (i == hov && !Locked ? Theme.Text : Theme.Muted), Alpha);
+                Color c = Theme.Fade(i == sel ? (Alpha > 0.7f ? Theme.OnAccent : Theme.Text) : (i == hov && !Locked ? Theme.Text : Theme.Muted), Alpha);
                 var font = Theme.F(FontPx, true);
                 if (Icons != null && i < Icons.Length && Icons[i] != null && items[i].Length == 0)
                 {
