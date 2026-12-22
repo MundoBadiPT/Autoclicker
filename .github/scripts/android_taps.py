@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real taps on an emulator: runs Click and Sequence mode over a test app that logs every touch it gets.
-Used by android_smoke.sh. The emulator needs root (the google_apis images have it)."""
+Used by android_smoke.sh (which installs Pillow for it). The emulator needs root (the google_apis images have it)."""
 import json, os, re, subprocess, sys, time
 from xml.sax.saxutils import escape
 
@@ -164,7 +164,6 @@ if not os.environ.get('ONLY_MEASURE'):
     check(all(abs(x - W // 2) <= 4 and abs(y - H // 4) <= 4 for x, y in ends), 'a slide ends where it should: %s' % ends[:2])
     if int(sh('getprop ro.build.version.sdk')) >= 30:
         # a button that moves: found by its picture, wherever it is
-        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '--break-system-packages', 'pillow'])
         import io
         from PIL import Image
         sh('am force-stop ' + P); show_target(True)
