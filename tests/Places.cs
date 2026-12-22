@@ -128,6 +128,14 @@ namespace AC
             Places.Merge(st, l, 500);
             Same(st.Count, was, "learning the same again adds nothing");
             Ok(!Logic.Check(st, new string[0]).Any(p => p.Error), "the macro it makes is fine");
+            // the last hit wins the fight: the way is "again until it's there", and what came before it on the place stays there
+            evs.Clear(); seen.Clear();
+            Tap(evs, 300, 65);
+            for (int k = 0; k < 5; k++) Tap(evs, 1000 + k * 300, 66);
+            for (int t = 0; t <= 5000; t += 100) seen.Add(new Places.Seen { T = t, Name = t <= 2300 ? "Fight" : t < 2700 ? null : "Win" });
+            l = Places.Learn(evs, seen);
+            Same(MacroScript.ToText(l.Ways[0].Steps).Replace("\r\n", "; "), "until at \"Win\" limit 10000ms; press B; wait 300ms; end; ".Replace("; press", ";     press").Replace("; wait", ";     wait"), "a way that takes a few tries");
+            Same(l.Jobs.Count + " " + l.Jobs["Fight"].Count(s => s.Kind == StepKind.Press), "1 1", "the tries aren't what you do on the place");
             var tight = st.Take(1).ToList();
             foreach (var n in new[] { "Menu", "Shop" }) tight.AddRange(Places.NewPlace(n, "yes"));
             Ok(Places.Merge(tight, l, 6).Contains("didn't fit"), "it says when the macro is full");

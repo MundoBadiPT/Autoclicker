@@ -77,7 +77,8 @@ namespace AC
             if (i < 0) return false;
             if (Sure(m)) return PlaceTrue(m, i);
             if (simAt != null && Places.Same(simAt, name)) return true;
-            if (!Roll(simAt == null ? pct : Math.Min(pct, 3))) return false;
+            bool way = c.Blocks.Any(b => b.Nav != null && b.Nav.Way != null && b.Nav.Way.To == i);   // "again until it's there"
+            if (!Roll(way ? 34 : simAt == null ? pct : Math.Min(pct, 3))) return false;
             simAt = m.Places[i].Name;
             return true;
         }
