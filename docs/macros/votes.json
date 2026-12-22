@@ -2,9 +2,11 @@
   "anti-afk": {
     "down": 0,
     "issue": 86,
-    "up": 0,
-    "verified": false,
-    "verifiedBy": []
+    "up": 1,
+    "verified": true,
+    "verifiedBy": [
+      "MundoBadiPT"
+    ]
   },
   "human-clicker": {
     "down": 0,

@@ -7,7 +7,7 @@ Your settings, macros, pictures and logs stay on your PC (or your phone, for the
 
 Android only lets an app tap in other apps through its accessibility service, so you have to turn that on for Autoclicker.
 With it, Autoclicker taps and swipes where you told it to, shows its floating panel, and notices the Volume Down button so
-that it can stop. While you capture a picture, or while a run looks for one of your pictures, it takes screenshots: they are
+that it can stop. While you pick a spot or record, it notes where you touch, to save it in your setup. While you capture a picture, or while a run looks for one of your pictures, it takes screenshots: they are
 compared on your phone and thrown away. Only the small picture you cut out yourself is kept, on your phone. It doesn't read
 what you type. Nothing it sees through Accessibility is collected, sent or shared.
 

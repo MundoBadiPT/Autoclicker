@@ -13,6 +13,39 @@ Pick it in the **DOES** column:
 5. **Type a text**
 6. **Play another sequence** (one round of it), so small sequences become building blocks
 
+## The beat grid
+
+Set **Order** to **Beat** and your sequence becomes a grid, like a drum machine. Good for combos, rhythm games and anything where the timing has to be the same every time.
+
+1. **Every point has a line, every box is a moment.** Click a box: the point plays there. Drag to the right: it's held that long. Several points can share a moment.
+2. **It starts from what you have.** Your waits are laid out on the grid by themselves. Ctrl+Z undoes it.
+3. **Tap** a few times in your song's speed, or type the length of a step in ms.
+4. **Play it in:** press it and tap along with keys **1 to 9**. Your taps land on the nearest box, and a key you hold becomes a held box.
+5. **4 patterns (A to D) and a song:** for example `A A A B`, up to 16 patterns long.
+6. **Fill:** every 2nd step, so many hits spread out evenly, one step later, copy a pattern, or surprise me.
+7. **Change it while it plays.** The run follows right away.
+
+The first click of every step is planned from the start of the run, so it never drifts, no matter how long it plays.
+
+## Edit on the screen
+
+**On screen** puts your points right on top of a picture of your game.
+
+1. **Drag** a point to move it. Shift-drag draws a box around several, then move them together.
+2. **Click** an empty place to add a point, after the one you picked.
+3. **Wheel** over a point: a longer or shorter wait (Shift for 10 ms).
+4. **Right-click** a point: what it does, its options, its name, delete.
+5. **Space** plays it there with its real timing. Nothing is clicked.
+6. Arrow keys nudge 1 px (Shift 10), Tab goes to the next point, F5 takes a new picture, Ctrl+Z undoes, Esc closes.
+
+## Smart waits
+
+Speed menu > **Smart waits**. The sequence looks at the small picture of the next point and goes on **as soon as its button shows up**. When your game is slow it waits longer (up to your wait again, or 2 seconds, whichever is more). A point without a picture waits as long as you set.
+
+## A key for each sequence (combos)
+
+In the picker at the top: **Give it a key**. The key plays that sequence **once**, by itself or **on top of the sequence that's running**: that one stands still for a moment, and goes on right where it was. So one key heals, another does your big combo, and your farm doesn't have to start over.
+
 ## When a point plays
 
 Open **⋯ > When it plays** (points and groups have it):
@@ -45,8 +78,8 @@ Pick points and press **Ctrl+G**. Groups fold, turn on and off together, and can
 
 ## Organize
 
-1. **Ready-made:** 8 sequences that ask for a few spots and do the rest: farm then sell, clicker game, skills on cooldown, click and confirm, fill the bar, a button that moves, a random route, stay online.
-2. **Order:** In order, Shuffle, Ping-pong or Reverse.
+1. **Ready-made:** 11 sequences that ask for a few spots and do the rest: farm then sell, clicker game, skills on cooldown, click and confirm, fill the bar, a button that moves, a random route, stay online, a fight on the beat, two hands, and a rhythm game with 4 keys.
+2. **Order:** In order, Shuffle, Ping-pong, Reverse or **Beat** (the grid).
 3. **Speed:** play the whole sequence at 0.5x to 4x.
 4. **Change many at once:** Ctrl-click or Shift-click rows, then ⋯.
 5. **Undo and redo** with Ctrl+Z and Ctrl+Y.

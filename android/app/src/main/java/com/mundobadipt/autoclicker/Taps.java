@@ -18,11 +18,13 @@ final class Taps {
     /** How long a pack may last, so Stop always feels instant. */
     static final int PACK_MS = 240;
     static final int PACK_MAX = 10;
+    /** Fingers on the beat grid stay down this long at most, so Stop never has to wait long for them. */
+    static final int MAX_HOLD_MS = 10000;
 
     /** Ways through an area. */
     static final int RANDOM = 0, ROWS = 1, ZIGZAG = 2;
     /** Orders of a sequence. */
-    static final int IN_ORDER = 0, SHUFFLE = 1, THERE_AND_BACK = 2, ONE_OF_THEM = 3;
+    static final int IN_ORDER = 0, SHUFFLE = 1, THERE_AND_BACK = 2, ONE_OF_THEM = 3, ON_BEAT = 4;
     /** When a spot plays: in its turn, once at the start, once at the end, or on its own clock (between the others). */
     static final int IN_TURN = 0, AT_START = 1, AT_END = 2, ON_CLOCK = 3;
     /** What a spot does with its picture. */
@@ -35,12 +37,14 @@ final class Taps {
         String label;
         boolean slide;  // the finger moves on to x2, y2 while it's down
         int x2, y2;
-        List<Tap> with; // more fingers that go down at the same moment
+        List<Tap> with; // more fingers that go down at the same moment, or "after" ms later
+        int after;
         Spot spot;      // Sequence mode: where it comes from
         long start;     // when it should start, on the sequence's clock
         long lookingSince = -1;   // looking for its picture since then (-1: not yet)
         private Unit unit;
         private long mine, gap;   // ms from its start until its own next one, and how much of that is the pause between rounds
+        private long then = -1;   // on the beat: when the next one is, no matter when this one really was
         Tap() { }
         Tap(int x, int y, int press, int wait) { this.x = x; this.y = y; this.press = press; this.wait = wait; }
 
@@ -49,7 +53,7 @@ final class Taps {
         /** Until the last finger is up. */
         int length() {
             int n = press;
-            if (with != null) for (Tap t : with) n = Math.max(n, t.press);
+            if (with != null) for (Tap t : with) n = Math.max(n, t.after + t.press);
             return n;
         }
 
@@ -113,6 +117,7 @@ final class Taps {
             if (p.next - p.at.get(p.at.size() - 1) > PACK_GAP_MS || fingers >= PACK_MAX || at >= PACK_MS || at >= msLeft) return p;
             t = from.next();
             if (t == null) return p;
+            at = p.next = (int) Math.max(at, t.start - p.taps.get(0).start);   // on the beat, a step can be left out (by its chance)
             if (t.looks() || at + t.length() > PACK_MS || fingers + t.fingers() > PACK_MAX) { ahead[0] = t; return p; }
         }
     }
@@ -187,6 +192,7 @@ final class Taps {
         int x2, y2;
         int look = NO_PICTURE;
         String name;
+        String beat = "";        // its line on the beat grid (see Beat)
     }
 
     /** Spots pressed at the same moment (mostly just one). The first one says when, how often and how long to wait. */
@@ -210,6 +216,9 @@ final class Taps {
         int extra, spread, rounds, gap, order;
         long limit;                      // ms until the rounds end (0: no limit)
         double speed = 1;                // all waits get this much shorter
+        int beatMs = 200, beatSteps = 16;    // ON_BEAT: a round is the whole song
+        String beatSong = "A";
+        int late;                        // steps that were over before the phone got to them
         int maxX = Integer.MAX_VALUE, maxY = Integer.MAX_VALUE;
         Random rnd = new Random();
         int round = -1;                  // the round going on (from 0)
@@ -220,6 +229,10 @@ final class Taps {
         private Tap again;               // the rounds: still looking for its picture
         private long at;                 // when the next tap starts
         private long due;                // when the rounds go on
+        private final List<Spot> lines = new ArrayList<>();   // on the beat: the spots with a line
+        private double began;            // when this round began
+        private int cell, cells;         // the step it's at, and how many a round has
+        private boolean onGrid;          // there's something on the grid to play
 
         /** Puts the spots that are pressed together into units, and those into the parts they play in. */
         private void arrange() {
@@ -230,6 +243,11 @@ final class Taps {
                 if (!s.together || !joins || (u != null && u.spots.size() >= PACK_MAX)) u = null;
                 joins = true;
                 if (s.off) continue;
+                if (u == null && order == ON_BEAT && s.when == IN_TURN) {
+                    if (s.look == NO_PICTURE) lines.add(s);   // looking for a picture takes too long to stay on the beat
+                    joins = false;
+                    continue;
+                }
                 if (u == null) {
                     u = new Unit();
                     (s.when == AT_START ? starts : s.when == AT_END ? ends : s.when == ON_CLOCK ? clocks : turns).add(u);
@@ -269,6 +287,7 @@ final class Taps {
                     place(t, at);
                     return t;
                 }
+                if (part == ROUNDS && onGrid) { Tap t = beat(); if (t == null) continue; place(t, at); return t; }
                 if (again != null) { Tap t = again; again = null; place(t, at); return t; }
                 if (idx >= now.size() && !nextRound()) continue;
                 if (idx >= now.size()) continue;
@@ -280,6 +299,74 @@ final class Taps {
                 return t;
             }
             return null;
+        }
+
+        private double step() { return Math.max(Beat.MIN_MS, beatMs / speed); }
+
+        /** The steps a spot's tap takes that starts on this step of the round (0: none starts here). */
+        private int hit(Spot s, int c) {
+            return round % Math.max(1, s.every) != 0 ? 0 : Beat.length(s.beat, beatSong.charAt(c / beatSteps) - 'A', beatSteps, c % beatSteps);
+        }
+
+        private boolean any(int c) { for (Spot s : lines) if (hit(s, c) > 0) return true; return false; }
+
+        /**
+         * The next tap on the beat grid, or null when it isn't time yet (or it's over). Every step is counted from the start of
+         * the round, so it never drifts. Android can't add a finger to a gesture that's going on, so what starts while another
+         * finger is still down goes in the same tap, with its own start.
+         */
+        private Tap beat() {
+            double step = step();
+            if (cell >= cells) {
+                if (rounds > 0 && round + 1 >= rounds) { finish(); return null; }
+                began = round < 0 ? at : began + cells * step + gap / speed;
+                if (at > began + cells * step) began = at;   // the phone was busy for a whole round
+                round++;
+                cell = 0;
+            }
+            while (cell < cells && !any(cell)) cell++;
+            due = Math.round(began + cell * step + (cell >= cells && gap > 0 && (rounds <= 0 || round + 1 < rounds) ? gap / speed : 0));
+            if (cell >= cells || due > at) return null;
+            if (at - due >= step) { late++; cell++; return null; }   // too late: the next step is already due
+            int from = cell;
+            Tap first = null;
+            for (; cell < cells; cell++) {
+                int after = (int) Math.round((cell - from) * step);
+                if (cell > from && after >= first.length() + LIFT_MS) break;
+                List<Tap> now = new ArrayList<>();
+                for (Spot s : lines) {
+                    int n = hit(s, cell);
+                    if (n == 0 || !lucky(s)) continue;
+                    int own = cell + 1;                          // its finger is up again before its own next tap
+                    while (own < cells && hit(s, own) == 0) own++;
+                    Tap t = finger(s);
+                    t.after = after;
+                    t.press = (int) Math.max(1, Math.min(n > 1 ? n * step - LIFT_MS : s.press, Math.min(MAX_HOLD_MS, (own - cell) * step - LIFT_MS)));
+                    now.add(t);
+                }
+                if (now.isEmpty()) { if (first == null) { cell++; return null; } continue; }
+                if (first != null && (first.fingers() + now.size() > PACK_MAX || after > MAX_HOLD_MS)) {   // no room: those that are down go up first
+                    cut(first, after - LIFT_MS);
+                    break;
+                }
+                for (Tap t : now) {
+                    if (first == null) { first = t; continue; }
+                    if (first.fingers() >= PACK_MAX) break;
+                    if (first.with == null) first.with = new ArrayList<>();
+                    first.with.add(t);
+                }
+            }
+            int next = cell;
+            while (next < cells && !any(next)) next++;
+            first.then = Math.round(began + next * step);
+            Spot s = first.spot;
+            first.label = "Round " + (round + 1) + " · " + (first.with != null ? first.fingers() + " fingers" : s.name != null && !s.name.isEmpty() ? s.name : "spot " + s.nr);
+            return first;
+        }
+
+        private static void cut(Tap t, int end) {
+            t.press = Math.max(1, Math.min(t.press, end - t.after));
+            if (t.with != null) for (Tap w : t.with) cut(w, end);
         }
 
         /** ms from one time of a spot on its own clock to the next. The times its chance leaves out are in it. */
@@ -317,7 +404,7 @@ final class Taps {
         /** The tap starts at this time: works out when everything goes on after it. */
         void place(Tap t, long when) {
             at = t.start = when;
-            wake(t, when + t.mine);
+            wake(t, t.then >= 0 ? t.then : when + t.mine);
             long next = Math.max(when + t.length() + LIFT_MS, earliest());
             t.wait = (int) Math.min(Integer.MAX_VALUE / 2, next - when);
             at = next;
@@ -356,6 +443,13 @@ final class Taps {
             if (part == START) {
                 part = ROUNDS;
                 for (Unit u : clocks) u.due = at + (lucky(u.first()) ? 0 : untilTurn(u));
+                if (order == ON_BEAT) {
+                    cells = cell = beatSong.length() * beatSteps;
+                    round = 0;                                    // for "every so many rounds": round 0 has them all
+                    for (int c = 0; c < cells && !onGrid; c++) onGrid = any(c);
+                    round = -1;
+                    if (onGrid) return false;
+                }
                 if (turns.isEmpty() && !clocks.isEmpty()) { round = 0; due = NEVER; }   // they are the run
                 if (!clocks.isEmpty()) return false;
             }

@@ -58,7 +58,7 @@ namespace AC
                 Body = which == TourMacro
                     ? "Take the Macro tour: you build a small practice macro, one step at a time, right here. About 3 minutes."
                     : "Take the Image tour: you capture a picture and set it up, right here. About 3 minutes.",
-                Points = new[] { "Any time later: the ? button at the top, or F1." },
+                Points = new[] { "Any time later: the ? button at the bottom left, or F1." },
                 Area = () => Spot(pages[which == TourMacro ? TabKeys : TabImage]),
                 Choices = new[] { "Start the tour", "Not now" },
             };
@@ -298,7 +298,7 @@ namespace AC
                     "Speed: 2 plays twice as fast, 0.5 at half speed.",
                     "Record mouse too: Record also catches clicks.",
                     "Play with Start: Start plays this macro.",
-                    "Pause when another app is in front: waits until your game is back.",
+                    "Pause when another app is in front: turn it on to only play in your game.",
                 },
                 Area = () => Spot(cardPlay),
                 Enter = () =>
@@ -325,7 +325,7 @@ namespace AC
                 bool changed = newSlot ? cfg.Slots[practice].Count > 0 || cfg.SlotNames[practice] != namesAtStart[practice]
                              : snapshot != null && Settings.StepsText(cfg.Slots[startSlot]) != snapText;
                 fin.Body = "Press, Wait and Repeat are the heart of most macros. The step picker has many more: Type, Click, Drag, If, Counter, Wait for image, Run macro and others.";
-                fin.Points = new[] { "Again later: the ? button at the top, or F1." };
+                fin.Points = new[] { "Again later: the ? button at the bottom left, or F1." };
                 if (!changed) fin.Choices = new[] { "Finish" };
                 else if (newSlot) fin.Choices = new[] { "Keep \"" + cfg.SlotNames[practice] + "\"", "Remove it" };
                 else fin.Choices = new[] { "Keep my changes", "Put it back as it was" };
@@ -589,7 +589,7 @@ namespace AC
                 top();
                 var mine = added();
                 fin.Body = "Capture small, check with Test all, and look only where you need to. That's most of it.";
-                fin.Points = new[] { "Again later: the ? button at the top, or F1." };
+                fin.Points = new[] { "Again later: the ? button at the bottom left, or F1." };
                 fin.Choices = mine.Count == 0 ? new[] { "Finish" }
                     : mine.Count == 1 ? new[] { "Keep the picture", "Delete it" }
                     : new[] { "Keep the " + mine.Count + " pictures", "Delete them" };

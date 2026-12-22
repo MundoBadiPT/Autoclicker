@@ -31,7 +31,7 @@ import java.net.URL;
  * The only internet use of the app.
  */
 final class Updater {
-    static final String RELEASES = "https://api.github.com/repos/MundoBadiPT/Autoclicker/releases?per_page=30";
+    static final String RELEASES = "https://api.github.com/repos/MundoBadiPT/Autoclicker/releases?per_page=100";
     static final String APK_NAME = "Autoclicker-Android.apk";
     /** How often the app checks on its own. */
     static final long CHECK_EVERY_MS = 12L * 3600 * 1000;
@@ -145,8 +145,9 @@ final class Updater {
         PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         p.setAppPackageName(c.getPackageName());
         if (Build.VERSION.SDK_INT >= 31) p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+        int id = -1;
         try {
-            int id = pi.createSession(p);
+            id = pi.createSession(p);
             try (PackageInstaller.Session s = pi.openSession(id)) {
                 try (InputStream in = new FileInputStream(apk); OutputStream out = s.openWrite("app.apk", 0, apk.length())) {
                     byte[] buf = new byte[64 * 1024];
@@ -161,6 +162,7 @@ final class Updater {
             }
             return null;
         } catch (Exception e) {
+            if (id >= 0) try { pi.abandonSession(id); } catch (Exception ignored) { }   // else the copied APK stays on the phone
             return "Android couldn't start the install. Download the APK from the website instead.";
         }
     }

@@ -460,10 +460,18 @@ namespace AC
 
         public void Dispose() { if (buf != null) buf.Dispose(); }
 
-        // ---- Beta, in the background: pictures and colors come from the game window itself, so it can be
+        // ---- In the background: pictures and colors come from the game window itself, so it can be
         // covered by other windows (not minimized). Zero: from the screen, as usual. Set per run thread.
         [ThreadStatic] public static IntPtr BgWindow;
         [ThreadStatic] static Bitmap winBuf;
+
+        /// <summary>From now on this thread sees the screen again, and lets go of the picture of the window (as big as the window).</summary>
+        public static void LeaveWindow()
+        {
+            BgWindow = IntPtr.Zero;
+            if (winBuf != null) { winBuf.Dispose(); winBuf = null; }
+        }
+
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out WinRect r);
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
@@ -476,6 +484,9 @@ namespace AC
             if (BgWindow != IntPtr.Zero && DrawWindow(BgWindow, area, g)) return;
             g.CopyFromScreen(area.X, area.Y, 0, 0, area.Size, CopyPixelOperation.SourceCopy);
         }
+
+        /// <summary>The game window as it is now, even when it's covered (BgWindow). False: it can't be drawn.</summary>
+        public static bool DrawGame(Graphics g, Rectangle area) { return BgWindow != IntPtr.Zero && DrawWindow(BgWindow, area, g); }
 
         /// <summary>Has the window draw itself (even when covered) and copies the part at <paramref name="area"/> (screen pixels).</summary>
         static bool DrawWindow(IntPtr hwnd, Rectangle area, Graphics g)

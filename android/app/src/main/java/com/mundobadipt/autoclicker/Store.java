@@ -42,6 +42,9 @@ final class Store {
     int seqGap = 0;              // ms between rounds
     int seqOrder = Taps.IN_ORDER;
     int seqSpeed = 1;            // place in SPEEDS
+    boolean seqBeat;             // plays on the beat grid (see Beat): the waits and the order don't count
+    int beatMs = 200, beatSteps = 16;
+    String beatSong = "A";
     static final double[] SPEEDS = { 0.5, 1, 2, 4 };
     static final int SLIDE_MS = 300;   // a slide without a time of its own
     /** All sequences. The one at seqIndex is the one above: only its name counts in here. */
@@ -92,13 +95,14 @@ final class Store {
         int look = Taps.NO_PICTURE;
         Pic pic;                 // what it looks for (null: not picked, or deleted)
         int lookMs = 3000;       // how long it looks before it's left out
+        String beat = "";        // its line on the beat grid
         int taps, misses;        // what it did in the last run (not saved)
         Spot() {}
         Spot(int x, int y) { this.x = x; this.y = y; }
         Spot copy() {
             Spot p = new Spot(x, y);
             p.wait = wait; p.times = times; p.every = every; p.press = press; p.off = off; p.name = name; p.waitMax = waitMax; p.chance = chance;
-            p.when = when; p.clock = clock; p.together = together; p.slide = slide; p.x2 = x2; p.y2 = y2; p.look = look; p.pic = pic; p.lookMs = lookMs;
+            p.when = when; p.clock = clock; p.together = together; p.slide = slide; p.x2 = x2; p.y2 = y2; p.look = look; p.pic = pic; p.lookMs = lookMs; p.beat = beat;
             return p;
         }
     }
@@ -107,7 +111,42 @@ final class Store {
         String name = "Sequence";
         final List<Spot> spots = new ArrayList<>();
         int stop = 0, rounds = 10, secs = 600, gap = 0, order = Taps.IN_ORDER, speed = 1;
+        boolean beat;
+        int beatMs = 200, beatSteps = 16;
+        String song = "A";
     }
+
+    /** On the beat, does this spot have a line? Only spots that play in the rounds do, not the ones that go together with one that plays at another time. */
+    boolean hasLine(int i) {
+        boolean joins = false, other = false;   // like Taps.Sequence.arrange
+        int n = 0;
+        for (int j = 0; j <= i; j++) {
+            Spot p = spots.get(j);
+            if (!p.together || !joins || n >= Taps.PACK_MAX) { other = false; n = 0; }
+            joins = true;
+            boolean line = !other && p.when == Taps.IN_TURN;
+            if (j == i) return line;
+            if (p.off) continue;
+            if (line) joins = false;
+            else { other = true; n++; }
+        }
+        return false;
+    }
+
+    /** It's on the beat, but no spot that's on has a tap on the grid (and none has its own clock). */
+    boolean beatEmpty() {
+        if (!seqBeat) return false;
+        for (int k = 0; k < spots.size(); k++) {
+            Spot p = spots.get(k);
+            if (p.off) continue;
+            if (p.when == Taps.ON_CLOCK) return false;
+            if (!hasLine(k) || p.look != Taps.NO_PICTURE) continue;
+            for (char c : beatSong.toCharArray()) for (int i = 0; i < beatSteps; i++) if (Beat.length(p.beat, c - 'A', beatSteps, i) > 0) return false;
+        }
+        return true;
+    }
+
+    static final String BEAT_EMPTY = "Nothing on the beat grid yet. Tap some boxes in the Sequence tab first.";
 
     Seq seq() {
         if (seqs.isEmpty()) { Seq q = new Seq(); q.name = "Sequence 1"; seqs.add(q); }
@@ -120,6 +159,7 @@ final class Store {
         Seq q = seq();
         q.spots.clear(); q.spots.addAll(spots);
         q.stop = seqStop; q.rounds = seqRounds; q.secs = seqSecs; q.gap = seqGap; q.order = seqOrder; q.speed = seqSpeed;
+        q.beat = seqBeat; q.beatMs = beatMs; q.beatSteps = beatSteps; q.song = beatSong;
     }
 
     private void open(int i) {
@@ -127,6 +167,7 @@ final class Store {
         Seq q = seq();
         spots.clear(); spots.addAll(q.spots);
         seqStop = q.stop; seqRounds = q.rounds; seqSecs = q.secs; seqGap = q.gap; seqOrder = q.order; seqSpeed = q.speed;
+        seqBeat = q.beat; beatMs = q.beatMs; beatSteps = q.beatSteps; beatSong = q.song;
     }
 
     void openSeq(int i) { putAway(); open(i); }
@@ -146,6 +187,7 @@ final class Store {
         b.name = freeSeqName(a.name + " copy");
         for (Spot p : a.spots) b.spots.add(p.copy());
         b.stop = a.stop; b.rounds = a.rounds; b.secs = a.secs; b.gap = a.gap; b.order = a.order; b.speed = a.speed;
+        b.beat = a.beat; b.beatMs = a.beatMs; b.beatSteps = a.beatSteps; b.song = a.song;
         return b;
     }
 
@@ -279,7 +321,10 @@ final class Store {
         Store s = new Store();
         String json = prefs(c).getString("data", null);
         if (json != null) {
-            try { s.read(new JSONObject(json)); } catch (Exception e) { s = new Store(); }
+            try { s.read(new JSONObject(json)); } catch (Exception e) {
+                s = new Store();
+                prefs(c).edit().putString("data_unreadable", json).apply();   // nothing is lost for good: the next save writes over the other one
+            }
         }
         s.macro();
         s.seq();
@@ -383,6 +428,7 @@ final class Store {
         q.gap = Math.max(0, o.optInt("seqGap"));
         q.order = Math.max(Taps.IN_ORDER, Math.min(Taps.ONE_OF_THEM, o.optInt("seqOrder")));
         q.speed = Math.max(0, Math.min(SPEEDS.length - 1, o.optInt("seqSpeed", q.speed)));
+        q.beat = o.optBoolean("seqBeat"); q.beatMs = Beat.fit(o.optInt("beatMs", q.beatMs)); q.beatSteps = o.optInt("beatSteps", 16) == 8 ? 8 : 16; q.song = Beat.tidySong(o.optString("beatSong", "A"));
         JSONArray a = o.optJSONArray("spots");
         if (a != null) for (int i = 0; i < a.length(); i++) {
             JSONObject p = a.getJSONObject(i);
@@ -395,6 +441,7 @@ final class Store {
             sp.look = Math.max(Taps.NO_PICTURE, Math.min(Taps.IF_NOT_SEEN, p.optInt("look"))); sp.lookMs = Math.max(0, p.optInt("lookMs", sp.lookMs));
             String file = p.optString("pic", "");
             for (Pic pic : pics) if (pic.file.equals(file)) sp.pic = pic;
+            sp.beat = Beat.tidy(p.optString("beat", ""));
             q.spots.add(sp);
         }
         return q;
@@ -402,6 +449,7 @@ final class Store {
 
     private static void writeSeq(JSONObject o, Seq q) throws Exception {
         o.put("seqStop", q.stop).put("seqRounds", q.rounds).put("seqSecs", q.secs).put("seqGap", q.gap).put("seqOrder", q.order).put("seqSpeed", q.speed);
+        o.put("seqBeat", q.beat).put("beatMs", q.beatMs).put("beatSteps", q.beatSteps).put("beatSong", q.song);
         JSONArray a = new JSONArray();
         for (Spot sp : q.spots) {
             JSONObject p = new JSONObject().put("x", sp.x).put("y", sp.y).put("wait", sp.wait).put("times", sp.times).put("off", sp.off)
@@ -417,6 +465,7 @@ final class Store {
             if (sp.look != Taps.NO_PICTURE) p.put("look", sp.look);
             if (sp.pic != null) p.put("pic", sp.pic.file);
             if (sp.lookMs != 3000) p.put("lookMs", sp.lookMs);
+            if (!sp.beat.isEmpty()) p.put("beat", sp.beat);
             a.put(p);
         }
         o.put("spots", a);

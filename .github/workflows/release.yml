@@ -52,7 +52,7 @@ jobs:
           SIGN_STOREPASS: ${{ secrets.SIGN_STOREPASS }}
           SIGN_TSA: ${{ secrets.SIGN_TSA }}
         run: |
-          (cd res && for r in app setup; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
+          (cd res && for r in app setup lite; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
           ./build.sh
           cp "out/Autoclicker Setup.exe" out/Autoclicker-Setup.exe
           cp out/Autoclicker.exe out/Autoclicker-Portable.exe
@@ -63,6 +63,7 @@ jobs:
           path: |
             out/Autoclicker-Setup.exe
             out/Autoclicker-Portable.exe
+            out/Autoclicker-Lite.exe
 
       - name: Publish a release if this version is new
         if: github.ref == 'refs/heads/main'
@@ -75,15 +76,22 @@ jobs:
           NOTES=release-notes/$TAG.md
           SHA=$(sha256sum out/Autoclicker-Setup.exe | cut -d' ' -f1)
           PSHA=$(sha256sum out/Autoclicker-Portable.exe | cut -d' ' -f1)
+          LSHA=$(sha256sum out/Autoclicker-Lite.exe | cut -d' ' -f1)
           { if [ -f "$NOTES" ]; then cat "$NOTES"; else echo "Autoclicker $VER"; fi
             echo; echo "---"; echo
             echo "**Check your download:** the SHA-256 of \`Autoclicker-Setup.exe\` is"
             echo; echo "\`$SHA\`"; echo
             echo "The SHA-256 of \`Autoclicker-Portable.exe\` (no install, keeps its data in an \"Autoclicker Data\" folder next to it) is"
             echo; echo "\`$PSHA\`"; echo
+            echo "The SHA-256 of \`Autoclicker-Lite.exe\` (the small, simple version, no install) is"
+            echo; echo "\`$LSHA\`"; echo
             echo "See [SECURITY.md](../../blob/main/SECURITY.md) for how to check it."; } > /tmp/notes.md
-          gh release create "$TAG" out/Autoclicker-Setup.exe out/Autoclicker-Portable.exe --target "$GITHUB_SHA" --title "Autoclicker $VER" --notes-file /tmp/notes.md
+          gh release create "$TAG" out/Autoclicker-Setup.exe out/Autoclicker-Portable.exe out/Autoclicker-Lite.exe --target "$GITHUB_SHA" --title "Autoclicker $VER" --notes-file /tmp/notes.md
           fi
+          # A release made before Lite existed gets it too, so ".../releases/latest/download/Autoclicker-Lite.exe" always works.
+          # The full app's updater only takes files with "setup" or "portable" in their name.
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx Autoclicker-Lite.exe; then echo "Lite already attached"
+          else gh release upload "$TAG" out/Autoclicker-Lite.exe || echo "Couldn't attach Lite"; fi
           # Copy the newest Android APK onto this release too, so ".../releases/latest/download/Autoclicker-Android.apk"
           # (the website's and README's Android button) always works,
           # also for a release made before this step existed. The Windows updater only looks at .exe files.
@@ -92,6 +100,12 @@ jobs:
           elif [ -n "$ATAG" ] && gh release download "$ATAG" -p Autoclicker-Android.apk -D /tmp/apk; then
             gh release upload "$TAG" /tmp/apk/Autoclicker-Android.apk --clobber || echo "Couldn't attach the Android APK"
           else echo "No Android release to attach"; fi
+          # The same for the Mac and iPhone apps.
+          MTAG=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(startswith("mac-v"))] | first // empty')
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx Autoclicker-Mac.dmg; then echo "Mac app already attached"
+          elif [ -n "$MTAG" ] && gh release download "$MTAG" -p Autoclicker-Mac.dmg -p Autoclicker-iPhone.ipa -D /tmp/apple; then
+            gh release upload "$TAG" /tmp/apple/Autoclicker-Mac.dmg /tmp/apple/Autoclicker-iPhone.ipa --clobber || echo "Couldn't attach the Mac and iPhone apps"
+          else echo "No Mac release to attach"; fi
 
   # Microsoft Store package (MSIX). The Store signs it, so people who install from the Store never see
   # "Windows protected your PC". Upload the .msix from this job's artifact in Partner Center (see STORE.md).

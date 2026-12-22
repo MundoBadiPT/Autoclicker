@@ -27,16 +27,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends mono-mcs mono-devel binutils-mingw-w64-x86-64
       - name: Build the app and the checks
         run: |
-          (cd res && for r in app setup; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
+          (cd res && for r in app setup lite; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
           ./build.sh & app=$!
           bash tests/build.sh & checks=$!
-          wait $app; wait $checks
+          bash tests/lite/build.sh & lite=$!
+          wait $app; wait $checks; wait $lite
       - uses: actions/upload-artifact@v4
         with:
           name: checks
           path: |
             out/Autoclicker.exe
             out/checks.exe
+            out/Autoclicker-Lite.exe
+            out/litechecks.exe
           retention-days: 7
 
   windows:
@@ -84,3 +87,43 @@ jobs:
           if (-not $p.Responding -or $p.MainWindowHandle -eq 0) { Write-Error "The app has no window, or it doesn't answer"; exit 1 }
           "It opened: '$($p.MainWindowTitle)', $([int]($p.WorkingSet64 / 1MB)) MB"
           Stop-Process -Id $p.Id
+
+  leaks:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tab, menu, window, run, circuit, other]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: checks
+          path: t
+      - name: The same things over and over, nothing may stay behind (memory, handles, windows)
+        shell: pwsh
+        working-directory: t
+        run: |
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          .\checks.exe leaks ${{ matrix.part }}
+          "exit code $LASTEXITCODE"
+          exit $LASTEXITCODE
+
+  # Autoclicker Lite, used with the real mouse and keyboard
+  lite:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: checks
+          path: t
+      - name: Use Lite for real
+        shell: pwsh
+        working-directory: t
+        run: |
+          (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1   # nothing in front of the test's window
+          .\litechecks.exe Autoclicker-Lite.exe
+          exit $LASTEXITCODE

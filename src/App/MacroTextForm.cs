@@ -82,6 +82,7 @@ namespace AC
             reload.Pressed += (s, e) => { var h = ReloadRequested; if (h != null) h(); };
             apply.Pressed += (s, e) => Apply();
             var tips = new ToolTip();
+            Disposed += (s, e) => tips.Dispose();
             tips.SetToolTip(reload, "Throw away the changes here and show the steps from the list");
             tips.SetToolTip(helpBtn, "Every kind of step, written as text");
             box.TextChanged += (s, e) =>

@@ -3,19 +3,20 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Windows.Forms;
 
 namespace AC
 {
     /// <summary>
-    /// Checks of the thinking parts of Click, Sequence and the Beta tab, run on every pull request. No window opens and
+    /// Checks of the thinking parts of Click, Sequence and the Circuit tab, run on every pull request. No window opens and
     /// nothing is clicked. Give a number and a seed to compare that many random macros between the real engine and the
-    /// ghost run, or "run" for real runs of Click and Sequence mode (they press F24, a key nothing uses).
+    /// ghost run, or "run" for real runs of Click and Sequence mode (they press F24, a key nothing uses), or "leaks" to look for leaks.
     /// </summary>
     static partial class Checks
     {
         static int bad, done;
 
-        static void Ok(bool ok, string what)
+        internal static void Ok(bool ok, string what)
         {
             done++;
             if (ok) return;
@@ -37,17 +38,20 @@ namespace AC
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length >= 1 && args[0] == "looks") { Application.EnableVisualStyles(); return InLoop(() => Looks(args.Length > 1 ? args[1] : "pages")); }
+            if (args.Length >= 1 && args[0] == "leaks") { Native.UsePerMonitorDpi(); Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false); return InLoop(() => Leaks(args.Length > 1 ? args[1] : null)); }
             if (args.Length == 2) return EngineAgainstGhost(int.Parse(args[0]), int.Parse(args[1]));
             if (args.Length == 1 && args[0].StartsWith("run")) return RealRuns(args[0]);
             foreach (var t in new KeyValuePair<string, Action>[]
             {
-                new KeyValuePair<string, Action>("Click mode's settings", ClickSettings), new KeyValuePair<string, Action>("areas to click in", Areas),
+                new KeyValuePair<string, Action>("Click mode's settings", ClickSettings), new KeyValuePair<string, Action>("works everywhere unless you say so", WorksEverywhere), new KeyValuePair<string, Action>("areas to click in", Areas),
                 new KeyValuePair<string, Action>("rhythms", Rhythms), new KeyValuePair<string, Action>("points as they're saved", SavedPoints),
-                new KeyValuePair<string, Action>("how long a sequence takes", SeqTimes), new KeyValuePair<string, Action>("shapes and tidying up", Shapes), new KeyValuePair<string, Action>("ready-made sequences and the report", ReadyMade), new KeyValuePair<string, Action>("pictures to follow", Looks),
-                new KeyValuePair<string, Action>("blueprints and typing", Pieces), new KeyValuePair<string, Action>("the run's tape", Tape),
+                new KeyValuePair<string, Action>("how long a sequence takes", SeqTimes), new KeyValuePair<string, Action>("shapes and tidying up", Shapes), new KeyValuePair<string, Action>("the beat grid", BeatGrids), new KeyValuePair<string, Action>("a sequence onto the grid", BeatFrom), new KeyValuePair<string, Action>("ready-made sequences and the report", ReadyMade), new KeyValuePair<string, Action>("pictures to follow", Looks),
+                new KeyValuePair<string, Action>("blueprints and typing", Pieces), new KeyValuePair<string, Action>("the run's tape", Tape), new KeyValuePair<string, Action>("ready-made circuits", Ideas), new KeyValuePair<string, Action>("pictures and charts of a run", Films),
                 new KeyValuePair<string, Action>("ways through the graph", Ways),
                 new KeyValuePair<string, Action>("stress test", Stress), new KeyValuePair<string, Action>("tune-up", Tune),
                 new KeyValuePair<string, Action>("forecast", Forecast), new KeyValuePair<string, Action>("goals", Goals), new KeyValuePair<string, Action>("compare", Compare), new KeyValuePair<string, Action>("GIFs", Gif),
+                new KeyValuePair<string, Action>("places: the map and its ways", PlacesMap), new KeyValuePair<string, Action>("places: telling screens apart", PlacesLooks), new KeyValuePair<string, Action>("places: learning by watching", PlacesLearn), new KeyValuePair<string, Action>("places: the ghost", PlacesGhost), new KeyValuePair<string, Action>("places: playing the map, pop-ups, testing the ways", PlacesMore),
             })
             {
                 int was = bad, n = done;
@@ -56,6 +60,58 @@ namespace AC
             }
             Console.WriteLine(bad == 0 ? "All " + done + " checks passed" : bad + " of " + done + " checks failed");
             return bad;
+        }
+
+        /// <summary>What someone could have picked for a ready-made circuit.</summary>
+        internal static List<Guide.Got> IdeaPicks(Guide r)
+        {
+            return r.Asks.Select((a, i) => new Guide.Got
+            {
+                At = new Point(100 + 40 * i, 200), Many = new List<Point> { new Point(10, 20), new Point(-30, 40), new Point(50, 60) }, Box = new Rectangle(5, 6, 120, 30), Color = 0x22CC44,
+                Pic = a.Kind == Guide.Want.Picture ? a.Name + " \"2\"" : "", Text = a.Kind == Guide.Want.Key ? FlowIdea.KeyWord(a.Name) : a.Name ?? ""
+            }).ToList();
+        }
+
+        static void Ideas()
+        {
+            foreach (var r in FlowIdea.All)
+            {
+                List<MacroStep> st; int line; string err;
+                string text = r.Make(IdeaPicks(r));
+                bool ok = MacroScript.TryParse(text, out st, out line, out err);
+                Ok(ok, "circuit \"" + r.Name + "\", line " + line + ": " + err + "\n" + text);
+                if (!ok) continue;
+                foreach (var p in Logic.Build(st).Problems) Ok(false, "circuit \"" + r.Name + "\", step " + (p.Step + 1) + ": " + p.Text);
+                Ok(st.All(s => !s.NeedsSpot || s.At), "circuit \"" + r.Name + "\" has a step without a spot");
+                List<MacroStep> back;
+                Ok(MacroScript.TryParse(MacroScript.ToText(st), out back, out line, out err) && Settings.StepsText(back) == Settings.StepsText(st), "circuit \"" + r.Name + "\" reads back the same");
+                FlowGraph.Build(st, null);
+                var f = FlowForecast.Run(st.ToArray(), O());
+                Ok(f.Rounds > 0 || r.Name == "Boss hunter", "circuit \"" + r.Name + "\" gets through a round");
+                Ok(r.Asks.All(a => a.Kind != Guide.Want.Picture || !string.IsNullOrEmpty(a.Name)), "circuit \"" + r.Name + "\": its pictures have names");
+            }
+            Ok(FlowIdea.KeyWord("h") != null && FlowIdea.KeyWord(" F5 ") != null && FlowIdea.KeyWord("space") != null && FlowIdea.KeyWord("nope") == null && FlowIdea.KeyWord("") == null, "keys as you type them");
+        }
+
+        static void Films()
+        {
+            var f = new FlowFilm(new Rectangle(-1920, 0, 3840, 1080), 2);
+            Ok(f.Size == new Size(1200, 338), "a film of two screens: " + f.Size);
+            Ok(f.IndexAt(5) == -1 && f.At(5) == null, "an empty film has no picture");
+            f.Add(0, new byte[] { 1, 2 }); f.Add(400, new byte[] { 1, 2 }); f.Add(800, new byte[] { 1, 3 });
+            Ok(f.Count == 2 && f.IndexAt(799) == 0 && f.IndexAt(800) == 1 && f.IndexAt(1e9) == 1 && f.IndexAt(-1) == 0, "the same picture isn't kept twice, and the last one by then shows");
+            var r = new Random(4);
+            for (int i = 0; i < 3000; i++) { var b = new byte[30000]; r.NextBytes(b); f.Add(1000 + i * 400, b); if (f.Bytes > FlowFilm.MaxBytes) break; }
+            Ok(f.Bytes <= FlowFilm.MaxBytes && f.Count > 200, "a long film stays under its limit: " + f.Bytes + " bytes, " + f.Count + " pictures");
+            Ok(f.IndexAt(1e9) == f.Count - 1 && f.IndexAt(1000) < 3, "a long film keeps its start and its end");
+
+            var t = new FlowTape { StepCount = 3 };
+            t.Set("gold", 5);
+            t.Add(0, 0, 0); t.Set("gold", 7); t.Add(1, 100, 0); t.Set("Gold", 9); t.Set("hp", 1); t.Add(0, 200, 1); t.Add(2, 300, 1);
+            var g = t.Series("gold");
+            Ok(string.Join(" ", g.Select(k => k.Key + "=" + k.Value)) == "0=5 0=7 100=9", "a variable over the run: " + string.Join(" ", g.Select(k => k.Key + "=" + k.Value)));
+            Ok(string.Join(",", t.Names()).ToLowerInvariant() == "gold,hp", "the variable that changes most comes first");
+            Ok(t.LastOf(0) == 2 && t.LastOf(2) == 3 && t.LastOf(9) == -1, "the last time a step ran");
         }
 
         static void Pieces()
@@ -70,6 +126,8 @@ namespace AC
                 FlowGraph.Build(st, null);
                 FlowForecast.Run(st.ToArray(), O());
             }
+            Ok(UpdateForm.SkipDownloadLine("## Autoclicker 1.5\n\n**Download `Autoclicker-Setup.exe` below and run it.**\n\n### New\n- a") == "### New\n- a", "the download line of older notes is left out");
+            Ok(UpdateForm.SkipDownloadLine("## New look\n- a\n\n### More\n- b") == "## New look\n- a\n\n### More\n- b", "newer notes are shown whole");
             List<MacroStep> s; string e;
             foreach (var c in FlowTyping.Commands) Ok(FlowTyping.TryRead(c.Key, out s, out e), "command \"" + c.Key + "\": " + e);
             foreach (var t in new[] { "E|press", "ctrl+c|press", "500ms|wait", "300-600|wait", "50|wait", "5|press", "click 400 300|click", "F5|press", "loop 5; click left; 100ms|loop" })
@@ -144,12 +202,13 @@ namespace AC
                     var way = graph.PathTo(from, to);
                     string move = "from step " + (from + 1) + " to " + (to + 1) + ": ";
                     if (way.Count == 0) { why = move + "no way"; break; }
-                    if (way[0].Key != graph.Shown(from) && !(way[0].Key.Tag == "TRY" && way[0].Value == 1)) why = move + "starts somewhere else";
+                    if (way[0].Key != graph.Shown(from) && !(way[0].Key.Tag == "TRY" && way[0].Value == 1) && way[0].Key.Tag != "GO TO" && way[0].Key.Tag != "PLAY") why = move + "starts somewhere else";
                     for (int k = 0; k < way.Count && why == null; k++)
                     {
                         int t = way[k].Key.Ports[way[k].Value].Target;
                         if (t == FlowGraph.End) t = FlowGraph.Start;
-                        if (t == FlowGraph.Return && k + 1 < way.Count && way[k + 1].Key.Tag == "CALL" && way[k + 1].Value == 0) continue;   // back to the call
+                        if (t == FlowGraph.Return && k + 1 < way.Count && (way[k + 1].Key.Tag == "CALL" && way[k + 1].Value == 0 || way[k + 1].Key.Tag == "GO TO" || way[k + 1].Key.Tag == "PLAY")) continue;   // back to the call
+                        if (t == FlowGraph.Return && k + 1 == way.Count && (graph.Shown(to).Tag == "GO TO" || graph.Shown(to).Tag == "PLAY")) continue;   // back to look where it is now
                         int next = k + 1 < way.Count ? way[k + 1].Key.Step : graph.Shown(to).Step;
                         if (t != next) why = move + "breaks off at block " + (way[k].Key.Step + 1);
                     }

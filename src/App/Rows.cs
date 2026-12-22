@@ -120,6 +120,10 @@ namespace AC
             set { if (active != value) { active = value; Invalidate(); } }
         }
 
+        SeqMore onBeat;
+        /// <summary>Plays on the beat grid: its line shows here instead of the times and the wait (null = no grid).</summary>
+        public SeqMore OnBeat { get { return onBeat; } set { onBeat = value; wait.Visible = value == null; } }
+
         void Raise(string what) { var h = Act; if (h != null) h(this, what); }
 
         protected override void OnLockedChanged() { wait.Locked = Locked || P.Off; }
@@ -133,7 +137,7 @@ namespace AC
                 case 0: return new RectangleF(0, 0, Theme.SF(38), Height);
                 case 1: return new RectangleF(Theme.SF(38), 0, R(296) - Theme.SF(38), Height);
                 case 2: return new RectangleF(R(296), 0, Theme.SF(104), Height);
-                case 3: return new RectangleF(R(192), 0, Theme.SF(42), Height);
+                case 3: return new RectangleF(R(192), 0, Theme.SF(onBeat != null ? 126 : 42), Height);
                 case 4: return new RectangleF(R(64), 0, Theme.SF(36), Height);
                 case 5: return new RectangleF(R(28), 0, Theme.SF(28), Height);
             }
@@ -156,7 +160,7 @@ namespace AC
             if (z != zone)
             {
                 zone = z; Invalidate();
-                string t = z < 0 ? null : (P.IsGroup ? GroupTips : ZoneTips)[z];
+                string t = z < 0 ? null : z == 3 && onBeat != null ? "Its line on the beat grid. Click to change it in the big editor." : (P.IsGroup ? GroupTips : ZoneTips)[z];
                 if (z == 1 && !P.IsGroup) t = SeqModel.Explain(P) + "\n\n" + t;
                 if (z == 1 && P.IsGroup) t = SeqModel.Explain(P) + "\n\n" + t;
                 tip.SetToolTip(this, t);
@@ -188,7 +192,7 @@ namespace AC
             {
                 case 1: Raise(P.IsGroup ? "fold" : "ping"); break;
                 case 2: Raise("style"); break;
-                case 3: Raise("times"); break;
+                case 3: Raise(onBeat != null ? "beat" : "times"); break;
                 case 4: P.Off = !P.Off; wait.Locked = Locked || P.Off; Invalidate(); Raise("toggle"); break;
                 case 5: Raise("menu"); break;
             }
@@ -257,7 +261,7 @@ namespace AC
                     var nr = new RectangleF(pr.Right - nw + Theme.SF(2), pr.Bottom - Theme.SF(12), nw, Theme.SF(13));
                     if (active) using (var b = Theme.Grad(nr, false)) g.FillRectangle(b, nr);
                     else using (var b = new SolidBrush(Theme.Fade(Theme.Bg, 0.9f))) g.FillRectangle(b, nr);
-                    Theme.DrawText(g, nt, nf, active ? Color.White : F(Theme.Text), nr);
+                    Theme.DrawText(g, nt, nf, active ? Theme.OnAccent : F(Theme.Text), nr);
                 }
                 else
                 {
@@ -265,7 +269,7 @@ namespace AC
                     var bd = new RectangleF(Theme.SF(8), cy - d / 2f, d, d);
                     if (active) using (var b = Theme.Grad(bd, false)) g.FillRectangle(b, bd);
                     else using (var b = new SolidBrush(zone == 0 && !Locked ? Theme.TrackHover : Theme.Track)) g.FillRectangle(b, bd);
-                    Theme.DrawText(g, Number.ToString(), Theme.F(11f, true), active ? Color.White : F(Theme.Text), bd);
+                    Theme.DrawText(g, Number.ToString(), Theme.F(11f, true), active ? Theme.OnAccent : F(Theme.Text), bd);
                 }
 
                 // name, then where it is and its extras
@@ -290,7 +294,20 @@ namespace AC
             // times
             var tc = Col(3); tc.Inflate(-Theme.SF(3), -Theme.SF(10));
             using (var b = new SolidBrush(zone == 3 && !Locked ? Theme.TrackHover : Theme.Track)) g.FillRectangle(b, tc);
-            Theme.DrawText(g, "×" + P.Times, Theme.F(11.5f, true), F(P.Times > 1 ? Theme.Accent2 : Theme.Muted), tc);
+            if (onBeat == null) Theme.DrawText(g, "×" + P.Times, Theme.F(11.5f, true), F(P.Times > 1 ? Theme.Accent2 : Theme.Muted), tc);
+            else
+            {
+                // its line on the grid, in the first pattern of the song that has something on it
+                int pat = onBeat.Song.Select(c => c - 'A').FirstOrDefault(k => Beats.Any(P.Beat, k, onBeat.Steps));
+                float sw0 = (tc.Width - Theme.SF(8)) / onBeat.Steps, gap = onBeat.Steps > 16 ? 0.5f : Theme.SF(1);
+                for (int s = 0; s < onBeat.Steps; )
+                {
+                    int len = Beats.Length(P.Beat, pat, onBeat.Steps, s), n = Math.Max(1, len);
+                    float h = tc.Height * (len > 0 ? 0.5f : 0.14f);
+                    using (var b = new SolidBrush(F(len > 0 ? Theme.Accent2 : Theme.Fade(Theme.Muted, s % 4 == 0 ? 0.8f : 0.4f)))) g.FillRectangle(b, tc.X + Theme.SF(4) + s * sw0 + gap, cy - h / 2, sw0 * n - 2 * gap, h);
+                    s += n;
+                }
+            }
 
             // on / off: a small switch with the original pill look (the whole column stays the hit area)
             var oc = Col(4);
@@ -1147,7 +1164,7 @@ namespace AC
             var bd = Badge;
             if (active) using (var b = Theme.Grad(bd, false)) Theme.FillDot(g, b, bd);
             else using (var b = new SolidBrush(Theme.Track)) Theme.FillDot(g, b, bd);
-            Theme.DrawText(g, (Index + 1).ToString(), Theme.F(Index >= 99 ? 9.5f : 11.5f, true), active ? Color.White : S.Off ? Theme.Faint : Theme.Text, bd);
+            Theme.DrawText(g, (Index + 1).ToString(), Theme.F(Index >= 99 ? 9.5f : 11.5f, true), active ? Theme.OnAccent : S.Off ? Theme.Faint : Theme.Text, bd);
         }
 
         void DrawStep(Graphics g)

@@ -205,7 +205,7 @@ namespace AC
                 }));
                 m.Items.Add(it);
             }
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(stepBar, new Point(stepBar.Width - Theme.S(160), -Theme.S(8) - m.PreferredSize.Height));
         }
 

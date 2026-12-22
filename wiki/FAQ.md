@@ -2,7 +2,7 @@
 
 ## Is it safe?
 
-Yes. It's open source, so anyone can read the code. Windows may show **"Windows protected your PC"** because the app isn't signed with a paid certificate yet. Click **More info**, then **Run anyway**. To double-check the file, compare its SHA-256 with the release page (see [Safety and fair play](Safety-And-Fair-Play#check-your-download-is-genuine)).
+Yes. It's open source, so anyone can read the code. Windows may show **"Windows protected your PC"** on the direct download because it isn't signed with a paid certificate yet. The [Microsoft Store version](https://apps.microsoft.com/detail/9P63SNMG126L) doesn't show it. For the direct download, click **More info**, then **Run anyway**. To double-check the file, compare its SHA-256 with the release page (see [Safety and fair play](Safety-And-Fair-Play#check-your-download-is-genuine)).
 
 ## Is it free?
 
@@ -22,7 +22,7 @@ No. The installer installs just for you.
 
 ## Is there a Mac or iPhone version?
 
-No. Windows and Android only.
+Yes, both. The **Mac** app clicks everywhere, like on Windows: [[Getting started on a Mac|Getting-Started-Mac]]. The **iPhone** app only taps on web pages, because Apple doesn't let apps tap inside other apps: [[iPhone and iPad guide|iPhone-Guide]].
 
 ## Why does Android need Accessibility?
 

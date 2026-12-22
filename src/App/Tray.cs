@@ -73,13 +73,22 @@ namespace AC
 
         static void Fire(Action a) { if (a != null) a(); }
 
+        /// <summary>Takes out the lines of a part of the menu and frees them (they're made again each time it opens).</summary>
+        static void Empty(ToolStripMenuItem part)
+        {
+            var old = new ToolStripItem[part.DropDownItems.Count];
+            part.DropDownItems.CopyTo(old, 0);
+            part.DropDownItems.Clear();
+            foreach (var it in old) it.Dispose();
+        }
+
         void RefreshMenu()
         {
             bool run = IsRunning();
             miToggle.Text = (run ? "Stop  (" : "Start  (") + StartKey() + ")";
             miSessions.Enabled = !run;
             miMacros.Enabled = !run;
-            miMacros.DropDownItems.Clear();
+            Empty(miMacros);
             var macros = Macros();
             if (macros.Count == 0)
                 miMacros.DropDownItems.Add(new ToolStripMenuItem("No macros yet") { Enabled = false });
@@ -91,7 +100,7 @@ namespace AC
                 it.Click += (s, e) => { var h = MacroRequested; if (h != null) h(slot); };
                 miMacros.DropDownItems.Add(it);
             }
-            miSessions.DropDownItems.Clear();
+            Empty(miSessions);
             List<SessionInfo> list = Settings.ListSessions();
             if (list.Count == 0)
                 miSessions.DropDownItems.Add(new ToolStripMenuItem("No saved sessions") { Enabled = false });

@@ -85,10 +85,25 @@ namespace AC
             it.Sub = Blocks(q.Points, -1, new List<string>(inside) { p.Text });
             it.SubOrder = q.Order;
             it.SubGap = q.GapMs;
+            it.More = q.More.Clone();
             foreach (var b in it.Sub)
             {
                 if (b.Index >= 0) b.Index = index;   // the list shows the point that plays it
                 foreach (var i in b.Items) { i.Index = index; i.Inner = true; }
+            }
+            return it;
+        }
+
+        /// <summary>A whole saved sequence as one point that plays it, for a combo.</summary>
+        public static SeqItem Nested(SavedSeq q)
+        {
+            itemsMade = 0;
+            var it = new SeqItem { P = new ClickPoint { Kind = 6, Text = q.Name }, Index = -1, Inner = true, SubOrder = q.Order, SubGap = q.GapMs, More = q.More.Clone() };
+            it.Sub = Blocks(q.Points, -1, new List<string> { q.Name });
+            foreach (var b in it.Sub)
+            {
+                if (b.Index >= 0) b.Index = -1;
+                foreach (var i in b.Items) { i.Index = -1; i.Inner = true; }
             }
             return it;
         }
@@ -160,9 +175,10 @@ namespace AC
         /// About how long one round takes, in ms (every N rounds and chance count as an average). Points on their own
         /// clock share their time between the rounds they skip, so it's worked out from the time without them.
         /// </summary>
-        public static double RoundMs(List<ClickPoint> pts, double intervalMs, int gapMs, double speed)
+        public static double RoundMs(List<ClickPoint> pts, double intervalMs, int gapMs, double speed, SeqMore more = null)
         {
             double s = Math.Max(0.05, speed);
+            if (more != null && more.Beat && Beats.Lanes(pts).Any(i => Plays(pts, i))) return Beats.SongMs(more, speed) + gapMs / s;
             var clocks = new List<double[]>();   // ms each time it plays, how often it plays (ms)
             List<SeqBlock> starts, main, ends, sides;
             Parts(Blocks(pts), out starts, out main, out ends, out sides);
@@ -210,7 +226,7 @@ namespace AC
                 clocks = clocks ?? new List<double[]>();
                 List<SeqBlock> starts, main, ends, sides;
                 Parts(it.Sub, out starts, out main, out ends, out sides);
-                double one = BlocksMs(main, intervalMs, speed, clocks), once = BlocksMs(starts, intervalMs, speed, clocks) + BlocksMs(ends, intervalMs, speed, clocks);
+                double one = it.More != null && it.More.Beat ? Beats.SongMs(it.More, speed) : BlocksMs(main, intervalMs, speed, clocks), once = BlocksMs(starts, intervalMs, speed, clocks) + BlocksMs(ends, intervalMs, speed, clocks);
                 return once + (main.Count == 0 ? 0 : one * n + it.SubGap / speed * (n - 1)) + wait / speed;
             }
             double ms = n * intervalMs + wait;
@@ -442,6 +458,8 @@ namespace AC
                     Directory.CreateDirectory(Dir);
                     using (var copy = new Bitmap(img)) copy.Save(f, ImageFormat.Png);
                 }
+                Image old;
+                if (cache.TryGetValue(id, out old) && old != null) old.Dispose();
                 cache.Remove(id);
                 lock (looks) looks.Remove(id);
             }
@@ -454,7 +472,7 @@ namespace AC
     {
         const string Prefix = "AUTOCLICKER-SEQUENCE-1:";
 
-        public static string Make(string name, List<ClickPoint> pts, int gapMs, int order, double speed)
+        public static string Make(string name, List<ClickPoint> pts, int gapMs, int order, double speed, SeqMore more = null)
         {
             var sb = new StringBuilder();
             sb.Append("seqName=").Append((name ?? "").Replace("\n", " ")).Append('\n');
@@ -462,6 +480,7 @@ namespace AC
             sb.Append("seqGap=").Append(gapMs.ToString(CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("seqOrder=").Append(order.ToString(CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("seqSpeed=").Append(speed.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            if (more != null && !more.IsPlain) sb.Append("seqMore=").Append(more.Save()).Append('\n');
             foreach (var id in pts.Select(p => p.Pic).Where(x => !string.IsNullOrEmpty(x)).Distinct().Take(200))
             {
                 string b = PointPics.Base64(id);
@@ -512,7 +531,8 @@ namespace AC
                     int c = l.IndexOf(':');
                     if (c > 4) PointPics.Import(l.Substring(4, c - 4), l.Substring(c + 1).Trim());
                 }
-                seq = new SavedSeq { Name = tmp.SeqName, Points = tmp.Points.Take(500).ToList(), GapMs = tmp.SeqGapMs, Order = tmp.SeqOrder, Speed = tmp.SeqSpeed };
+                seq = new SavedSeq { Name = tmp.SeqName, Points = tmp.Points.Take(500).ToList(), GapMs = tmp.SeqGapMs, Order = tmp.SeqOrder, Speed = tmp.SeqSpeed, More = tmp.SeqMore };
+                seq.More.Key = 0;   // a key belongs to whoever set it
                 SeqModel.Normalize(seq.Points);
                 return seq.Points.Count > 0;
             }
@@ -523,8 +543,19 @@ namespace AC
     /// <summary>Turns a sequence into macro steps that do the same, so logic can be added around it.</summary>
     static class SeqToMacro
     {
-        public static List<MacroStep> Convert(List<ClickPoint> pts, int gapMs, double intervalMs, bool dbl, out List<string> notes, int depth = 0)
+        public static List<MacroStep> Convert(List<ClickPoint> pts, int gapMs, double intervalMs, bool dbl, out List<string> notes, int depth = 0, SeqMore more = null, double speed = 1)
         {
+            if (more != null && more.Beat)
+            {
+                // the start part as always, then the song: each hit, and the wait to the next one
+                var first = pts.Select(p => { var c = p.Clone(); if (SeqInsight.When(pts, pts.IndexOf(p)) != 1) c.Off = true; return c; }).ToList();
+                var l = Convert(first, 0, intervalMs, dbl, out notes, depth);
+                l.AddRange(Song(pts, more, speed, gapMs, dbl, depth));
+                notes = new List<string> { "The song is laid out as clicks and waits: a macro can come off the beat a little" };
+                if (pts.Any(p => p.When == 2)) notes.Add("The end part isn't copied: a macro doesn't know which round is the last");
+                if (pts.Any(p => p.When == 3)) notes.Add("What plays alongside isn't copied");
+                return l;
+            }
             notes = new List<string>();
             var steps = new List<MacroStep>();
             var nums = SeqModel.Numbers(pts);
@@ -572,6 +603,46 @@ namespace AC
             if (pts.Any(p => p.ColorMode > 2 || (p.IsGroup && p.ColorMode > 0))) notes.Add("\"Only if\" and \"until\" color rules aren't copied");
             if (pts.Any(p => p.Spread > 0)) notes.Add("Spread isn't a macro setting: use Humanize in the Click tab");
             return steps;
+        }
+
+        /// <summary>The beat grid's song as steps, on time as well as a macro can.</summary>
+        static List<MacroStep> Song(List<ClickPoint> pts, SeqMore more, double speed, int gapMs, bool dbl, int depth)
+        {
+            var nums = SeqModel.Numbers(pts);
+            double s = Math.Max(0.05, speed), end = Beats.SongMs(more, speed) + gapMs / s;
+            var at = new List<KeyValuePair<double, List<MacroStep>>>();   // when, and what
+            var hits = Beats.Hits(pts, more);
+            for (int k = 0; k < hits.Count && at.Count < 2000; k++)
+            {
+                double t = hits[k][1] / s, held = hits[k][2] / s;
+                var p = pts[(int)hits[k][0]].Clone();
+                p.Times = 1; p.ExtraMs = p.WaitMax = 0; p.When = 0;
+                if (p.ColorMode > 0) p.ColorMode = 0;   // on the grid a color never makes it wait
+                if (held > 0 && p.Kind == 1)
+                {
+                    at.Add(new KeyValuePair<double, List<MacroStep>>(t, new List<MacroStep> { new MacroStep { Kind = StepKind.Down, Vk = p.Vk, Note = string.IsNullOrEmpty(p.Name) ? "Point " + nums[(int)hits[k][0]] : p.Name } }));
+                    at.Add(new KeyValuePair<double, List<MacroStep>>(t + held - 1, new List<MacroStep> { new MacroStep { Kind = StepKind.Up, Vk = p.Vk } }));
+                    continue;
+                }
+                if (held > 0 && p.Kind == 0)
+                {
+                    // one thing after the other: it holds until the next hit at most
+                    double next = k + 1 < hits.Count ? hits.Skip(k + 1).Select(h => h[1] / s).Where(x => x > t).DefaultIfEmpty(end).First() : end;
+                    p.Style = 2; p.HoldMs = (int)Math.Max(10, Math.Min(held, next - t) - 10);
+                }
+                if (p.Kind == 2) p.HoldMs = (int)Math.Max(80, Math.Max(held, more.StepMs / s) * 0.8);
+                at.Add(new KeyValuePair<double, List<MacroStep>>(t, Conditions(p, PointSteps(p, nums[(int)hits[k][0]], 0, dbl, depth))));
+            }
+            var l = new List<MacroStep>();
+            double now = 0;
+            foreach (var x in at.OrderBy(x => x.Key).Concat(new[] { new KeyValuePair<double, List<MacroStep>>(end, new List<MacroStep>()) }))
+            {
+                int w = (int)Math.Round(x.Key - now);
+                if (w > 0) { l.Add(new MacroStep { Kind = StepKind.Wait, Ms = w }); now += w; }
+                l.AddRange(x.Value);
+                now += x.Value.Where(m => m.Kind == StepKind.Click || m.Kind == StepKind.Drag).Sum(m => (double)m.Ms);
+            }
+            return l;
         }
 
         /// <summary>Every N rounds and chance become an If around the steps.</summary>
@@ -643,7 +714,7 @@ namespace AC
             var q = SeqModel.Library == null || depth >= SeqModel.MaxNested ? null : SeqModel.Library(p.Text);
             if (q == null) return new List<MacroStep>();
             List<string> more;
-            var inner = Convert(q.Points, 0, interval, dbl, out more, depth + 1);
+            var inner = Convert(q.Points, 0, interval, dbl, out more, depth + 1, q.More, 1);
             nestedMade += inner.Count;
             if (inner.Count == 0) return inner;
             if (q.GapMs > 0 && p.Times > 1) inner.Add(new MacroStep { Kind = StepKind.Wait, Ms = q.GapMs });
