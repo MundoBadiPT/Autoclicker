@@ -321,7 +321,7 @@ namespace AC
 
             // the speed, then and now
             var opt = FlowSimOptions();
-            var was = new FlowSim.Options { Slots = opt.Slots, GapMs = opt.GapMs, Speed = opt.Speed, Vars = opt.Vars };
+            var was = new FlowSim.Options { Slots = opt.Slots, GapMs = opt.GapMs, Speed = opt.Speed, Vars = opt.Vars, WayStat = opt.WayStat };
             foreach (var kv in d.Where)
             {
                 int p; double ms;

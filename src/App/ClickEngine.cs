@@ -1028,6 +1028,7 @@ namespace AC
             watchTick = null;
             idleDone = null;
             env = null;
+            ResetPlaces();
             foundAt = Point.Empty;
             if (job.StartVars != null) foreach (var kv in job.StartVars) if (Vars.IsName(kv.Key)) SetVarValue(kv.Key, kv.Value);
             var shape = ShapeOf(steps);
@@ -1116,6 +1117,7 @@ namespace AC
                         if (debugOn) idleOn = false;   // step by step: you're using the mouse to press Next
                         else if (idleLevel() >= 0 && IdleCut()) idleRestart();
                     }
+                    placeSteps = steps;
                     if (shape.Any)
                     {
                         liveTop = frames.Count == 0;

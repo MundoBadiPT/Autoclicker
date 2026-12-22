@@ -11,7 +11,7 @@ namespace AC
     /// What only the screen can tell (is the picture there?) is decided by chance: what you set for that block,
     /// what your last real run saw, or a sensible guess. Keep it in step with ClickEngine.MacroLoop and RunLogic.
     /// </summary>
-    class FlowSim
+    partial class FlowSim
     {
         public class Options
         {
@@ -25,9 +25,11 @@ namespace AC
             public Dictionary<int, int> SeenPct = new Dictionary<int, int>();
             public Dictionary<int, double> SeenMs = new Dictionary<int, double>();
             public int StartStep;
+            /// <summary>What the last runs learned about a way between two places (null: nothing).</summary>
+            public Func<Places.Map, Places.Way, Places.Stat> WayStat;
         }
 
-        class Block { public int Op; public BlockType Type; public int Lap = 1, Total; public double Var, To, Step; public string VarName; public double StartMs; public int Return = -1; }
+        class Block { public int Op; public BlockType Type; public int Lap = 1, Total; public double Var, To, Step; public string VarName; public double StartMs; public int Return = -1; public Nav Nav; }
         class Ctx
         {
             public MacroStep[] St; public Shape Sh; public int Idx; public int[] Repeats, Counters;
@@ -142,7 +144,7 @@ namespace AC
             if (k.Kind != Cond.Op.Check) return k.Kids.Any(NeedsEyes);
             switch (k.What)
             {
-                case Cond.K.Image: case Cond.K.Color: case Cond.K.Number: case Cond.K.Window: case Cond.K.Front: case Cond.K.Key: case Cond.K.Mouse: return true;
+                case Cond.K.Image: case Cond.K.Color: case Cond.K.Number: case Cond.K.Window: case Cond.K.Front: case Cond.K.Key: case Cond.K.Mouse: case Cond.K.At: case Cond.K.Look: return true;
             }
             return false;
         }
@@ -202,6 +204,7 @@ namespace AC
                     int m = t.Hour * 60 + t.Minute;
                     return k.A <= k.B ? m >= k.A && m < k.B : m >= k.A || m < k.B;
                 }
+                case Cond.K.At: return AtPlace(k.Name, pct);
                 case Cond.K.Yes: return true;
                 case Cond.K.No: return false;
                 case Cond.K.Math:
@@ -512,15 +515,17 @@ namespace AC
                             CutFrom(k + 1);
                             return Math.Min(n, sh.End[f.Op]);
                         }
-                        if (jt == JumpType.Return && (f.Type == BlockType.Action || f.Type == BlockType.Whenever)) { CutFrom(k); return f.Return; }
+                        if (jt == JumpType.Return && (f.Type == BlockType.Action || f.Type == BlockType.Whenever)) { CutFrom(k); NavBack(f, false); return f.Return; }
                     }
                     return i + 1;
                 }
                 case StepKind.Call:
                 {
+                    if (Places.IsGo(s)) return Go(i);
+                    if (Places.IsHere(s)) return Here(i);
                     string name = (s.Text ?? "").Trim();
                     for (int k = 0; k < n; k++)
-                        if (sh.IsOpener(k) && Logic.BT(c.St[k]) == BlockType.Action && string.Equals((c.St[k].Text ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+                        if (sh.IsOpener(k) && Logic.BT(c.St[k]) == BlockType.Action && !Places.IsAny(c.St[k]) && string.Equals((c.St[k].Text ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
                         {
                             if (c.Blocks.Count(f => f.Return >= 0) >= 30) return i + 1;
                             c.Blocks.Add(new Block { Op = k, Type = BlockType.Action, Return = i + 1 });
@@ -597,6 +602,7 @@ namespace AC
                     }
                     else ok = Await(i, s.Ms);
                     if (Over) return -1;
+                    if (ok && k != null && k.Kind == Cond.Op.Check && k.What == Cond.K.At && MapOf(c.St).Find(k.Name) >= 0) simAt = k.Name;
                     Note(i, ok ? "done" : "timed out");
                     if (ok) return i + 1;
                     int b = brs.FirstOrDefault(x => Logic.RT(c.St[x]) == BranchType.TimedOut);
@@ -696,6 +702,7 @@ namespace AC
                 case BlockType.Action:
                 case BlockType.Whenever:
                     CutFrom(k);
+                    NavBack(f, false);
                     return f.Return >= 0 ? f.Return : i + 1;
                 default:
                     CutFrom(k);
@@ -709,6 +716,7 @@ namespace AC
             for (int k = c.Blocks.Count - 1; k >= 0; k--)
             {
                 var f = c.Blocks[k];
+                if (f.Nav != null) { CutFrom(k); NavBack(f, true); return f.Return; }   // a step of a way failed: look again
                 if (f.Type != BlockType.Try) continue;
                 CutFrom(k);
                 Note(f.Op, "failed at step " + (at + 1));

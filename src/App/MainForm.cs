@@ -4029,6 +4029,8 @@ namespace AC
             foreach (var slot in cfg.Slots)
                 foreach (var st in slot)
                 {
+                    if (Logic.HasCond(st)) st.Text = Logic.MoveSpots(st.Text, m);   // the spots its check looks at
+                    if (Places.IsPlace(st)) st.Goto = Logic.MoveSpots(st.Goto, m);
                     if (!st.At) continue;
                     var q = m(st.X, st.Y); st.X = q.X; st.Y = q.Y;
                     if (st.Kind == StepKind.Drag || st.Kind == StepKind.ReadNumber) { q = m(st.X2, st.Y2); st.X2 = q.X; st.Y2 = q.Y; }
@@ -4343,6 +4345,7 @@ namespace AC
             m.Items.Add(new ToolStripSeparator());
             add(m.Items, "Check for problems...", ShowProblems, cfg.Steps.Count > 0);
             add(m.Items, "Find a repeat and loop it", LoopTheRepeat, cfg.Steps.Count > 3);
+            add(m.Items, "Places: the map of your game...", ShowPlaces, true);
             add(m.Items, "Turn old jumps into blocks", TurnJumpsIntoBlocks, cfg.Steps.Any(x => x.Kind == StepKind.Repeat || (x.Kind == StepKind.If && x.Target > 0)));
             add(m.Items, "Variables...", ShowVars, true);
             m.Items.Add(new ToolStripSeparator());

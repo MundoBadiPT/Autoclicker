@@ -194,7 +194,12 @@ namespace AC
                         case BlockType.Random: return "random";
                         case BlockType.Choose: return st.X == 1 ? "choose picture" + (st.Vk == 1 ? " click" : "") + Limit(st.Ms) : "choose value " + (c.Length > 0 ? c : "0");
                         case BlockType.Try: return "try";
-                        case BlockType.Action: return "action " + Name(c);
+                        case BlockType.Action:
+                            string from, to;
+                            if (Places.IsPlace(st)) return "place " + Q(c) + ((st.Goto ?? "").Trim().Length > 0 ? " when " + st.Goto.Trim() : "");
+                            if (Places.IsWay(st)) { Places.Ends(st, out from, out to); return "way " + Q(from) + " to " + Q(to) + Limit(st.Ms); }
+                            if (Places.IsLost(st)) return "lost" + (st.Ms > 0 ? " after " + Ms(st.Ms) : "");
+                            return "action " + Name(c);
                         case BlockType.Whenever: return "whenever " + c + (st.Ms > 0 ? " every " + Ms(st.Ms) : "");
                         case BlockType.Idle: return "whenidle " + Ms(Logic.IdleMs(st));
                     }
@@ -213,7 +218,9 @@ namespace AC
                     break;
                 case StepKind.End: return "end";
                 case StepKind.Jump: return new[] { "break", "next", "stop", "restart", "return" }[(int)Logic.JT(st)];
-                case StepKind.Call: return "call " + Name((st.Text ?? "").Trim());
+                case StepKind.Call: if (Places.IsGo(st)) return "goto " + Q((st.Text ?? "").Trim()) + Limit(st.Ms);
+                                    if (Places.IsHere(st)) return "playplace" + Limit(st.Ms);
+                                    return "call " + Name((st.Text ?? "").Trim());
             }
             return "// unknown step";
         }
@@ -733,6 +740,45 @@ namespace AC
                     }
                     break;
                 }
+                case "place":
+                    st.Kind = StepKind.Block; st.Button = (int)BlockType.Action; st.Vk = Places.PlaceMark;
+                    st.Text = Places.Clean(r.StartsQuote ? r.Quoted() : r.Word());
+                    if (st.Text.Length == 0) throw new Bad("Name the place, like  place \"Shop\" when image \"Shop sign\"");
+                    if (!r.End)
+                    {
+                        int none;
+                        r.Expect("when");
+                        st.Goto = CondWithTime(r.Rest, "\u0001", out none);
+                    }
+                    break;
+                case "way":
+                {
+                    st.Kind = StepKind.Block; st.Button = (int)BlockType.Action; st.Vk = Places.WayMark;
+                    string a = Places.Clean(r.StartsQuote ? r.Quoted() : r.Word());
+                    r.Expect("to");
+                    string b = Places.Clean(r.StartsQuote ? r.Quoted() : r.Word());
+                    if (a.Length == 0 || b.Length == 0) throw new Bad("Write the two places, like  way \"Menu\" to \"Shop\"");
+                    st.Text = Places.WayText(a, b);
+                    st.Ms = LimitOpt(r);
+                    Done(r);
+                    break;
+                }
+                case "lost":
+                    st.Kind = StepKind.Block; st.Button = (int)BlockType.Action; st.Vk = Places.LostMark; st.Text = "Lost";
+                    if (r.Is("after")) { int ms; ParseLongTime(r.Word(), out ms); st.Ms = ms; }
+                    Done(r);
+                    break;
+                case "goto":
+                    st.Kind = StepKind.Call; st.X = Places.GoCall;
+                    st.Text = Places.Clean(r.StartsQuote ? r.Quoted() : r.Word());
+                    st.Ms = LimitOpt(r);
+                    Done(r);
+                    break;
+                case "playplace":
+                    st.Kind = StepKind.Call; st.X = Places.HereCall;
+                    st.Ms = LimitOpt(r);
+                    Done(r);
+                    break;
                 case "action": case "call":
                 {
                     st.Kind = cmd == "action" ? StepKind.Block : StepKind.Call;

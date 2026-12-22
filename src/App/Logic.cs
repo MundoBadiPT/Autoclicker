@@ -21,6 +21,7 @@ namespace AC
     //   Branch: Button = BranchType, Text = Else if's condition or a Case's value / picture (X = 1 picture), Count = Option weight.
     //   Jump:   Button = JumpType (Break, Next lap, Stop, Restart, Return).
     //   Call:   Text = the Action's name.
+    //           With X = 1 it's "Go to" a place, X = 2 "Play the place I'm at" (see Places.cs, also for the marked Actions).
     //   When idle (Block, BlockType.Idle): Ms = how long you must leave the mouse and keyboard alone before its steps run.
 
     enum BlockType { If = 0, Loop = 1, While = 2, Until = 3, WaitUntil = 4, Random = 5, Choose = 6, Try = 7, Action = 8, Whenever = 9, Idle = 10 }
@@ -58,13 +59,14 @@ namespace AC
     class Cond
     {
         public enum Op { And, Or, Not, Check }
-        public enum K { Image, Color, Number, Window, Front, Key, Mouse, Chance, Every, Clock, Yes, No, Math }
+        public enum K { Image, Color, Number, Window, Front, Key, Mouse, Chance, Every, Clock, Yes, No, Math, At, Look }
 
         public Op Kind;
         public List<Cond> Kids = new List<Cond>();
         // a check
         public K What;
-        public string Name = "";         // picture / window name, key name
+        public string Name = "";         // picture / window / place name, key name
+        public int[] Pts;                 // Look: x, y, color for every spot
         public int X, Y, X2, Y2, Color, Vk;
         public bool Percent;              // Number: "45/150" reads as 30 (percent)
         public string Cmp = "<", Rhs = "0"; // Number: compare with
@@ -77,6 +79,7 @@ namespace AC
         {
             var c = (Cond)MemberwiseClone();
             c.Kids = Kids.Select(x => x.Clone()).ToList();
+            if (Pts != null) c.Pts = (int[])Pts.Clone();
             return c;
         }
     }
@@ -89,6 +92,8 @@ namespace AC
         string ReadText(Rectangle area);
         bool WindowOpen(string name);
         bool WindowFront(string name);
+        /// <summary>The place with this name is on the screen (its own check is true).</summary>
+        bool AtPlace(string name);
         double Var(string name);
         long Round { get; }
         Random Rng { get; }
@@ -178,7 +183,10 @@ namespace AC
         public static Color RowColor(IList<MacroStep> steps, Shape sh, int i)
         {
             var s = steps[i];
+            if (Places.IsPlace(s)) return BlockColor(BlockType.If);
+            if (Places.IsLost(s)) return BlockColor(BlockType.Try);
             if (s.Kind == StepKind.Block) return BlockColor(BT(s));
+            if (s.Kind == StepKind.End && sh != null && i < sh.N && sh.Open[i] >= 0 && Places.IsAny(steps[sh.Open[i]])) return RowColor(steps, sh, sh.Open[i]);
             if ((s.Kind == StepKind.Branch || s.Kind == StepKind.End) && sh != null && i < sh.N && sh.Open[i] >= 0) return BlockColor(BT(steps[sh.Open[i]]));
             if (s.Kind == StepKind.Jump) return JT(s) == JumpType.Stop ? Theme.Kinds[Math.Min(4, Theme.Kinds.Length - 1)] : BlockColor(BlockType.Loop);
             if (s.Kind == StepKind.Call) return BlockColor(BlockType.Action);
@@ -295,13 +303,27 @@ namespace AC
         {
             switch (s.Kind)
             {
-                case StepKind.Block: return IsGroup(s) ? "Group" : BlockNames[(int)BT(s)];
+                case StepKind.Block: return IsGroup(s) ? "Group" : Places.IsPlace(s) ? "Place" : Places.IsWay(s) ? "Way" : Places.IsLost(s) ? "Lost" : BlockNames[(int)BT(s)];
                 case StepKind.Branch: return new[] { "Else if", "Else", "Timed out", "If it fails", "Option", "Case" }[(int)RT(s)];
                 case StepKind.End: return "End";
                 case StepKind.Jump: return new[] { "Break", "Next lap", "Stop", "Restart", "Return" }[(int)JT(s)];
-                case StepKind.Call: return "Call";
+                case StepKind.Call: return Places.IsGo(s) ? "Go to" : Places.IsHere(s) ? "Play this place" : "Call";
             }
             return s.Kind.ToString();
+        }
+
+        /// <summary>The square tag of a logic row: IF, LOOP, PLACE, GO TO.</summary>
+        public static string Tag(MacroStep s)
+        {
+            switch (s.Kind)
+            {
+                case StepKind.Block: return IsGroup(s) ? "GROUP" : Places.IsAny(s) ? Title(s).ToUpperInvariant() : BlockTags[(int)BT(s)];
+                case StepKind.Branch: return BranchTags[(int)RT(s)];
+                case StepKind.End: return "END";
+                case StepKind.Jump: return JumpTags[(int)JT(s)];
+                case StepKind.Call: return Places.IsGo(s) ? "GO TO" : Places.IsHere(s) ? "PLAY" : "CALL";
+            }
+            return "";
         }
 
         /// <summary>Rows inside a folded block (they're hidden in the list).</summary>
@@ -521,6 +543,22 @@ namespace AC
                     if (toks.Count < 2) throw new FormatException("Which window? Like  window \"Roblox\"");
                     need(2);
                     c = Cond.Check(w == "window" ? Cond.K.Window : Cond.K.Front); c.Name = word(1); return c;
+                case "at":
+                    if (toks.Count != 2) break;
+                    c = Cond.Check(Cond.K.At); c.Name = word(1); return c;
+                case "look":
+                {
+                    if (toks.Count < 3 || word(1).IndexOf(',') < 0) break;
+                    if (toks.Count % 2 == 0) throw new FormatException("A look is spots with their colors, like  look 10,20 #FF8800 300,40 #FFFFFF");
+                    c = Cond.Check(Cond.K.Look);
+                    c.Pts = new int[(toks.Count - 1) / 2 * 3];
+                    for (int k = 0; k < c.Pts.Length / 3; k++)
+                    {
+                        Pt(word(1 + k * 2), out c.Pts[k * 3], out c.Pts[k * 3 + 1]);
+                        c.Pts[k * 3 + 2] = Hex(word(2 + k * 2));
+                    }
+                    return c;
+                }
                 case "key":
                 {
                     if (toks.Count < 2) throw new FormatException("Which key? Like  key Shift");
@@ -622,6 +660,8 @@ namespace AC
                 case Cond.K.Color: return "color " + c.X.ToString(Inv) + "," + c.Y.ToString(Inv) + " " + HexText(c.Color);
                 case Cond.K.Number: return "number " + c.X.ToString(Inv) + "," + c.Y.ToString(Inv) + " " + c.X2.ToString(Inv) + "," + c.Y2.ToString(Inv) + (c.Percent ? " percent" : "") + " " + c.Cmp + " " + c.Rhs;
                 case Cond.K.Window: return "window " + Q(c.Name);
+                case Cond.K.At: return "at " + Q(c.Name);
+                case Cond.K.Look: return "look " + string.Join(" ", Enumerable.Range(0, (c.Pts ?? new int[0]).Length / 3).Select(k => c.Pts[k * 3].ToString(Inv) + "," + c.Pts[k * 3 + 1].ToString(Inv) + " " + HexText(c.Pts[k * 3 + 2])));
                 case Cond.K.Front: return "front " + Q(c.Name);
                 case Cond.K.Key: return "key " + MacroScript.KeyWordOf(c.Vk);
                 case Cond.K.Mouse: return "mouse in " + c.X.ToString(Inv) + "," + c.Y.ToString(Inv) + " " + c.X2.ToString(Inv) + "," + c.Y2.ToString(Inv);
@@ -697,6 +737,8 @@ namespace AC
                 case Cond.K.Window: return "window \"" + c.Name + "\"" + (not ? " isn't open" : " is open");
                 case Cond.K.Front: return "\"" + c.Name + "\"" + (not ? " isn't in front" : " is in front");
                 case Cond.K.Key: return c.Name + (not ? " isn't held down" : " is held down");
+                case Cond.K.At: return (not ? "not at " : "at ") + "the place \"" + c.Name + "\"";
+                case Cond.K.Look: return "the screen " + (not ? "doesn't look" : "looks") + " like its picture (" + (c.Pts ?? new int[0]).Length / 3 + " spots)";
                 case Cond.K.Mouse: return "the mouse" + (not ? " isn't" : " is") + " in the area " + c.X + "," + c.Y + " to " + c.X2 + "," + c.Y2;
                 case Cond.K.Chance: return (not ? 100 - c.A : c.A) + "% of the time";
                 case Cond.K.Every: return (not ? "not every " : "every ") + Ordinal(c.A) + " round";
@@ -740,6 +782,39 @@ namespace AC
             Cond c; string err;
             if (string.IsNullOrWhiteSpace(text) || !TryParseCond(text, out c, out err)) return new string[0];
             return Pictures(c).Distinct().ToList();
+        }
+
+        /// <summary>The places a condition looks for (at "Shop").</summary>
+        public static IEnumerable<string> CondPlaces(string text)
+        {
+            Cond c; string err;
+            var l = new List<string>();
+            if ((text ?? "").IndexOf("at", StringComparison.OrdinalIgnoreCase) < 0 || !TryParseCond(text, out c, out err)) return l;
+            Action<Cond> walk = null;
+            walk = x => { if (x.Kind == Cond.Op.Check && x.What == Cond.K.At) l.Add(x.Name); foreach (var k in x.Kids) walk(k); };
+            walk(c);
+            return l.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        /// <summary>Moves the spots a condition looks at (the game's window moved, or the screens changed).</summary>
+        public static string MoveSpots(string text, Func<int, int, Point> f)
+        {
+            Cond c; string err;
+            if (string.IsNullOrWhiteSpace(text) || text.IndexOf(',') < 0 || !TryParseCond(text, out c, out err)) return text;
+            bool any = false;
+            Action<Cond> walk = null;
+            walk = x =>
+            {
+                foreach (var k in x.Kids) walk(k);
+                if (x.Kind != Cond.Op.Check) return;
+                bool area = x.What == Cond.K.Number || x.What == Cond.K.Mouse;
+                if (area || x.What == Cond.K.Color) { var p = f(x.X, x.Y); any |= p.X != x.X || p.Y != x.Y; x.X = p.X; x.Y = p.Y; }
+                if (area) { var p = f(x.X2, x.Y2); any |= p.X != x.X2 || p.Y != x.Y2; x.X2 = p.X; x.Y2 = p.Y; }
+                if (x.What == Cond.K.Look)
+                    for (int k = 0; k + 2 < x.Pts.Length; k += 3) { var p = f(x.Pts[k], x.Pts[k + 1]); any |= p.X != x.Pts[k] || p.Y != x.Pts[k + 1]; x.Pts[k] = p.X; x.Pts[k + 1] = p.Y; }
+            };
+            walk(c);
+            return any ? CondText(c) : text;
         }
 
         /// <summary>Every variable a condition or a math text uses (lower case).</summary>
@@ -795,6 +870,8 @@ namespace AC
                     return c.MathFn(n => string.Equals(n, NumVar, StringComparison.OrdinalIgnoreCase) ? val : env.Var(n));
                 }
                 case Cond.K.Window: return env.WindowOpen(c.Name);
+                case Cond.K.At: return env.AtPlace(c.Name);
+                case Cond.K.Look: return Places.LookTrue(c.Pts, env.Pixel);
                 case Cond.K.Front: return env.WindowFront(c.Name);
                 case Cond.K.Key: try { return (GetAsyncKeyState(c.Vk) & 0x8000) != 0; } catch { return false; }
                 case Cond.K.Mouse:
@@ -849,7 +926,10 @@ namespace AC
                         case BlockType.Random: return "pick one option each time";
                         case BlockType.Choose: return s.X == 1 ? "by the first picture seen" : "by the value of " + (string.IsNullOrWhiteSpace(s.Text) ? "?" : s.Text.Trim());
                         case BlockType.Try: return "if a step fails, go to If it fails";
-                        case BlockType.Action: return string.IsNullOrWhiteSpace(s.Text) ? "?" : s.Text.Trim();
+                        case BlockType.Action:
+                            if (Places.IsLost(s)) return "when it doesn't know the screen";
+                            if (Places.IsPlace(s) && string.IsNullOrWhiteSpace(s.Goto)) return (s.Text ?? "").Trim() + "   (how does it look?)";
+                            return string.IsNullOrWhiteSpace(s.Text) ? "?" : Places.IsWay(s) ? s.Text.Trim().Replace(" > ", " \u2192 ") : s.Text.Trim();
                         case BlockType.Idle: return IdleText(s);
                     }
                     break;
@@ -866,7 +946,7 @@ namespace AC
                     break;
                 case StepKind.End: return "";
                 case StepKind.Jump: return JumpSubs[(int)JT(s)];
-                case StepKind.Call: return string.IsNullOrWhiteSpace(s.Text) ? "pick an action" : s.Text.Trim();
+                case StepKind.Call: return Places.IsHere(s) ? "the place I'm at" : string.IsNullOrWhiteSpace(s.Text) ? Places.IsGo(s) ? "pick a place" : "pick an action" : s.Text.Trim();
             }
             return "";
         }
@@ -898,7 +978,7 @@ namespace AC
                         case BlockType.Until: return "until " + t + (s.Ms > 0 ? " (max " + Secs(s.Ms) + ")" : "");
                         case BlockType.WaitUntil: return "wait until " + t + (s.Ms > 0 ? " (max " + Secs(s.Ms) + ")" : "");
                         case BlockType.Whenever: return "whenever " + t;
-                        case BlockType.Action: return "action " + t;
+                        case BlockType.Action: return (Places.IsPlace(s) ? "place " : Places.IsWay(s) ? "way " : Places.IsLost(s) ? "lost: " : "action ") + t;
                         case BlockType.Choose: return "choose " + t;
                         case BlockType.Random: return "random: " + t;
                         case BlockType.Try: return "try";
@@ -908,7 +988,7 @@ namespace AC
                 case StepKind.Branch: return Title(s).ToLowerInvariant() + (RT(s) == BranchType.ElseIf || RT(s) == BranchType.Case ? " " + t : RT(s) == BranchType.Option ? " " + Math.Max(0, s.Count) : "");
                 case StepKind.End: return "end";
                 case StepKind.Jump: return Title(s).ToLowerInvariant() + ": " + t;
-                case StepKind.Call: return "call " + t;
+                case StepKind.Call: return Places.IsGo(s) ? "go to " + t + (s.Ms > 0 ? " (max " + Secs(s.Ms) + ")" : "") : Places.IsHere(s) ? "play " + t : "call " + t;
             }
             return t;
         }
@@ -955,7 +1035,7 @@ namespace AC
                         list.Add(new LogicProblem { Step = i, Error = true, Text = "Step " + (i + 1) + ": Choose needs at least one Case" });
                     if ((t == BlockType.Random || t == BlockType.Choose) && sh.Br[i].Count > 0 && sh.Br[i][0] > i + 1)
                         list.Add(new LogicProblem { Step = i + 1, Text = "Step " + (i + 2) + ": steps before the first " + (t == BlockType.Random ? "Option" : "Case") + " never run" });
-                    if (t == BlockType.Action && string.IsNullOrWhiteSpace(s.Text))
+                    if (t == BlockType.Action && !Places.IsAny(s) && string.IsNullOrWhiteSpace(s.Text))
                         list.Add(new LogicProblem { Step = i, Error = true, Text = "Step " + (i + 1) + ": give the Action a name" });
                     if (t == BlockType.If)
                     {
@@ -984,9 +1064,11 @@ namespace AC
                         if (!inAct) list.Add(new LogicProblem { Step = i, Text = "Step " + (i + 1) + ": Return only works inside an Action or a Whenever" });
                     }
                 }
-                if (s.Kind == StepKind.Call && !s.Off && !actions.Contains((s.Text ?? "").Trim()))
+                if (Places.IsPlainCall(s) && !s.Off && !actions.Contains((s.Text ?? "").Trim()))
                     list.Add(new LogicProblem { Step = i, Error = true, Text = "Step " + (i + 1) + ": there's no Action called \"" + (s.Text ?? "").Trim() + "\"" });
             }
+
+            Places.Check(st, sh, list);
 
             // variables that are set or given a start value but never read
             var setOnly = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -1020,6 +1102,7 @@ namespace AC
                     }
                     else foreach (var x in Names(txt)) read.Add(x);
                 }
+                if (Places.IsPlace(s)) foreach (var x in CondVars(s.Goto)) read.Add(x);
             }
             if (startVars != null) foreach (var v in startVars) if (!setOnly.ContainsKey(v)) setOnly[v] = -1;
             foreach (var kv in setOnly)
@@ -1087,6 +1170,7 @@ namespace AC
                 else if (s.Kind == StepKind.If && s.IsMathIf) foreach (var x in Names(txt)) use(x, i);
                 else if (s.Kind == StepKind.Block && BT(s) == BlockType.Loop && s.X == 2) use(txt.Trim(), i);
                 else if (HasCond(s)) foreach (var x in CondVars(txt)) use(x, i);
+                else if (Places.IsPlace(s)) foreach (var x in CondVars(s.Goto)) use(x, i);
                 else if ((s.Kind == StepKind.Block && BT(s) == BlockType.Choose && s.X == 0) || (s.Kind == StepKind.Branch && RT(s) == BranchType.Case && s.X == 0))
                     foreach (var x in Names(txt)) use(x, i);
                 else if (s.Kind == StepKind.Type)
@@ -1256,6 +1340,7 @@ namespace AC
             {
                 var s = st[i];
                 if (s.Kind == StepKind.Branch || s.Kind == StepKind.End) continue;
+                if (Places.IsGo(s) || Places.IsHere(s)) { if (!s.Off) { unsure = true; ms += 1000; } continue; }   // where it is decides
                 if (s.Kind == StepKind.Call)
                 {
                     int at = -1;

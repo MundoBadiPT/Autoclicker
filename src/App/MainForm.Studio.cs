@@ -109,7 +109,7 @@ namespace AC
             var opt = new FlowSim.Options
             {
                 Slots = cfg.Slots.Select(ResolvedCopy).ToArray(), GapMs = cfg.MacroGapMs, Speed = cfg.MacroSpeed,
-                Vars = Logic.ParseVars(cfg.SlotVars[cfg.CurSlot]), StartStep = start
+                Vars = Logic.ParseVars(cfg.SlotVars[cfg.CurSlot]), StartStep = start, WayStat = ClickEngine.WayStat
             };
             for (int i = 0; i < cfg.Steps.Count; i++)
             {

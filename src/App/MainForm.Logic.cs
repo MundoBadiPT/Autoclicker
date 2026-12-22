@@ -160,7 +160,7 @@ namespace AC
 
         List<string> ActionNames()
         {
-            return cfg.Steps.Where(x => x.Kind == StepKind.Block && Logic.BT(x) == BlockType.Action && !string.IsNullOrWhiteSpace(x.Text))
+            return cfg.Steps.Where(x => x.Kind == StepKind.Block && Logic.BT(x) == BlockType.Action && !Places.IsAny(x) && !string.IsNullOrWhiteSpace(x.Text))
                 .Select(x => x.Text.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
@@ -387,7 +387,7 @@ namespace AC
             if (ActionNames().Any(n => n.Equals(t, StringComparison.OrdinalIgnoreCase)) && !t.Equals(old, StringComparison.OrdinalIgnoreCase)) { Flash("There's already an action called \"" + t + "\""); return; }
             int calls = 0;
             foreach (var c in cfg.Steps)
-                if (c.Kind == StepKind.Call && string.Equals((c.Text ?? "").Trim(), old, StringComparison.OrdinalIgnoreCase)) { c.Text = t; calls++; }
+                if (Places.IsPlainCall(c) && string.Equals((c.Text ?? "").Trim(), old, StringComparison.OrdinalIgnoreCase)) { c.Text = t; calls++; }
             s.Text = t;
             LogicChanged(i);
             Flash("Action renamed to \"" + t + "\"" + (calls > 0 ? ", and " + calls + (calls == 1 ? " Call" : " Calls") + " with it" : ""));
@@ -417,7 +417,7 @@ namespace AC
                 stepList.ScrollTo(cfg.Steps.Count - 1);
                 Flash("Added the action \"" + nm + "\" at the end. Put its steps inside.");
             }, cfg.Steps.Count + 2 <= 500));
-            var at = cfg.Steps.FindIndex(x => x.Kind == StepKind.Block && Logic.BT(x) == BlockType.Action && string.Equals((x.Text ?? "").Trim(), (s.Text ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
+            var at = cfg.Steps.FindIndex(x => x.Kind == StepKind.Block && Logic.BT(x) == BlockType.Action && !Places.IsAny(x) && string.Equals((x.Text ?? "").Trim(), (s.Text ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
             m.Items.Add(LItem("Show the action", () => { stepList.ScrollTo(at); stepList.SetSelection(new List<int> { at }); }, at >= 0));
             ShowLMenu(m, row);
         }
