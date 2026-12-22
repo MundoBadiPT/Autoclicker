@@ -57,3 +57,4 @@ v=[s.get('beat') for s in prefs()['spots']]; ok(v[0].split('/')[0]=='xx..x...xx-
 x,y=cell(1,7); sh('input swipe %d %d %d %d 500'%(x,y,x,y-500)); time.sleep(1); ok([s.get('beat') for s in prefs()['spots']]==v,'scrolling over the grid changes nothing')
 c=adb('logcat','-d','-b','crash'); print('FAIL crash '+c[:3000] if 'Process: '+P in c else 'ok   no crash')
 PY
+python3 film.py
