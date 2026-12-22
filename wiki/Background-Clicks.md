@@ -1,4 +1,4 @@
-# Background clicks (Windows 1.42+, Beta)
+# Background clicks (Windows 1.42+)
 
 **"Click without moving my mouse"** sends clicks, mouse moves, the wheel and keys straight to your game window. Your real mouse and keyboard stay free, and the game can sit behind other windows.
 

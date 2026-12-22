@@ -17,7 +17,7 @@ namespace AC
         /// <summary>Your own icon colors (top, bottom), or null to follow the accent.</summary>
         public static Color[] IconColors = null;
 
-        // the colors of the icon in the exe (res/app.ico). The default Purple accent maps to them, so nothing changes for it.
+        // the Purple accent draws the icon in these: the well-known one from before 2.0
         static readonly Color Logo1 = Color.FromArgb(124, 92, 255), Logo2 = Color.FromArgb(34, 193, 238);
 
         /// <summary>The two colors the icon is drawn in right now.</summary>
@@ -29,9 +29,10 @@ namespace AC
         }
 
         /// <summary>True when the icon looks like the one in the exe (so shortcuts can keep the exe's own icon).</summary>
+        // res/app.ico is the icon in Royal's gold (tools/make_icon.py)
         public static bool LogoIsShipped
         {
-            get { Color a, b; LogoColors(out a, out b); return Same(a, Logo1) && Same(b, Logo2); }
+            get { Color a, b; LogoColors(out a, out b); var s = Accents[Get(SavedLook.Standard).Accent]; return Same(a, s.A) && Same(b, s.B); }
         }
 
         static bool Same(Color a, Color b) { return a.R == b.R && a.G == b.G && a.B == b.B; }
@@ -86,7 +87,7 @@ namespace AC
 
         static string Hex(Color c) { return (c.R.ToString("x2") + c.G.ToString("x2") + c.B.ToString("x2")); }
 
-        /// <summary>Draws the icon (rounded square in a top-left to bottom-right gradient, white cursor and click ripples).</summary>
+        /// <summary>Draws the icon (rounded square in a top-left to bottom-right gradient, white cursor and click ripples, dark ones on light colors).</summary>
         public static Bitmap Logo(int size, Color top, Color bottom)
         {
             size = Math.Max(1, size);
@@ -123,6 +124,7 @@ namespace AC
         {
             var bmp = new Bitmap(n, n, PixelFormat.Format32bppArgb);
             float k = n / 1024f;
+            Color ink = InkOn(top, bottom) == Color.White ? Color.White : Color.FromArgb(46, 18, 78);   // deep violet on gold
             using (var g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -153,7 +155,7 @@ namespace AC
                         {
                             sg.SmoothingMode = SmoothingMode.AntiAlias;
                             sg.ScaleTransform(sn / 1024f, sn / 1024f);
-                            using (var b = new SolidBrush(Color.FromArgb(110, Shade(bottom))))
+                            using (var b = new SolidBrush(ink == Color.White ? Color.FromArgb(110, Shade(bottom)) : Color.FromArgb(90, 255, 255, 255)))
                                 sg.FillPolygon(b, Arrow(18, 26));
                         }
                         var clip = g.Clip;
@@ -171,10 +173,10 @@ namespace AC
                 foreach (var ring in new[] { new[] { 120f, 235f }, new[] { 196f, 150f } })
                 {
                     float r = ring[0] - 15;
-                    using (var pen = new Pen(Color.FromArgb((int)ring[1], 255, 255, 255), 30f) { StartCap = LineCap.Flat, EndCap = LineCap.Flat })
+                    using (var pen = new Pen(Color.FromArgb((int)ring[1], ink), 30f) { StartCap = LineCap.Flat, EndCap = LineCap.Flat })
                         g.DrawArc(pen, TipX - r, TipY - r, r * 2, r * 2, 185, 80);
                 }
-                using (var b = new SolidBrush(Color.White)) g.FillPolygon(b, Arrow(0, 0));
+                using (var b = new SolidBrush(ink)) g.FillPolygon(b, Arrow(0, 0));
             }
             return bmp;
         }

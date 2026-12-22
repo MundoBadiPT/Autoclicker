@@ -231,7 +231,20 @@ namespace AC
             var a = Accents[Math.Max(0, Math.Min(Accents.Length - 1, i))];
             Accent1 = a.A;
             Accent2 = a.B;
+            OnAccent = InkOn(a.A, a.B);
         }
+
+        /// <summary>White, or a dark brown on light colors like Gold, where white is hard to see.</summary>
+        public static Color InkOn(Color a, Color b)
+        {
+            var m = Mix(a, b, 0.5f);
+            Func<int, double> lin = v => { double x = v / 255.0; return x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); };
+            double light = 0.2126 * lin(m.R) + 0.7152 * lin(m.G) + 0.0722 * lin(m.B);
+            return 1.05 / (light + 0.05) < 2.15 ? Color.FromArgb(38, 22, 4) : Color.White;
+        }
+
+        /// <summary>The color of words and icons on the accent colors.</summary>
+        public static Color OnAccent = Color.White;
         public static readonly Color Danger1 = Color.FromArgb(255, 77, 109);
         public static readonly Color Danger2 = Color.FromArgb(255, 140, 76);
         public static readonly Color Good = Color.FromArgb(61, 220, 151);
@@ -254,10 +267,32 @@ namespace AC
             return f;
         }
 
+        static string displayName;
+
+        /// <summary>The font of big names and numbers: a classic book face. (Windows has it; without it, the normal font.)</summary>
+        public static Font Display(float px)
+        {
+            string key = "d" + px.ToString(System.Globalization.CultureInfo.InvariantCulture) + "@" + Scale.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Font f;
+            if (fonts.TryGetValue(key, out f)) return f;
+            if (displayName == null)
+            {
+                displayName = "Segoe UI Semibold";
+                try { using (var ff = new FontFamily("Palatino Linotype")) displayName = ff.Name; } catch (ArgumentException) { }
+            }
+            f = new Font(displayName, px * Scale, displayName.StartsWith("P") ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+            fonts[key] = f;
+            displaySizes[f] = px;
+            return f;
+        }
+
+        static readonly Dictionary<Font, float> displaySizes = new Dictionary<Font, float>(new SameObject<Font>());
+
         /// <summary>The same app font at the current size, or null if f isn't one of the app's fonts.</summary>
         public static Font Rescaled(Font f)
         {
-            KeyValuePair<float, bool> k;
+            KeyValuePair<float, bool> k; float d;
+            if (f != null && displaySizes.TryGetValue(f, out d)) return Display(d);
             if (f == null || !fontSizes.TryGetValue(f, out k)) return null;
             return F(k.Key, k.Value);
         }

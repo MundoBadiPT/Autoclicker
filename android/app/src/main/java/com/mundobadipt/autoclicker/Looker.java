@@ -60,13 +60,18 @@ final class Looker {
         }
         thread.start();
         work = new Handler(thread.getLooper());
-        workExec = work::post;
+        workExec = r -> { if (!work.post(r)) r.run(); };   // after close too: a screenshot that comes late has to be let go of
     }
 
     int count() { return originals.size(); }
 
     void close() {
         closed = true;
+        work.post(() -> {        // the last thing this thread does, so nothing uses them any more
+            for (Bitmap b : originals) b.recycle();
+            tpls = null;
+            scr = new int[0];
+        });
         thread.quitSafely();
     }
 
@@ -91,7 +96,7 @@ final class Looker {
             Bitmap sw = hw.copy(Bitmap.Config.ARGB_8888, false);
             hw.recycle();
             return sw;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | OutOfMemoryError e) {
             return null;
         } finally {
             hb.close();
@@ -106,11 +111,12 @@ final class Looker {
         try {
             svc.takeScreenshot(Display.DEFAULT_DISPLAY, workExec, new AccessibilityService.TakeScreenshotCallback() {
                 @Override public void onSuccess(AccessibilityService.ScreenshotResult r) {
+                    if (closed) { r.getHardwareBuffer().close(); return; }   // the run is over: as big as the screen, don't keep it
                     Bitmap shot = toSoftware(r);
                     Hit hit = null;
                     int err = 0;
                     if (shot == null) err = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR;
-                    else if (!closed) {
+                    else {
                         try { hit = search(shot, exact, only); } catch (RuntimeException | OutOfMemoryError e) { err = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR; }
                         shot.recycle();
                     }

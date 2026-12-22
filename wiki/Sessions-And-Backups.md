@@ -1,6 +1,6 @@
 # Sessions and backups (Windows)
 
-A **session** is a saved setup: mode, speed, spots, sequences, pictures and up to 30 macros. The **Sessions** tab (Ctrl+5) keeps them.
+A **session** is a saved setup: mode, speed, spots, sequences, pictures and up to 30 macros. The **Sessions** tab (Ctrl+6) keeps them.
 
 ## Sessions
 

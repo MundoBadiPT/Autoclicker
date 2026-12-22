@@ -12,7 +12,7 @@ namespace AC
     }
 
     /// <summary>
-    /// A run written down move by move, so the Beta tab can play it back: which step, when, what each block said
+    /// A run written down move by move, so the Circuit tab can play it back: which step, when, what each block said
     /// (TRUE, lap 2 of 5...) and every variable change. Written by a real run (ClickEngine) or a ghost run (FlowSim).
     /// </summary>
     class FlowTape
@@ -30,6 +30,8 @@ namespace AC
         public double Length;       // ms: when the last move was over
         public bool Ghost;          // a ghost run: nothing was clicked
         public int Slot = -1, StepCount;
+        /// <summary>What the screen looked like (null: no pictures were taken).</summary>
+        public FlowFilm Film;
         public int Dropped;         // the oldest moves were let go
         // where the last change of each block and variable is, so one long move (Run macro of a macro that loops for
         // hours) keeps only the newest one instead of growing for good
@@ -96,6 +98,29 @@ namespace AC
             }
             return lo;
         }
+
+        Dictionary<int, int> lastOf;
+        /// <summary>The last move that was on a step (-1: it never got there). For a tape that's over.</summary>
+        public int LastOf(int step)
+        {
+            if (lastOf == null) { lastOf = new Dictionary<int, int>(); for (int i = 0; i < Moves.Count; i++) lastOf[Moves[i].Step] = i; }
+            int at;
+            return lastOf.TryGetValue(step, out at) ? at : -1;
+        }
+
+        /// <summary>A variable over the run: (time, value) each time it was set.</summary>
+        public List<KeyValuePair<double, double>> Series(string name)
+        {
+            var l = new List<KeyValuePair<double, double>>();
+            double v;
+            if (BaseVars.TryGetValue(name, out v)) l.Add(new KeyValuePair<double, double>(Start, v));
+            foreach (var c in Changes)
+                if (c.Name != null && c.Move < Moves.Count && string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) l.Add(new KeyValuePair<double, double>(Moves[c.Move].At, c.Value));
+            return l;
+        }
+
+        /// <summary>The variables that changed, the ones that changed most first.</summary>
+        public List<string> Names() { return Changes.Where(c => c.Name != null).GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).Select(g => g.Key).ToList(); }
 
         public FlowStats Stats()
         {

@@ -587,6 +587,11 @@ namespace AC
         public readonly ScrollList List;
         public readonly PillButton BtnUndo, BtnRedo, BtnAdd, BtnRecord, BtnShow, BtnMore, BtnMax, BtnClose, BtnRehearse, BtnReport, BtnRecipes;
         public readonly SeqTimeline Timeline;
+        public readonly BeatPanel Beat;
+        /// <summary>One after the other, or on the beat.</summary>
+        public readonly Segmented Mode;
+        /// <summary>A key while you play points in (true: it was one).</summary>
+        public Func<Keys, bool, bool> PlayKey;
         public readonly TextLabel Status, NameLabel;
         readonly Segmented views;
         readonly TextLabel title, hint;
@@ -609,7 +614,7 @@ namespace AC
             NameLabel = Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near });
             BtnUndo = Add(new PillButton { Icon = "undo", FontPx = 12f });
             BtnRedo = Add(new PillButton { Icon = "redo", FontPx = 12f });
-            BtnShow = Add(new PillButton { Text = "Show all", Icon = "eye", FontPx = 12.5f });
+            BtnShow = Add(new PillButton { Text = "On screen", Icon = "crosshair", FontPx = 12.5f });
             BtnRecord = Add(new PillButton { Text = "Record clicks", Icon = "record", FontPx = 12.5f });
             BtnAdd = Add(new PillButton { Text = "Add points", Icon = "plus", Primary = true, FontPx = 12.5f });
             BtnMore = Add(new PillButton { Text = "More", Icon = "more", FontPx = 12.5f });
@@ -617,7 +622,7 @@ namespace AC
             BtnClose = Add(new PillButton { Text = "Close", FontPx = 12.5f });
             tips.SetToolTip(BtnUndo, "Undo (Ctrl+Z)");
             tips.SetToolTip(BtnRedo, "Redo (Ctrl+Y)");
-            tips.SetToolTip(BtnShow, "Flash every point on screen, in order");
+            tips.SetToolTip(BtnShow, "Edit right on your screen: see every point where it clicks, drag them, add new ones, change the waits, and play it without clicking");
             tips.SetToolTip(BtnRecord, "Click in your game like normal. Each click becomes a point. Esc or your Start key stops.");
             tips.SetToolTip(BtnAdd, "Click spots on screen one after another");
             tips.SetToolTip(BtnMore, "Add a grid, line or circle, arrange the points, find the shortest way, sequence codes, groups...");
@@ -647,6 +652,9 @@ namespace AC
                 Reorderable = true
             });
             Timeline = Add(new SeqTimeline());
+            Beat = Add(new BeatPanel { Visible = false });
+            Mode = Add(new Segmented("One by one", "Beat grid") { FontPx = 12f });
+            Mode.Tooltips = new[] { "Plays one point after the other, with your waits", "Plays on a grid, like a drum machine: every point has a line, and you pick the steps it plays on" };
             BtnRecipes = Add(new PillButton { Text = "Ready-made", Icon = "star", FontPx = 12f });
             BtnRehearse = Add(new PillButton { Text = "Rehearse", Icon = "eye", FontPx = 12f });
             BtnReport = Add(new PillButton { Text = "Report", Icon = "chart", FontPx = 12f });
@@ -655,7 +663,7 @@ namespace AC
             tips.SetToolTip(BtnReport, "What every point did in the last run: how often it played, what it waited for, what takes the most time");
             hint = Add(new TextLabel
             {
-                Text = "Map: drag a point to move it, arrow keys nudge the picked one (Shift = 10 px), scroll to zoom, double-click to go back. Ctrl+Z undoes.",
+                Text = MapHint,
                 TextFont = Theme.F(11.5f), Color = Theme.Muted, Align = StringAlignment.Near
             });
 
@@ -702,8 +710,9 @@ namespace AC
             int y2 = top + bh + S(14);
             views.SetBounds(m, y2, Math.Min(mapW, S(Math.Min(6, views.Items.Length) * 118)), S(38));
             Status.SetBounds(m + mapW + S(16), y2, listW, S(38));
-            int bodyY = y2 + S(50), tlH = S((H > S(640) ? 104 : 84) + Timeline.LaneCount * SeqTimeline.LaneH), bodyH = H - bodyY - S(48) - tlH - S(12);
+            int bodyY = y2 + S(50), tlH = onBeat ? Beat.WantH((int)((H - bodyY - S(60)) * 0.52f)) : S((H > S(640) ? 104 : 84) + Timeline.LaneCount * SeqTimeline.LaneH), bodyH = H - bodyY - S(48) - tlH - S(12);
             Timeline.SetBounds(m, bodyY + bodyH + S(12), W - 2 * m, tlH);
+            Beat.SetBounds(m, bodyY + bodyH + S(12), W - 2 * m, tlH);
             Map.SetBounds(m, bodyY, mapW, bodyH);
             int lx = m + mapW + S(16);
             // captions line up with the row columns (placed from the right, like the rows)
@@ -714,15 +723,37 @@ namespace AC
             List.SetBounds(lx, bodyY + S(22), listW, bodyH - S(22));
             int bx = W - m;
             foreach (var b in new[] { BtnReport, BtnRehearse, BtnRecipes }) { int w = S(b == BtnReport ? 100 : 122); bx -= w; b.SetBounds(bx, H - S(43), w, S(34)); bx -= S(8); }
-            hint.SetBounds(m, H - S(42), bx - m, S(32));
+            Mode.SetBounds(m, H - S(43), S(196), S(34));
+            hint.SetBounds(m + S(208), H - S(42), Math.Max(0, bx - m - S(208)), S(32));
             Invalidate();
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); LayoutAll(); }
 
+        bool onBeat;
+        /// <summary>Shows the beat grid instead of the timeline (or back).</summary>
+        public void ShowBeat(bool on)
+        {
+            Mode.SelectedIndex = on ? 1 : 0;
+            if (on == onBeat && Beat.Visible == on) return;
+            onBeat = on;
+            Beat.Visible = on; Timeline.Visible = !on;
+            caps[3].Text = on ? "" : "TIMES"; caps[4].Text = on ? "ON THE BEAT" : "WAIT (MS)";
+            hint.Text = on ? "Click a box to play there, drag right to hold it. Right-drag wipes, Shift + drag paints." : MapHint;
+            LayoutAll();
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            var h = PlayKey;
+            if (h != null && h(e.KeyCode, false)) e.Handled = true;
+            base.OnKeyUp(e);
+        }
+
+        const string MapHint = "Map: drag a point to move it, arrow keys nudge the picked one (Shift = 10 px), scroll to zoom, double-click to go back. Ctrl+Z undoes.";
         int lanesShown;
         /// <summary>The timeline has more or fewer lanes: it gets the room it needs.</summary>
-        public void FitTimeline() { if (Timeline.LaneCount == lanesShown) return; lanesShown = Timeline.LaneCount; LayoutAll(); }
+        public void FitTimeline() { int n = onBeat ? 100 + Beat.Grid.LaneCount : Timeline.LaneCount; if (n == lanesShown) return; lanesShown = n; LayoutAll(); }
 
         protected override void OnMove(EventArgs e) { base.OnMove(e); if (IsHandleCreated && WindowState != FormWindowState.Maximized) MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; }
 
@@ -753,6 +784,7 @@ namespace AC
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (PlayKey != null && PlayKey(keyData & Keys.KeyCode, true)) return true;
             if (keyData == Keys.Escape && Map.Picked < 0 && !(ActiveControl is TextBoxBase)) { Close(); return true; }
             if (keyData == (Keys.Control | Keys.Z) || keyData == (Keys.Control | Keys.Y) || keyData == (Keys.Control | Keys.Shift | Keys.Z)
                 || keyData == (Keys.Control | Keys.A) || keyData == Keys.Delete)

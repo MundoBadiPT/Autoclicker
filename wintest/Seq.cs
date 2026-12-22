@@ -4,21 +4,22 @@ class Ev { public double T; public string What; public int X, Y; public bool Shi
 /// A small test game: a boss, skills on 1 to 4, a chest that moves, a bar to fill, and a field.
 class Game : Form {
   public static readonly Stopwatch W=Stopwatch.StartNew(); public static readonly List<Ev> Log=new List<Ev>();
-  public static readonly Rectangle Boss=new Rectangle(60,90,190,190), Fill=new Rectangle(330,330,150,50), Collect=new Rectangle(760,330,140,50), Bar=new Rectangle(60,340,250,30);
+  public static readonly Rectangle Boss=new Rectangle(60,90,190,190), Fill=new Rectangle(330,330,150,50), Collect=new Rectangle(760,330,140,50), Bar=new Rectangle(60,340,250,30), Sure=new Rectangle(700,200,170,60); public static volatile int SureDelay=-1; public static double SureAt=9e15; public static int Sures; public static readonly List<double> Held=new List<double>(); double pressed; public static bool SureOn { get { return SureDelay>=0&&W.Elapsed.TotalMilliseconds>=SureAt; } }
   static readonly Point[] Spots={new Point(330,110),new Point(560,200),new Point(420,240),new Point(690,90)}; public static readonly Size ChestSize=new Size(150,56);
   public static volatile int Chest, Full, Hits; public static volatile bool ChestOn=true; readonly double[] flash=new double[5]; double boss=-9e9, chest=-9e9; public static int Chests, Collected;
   public static Rectangle ChestR { get { return new Rectangle(Spots[Chest],ChestSize); } }
   public Game(){ Text="Test game"; FormBorderStyle=FormBorderStyle.None; StartPosition=FormStartPosition.Manual; Bounds=new Rectangle(10,10,960,470); TopMost=true; DoubleBuffered=true; KeyPreview=true; for(int i=0;i<5;i++) flash[i]=-9e9;
     MouseDown+=(s,e)=>{ string on=""; double now=W.Elapsed.TotalMilliseconds;
-      if(ChestOn&&ChestR.Contains(e.Location)){ on="chest"; Chest=(Chest+1)%4; Chests++; chest=now; } else if(Boss.Contains(e.Location)){ on="boss"; Hits++; boss=now; } else if(Fill.Contains(e.Location)){ on="fill"; Full=Math.Min(10,Full+1); } else if(Collect.Contains(e.Location)){ on="collect"; Collected+=Full; Full=0; }
-      lock(Log) Log.Add(new Ev{T=now,What=e.Button==MouseButtons.Left?"L":"R",X=e.X,Y=e.Y,Shift=(ModifierKeys&Keys.Shift)!=0,On=on}); Invalidate(); };
+      if(ChestOn&&ChestR.Contains(e.Location)){ on="chest"; Chest=(Chest+1)%4; Chests++; chest=now; } else if(Boss.Contains(e.Location)){ on="boss"; Hits++; boss=now; } else if(SureOn&&Sure.Contains(e.Location)){ on="sure"; Sures++; SureAt=9e15; } else if(Fill.Contains(e.Location)){ on="fill"; Full=Math.Min(10,Full+1); if(SureDelay>=0) SureAt=now+SureDelay; } else if(Collect.Contains(e.Location)){ on="collect"; Collected+=Full; Full=0; }
+      pressed=now; lock(Log) Log.Add(new Ev{T=now,What=e.Button==MouseButtons.Left?"L":"R",X=e.X,Y=e.Y,Shift=(ModifierKeys&Keys.Shift)!=0,On=on}); Invalidate(); };
+    MouseUp+=(s,e)=>{ lock(Log) Held.Add(W.Elapsed.TotalMilliseconds-pressed); };
     KeyDown+=(s,e)=>{ double now=W.Elapsed.TotalMilliseconds; int k=e.KeyValue-0x31; if(k>=0&&k<4) flash[k]=now; if(k>=0&&k<4) lock(Log) Log.Add(new Ev{T=now,What="K"+e.KeyValue,On=""}); };
     var t=new System.Windows.Forms.Timer{Interval=33}; t.Tick+=(s,e)=>Invalidate(); t.Start(); }
   static void Btn(Graphics g,Rectangle r,Color c,string t){ using(var b=new SolidBrush(c)) g.FillRectangle(b,r); using(var f=new Font("Segoe UI",14,FontStyle.Bold)) using(var sf=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}) g.DrawString(t,f,Brushes.White,r,sf); }
   protected override void OnPaint(PaintEventArgs e){ var g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias; g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias; g.Clear(Color.FromArgb(34,40,64)); double now=W.Elapsed.TotalMilliseconds;
     using(var f=new Font("Segoe UI",13,FontStyle.Bold)) g.DrawString("Test game      Hits "+Hits+"      Chests "+Chests+"      Collected "+Collected,f,Brushes.White,24,20);
     int k=now-boss<90?8:0; var br=Rectangle.Inflate(Boss,-k,-k); using(var b=new SolidBrush(now-boss<90?Color.FromArgb(255,140,120):Color.FromArgb(200,70,80))) g.FillEllipse(b,br); g.FillEllipse(Brushes.White,br.X+50,br.Y+60,26,26); g.FillEllipse(Brushes.White,br.Right-76,br.Y+60,26,26); g.FillEllipse(Brushes.Black,br.X+58,br.Y+68,11,11); g.FillEllipse(Brushes.Black,br.Right-68,br.Y+68,11,11);
-    if(ChestOn){ var r=ChestR; Btn(g,r,Color.FromArgb(214,150,40),"CHEST"); }
+    if(SureOn) Btn(g,Sure,Color.FromArgb(190,60,150),"Are you sure?"); if(ChestOn){ var r=ChestR; Btn(g,r,Color.FromArgb(214,150,40),"CHEST"); }
     using(var b=new SolidBrush(Color.FromArgb(60,68,100))) g.FillRectangle(b,Bar); using(var b=new SolidBrush(Color.FromArgb(0x33,0xCC,0x55))) g.FillRectangle(b,Bar.X,Bar.Y,Bar.Width*Full/10,Bar.Height);
     Btn(g,Fill,Color.FromArgb(60,120,210),"Mine"); Btn(g,Collect,Color.FromArgb(40,150,90),"Collect");
     for(int i=0;i<4;i++) Btn(g,new Rectangle(330+i*110,400,96,50),now-flash[i]<260?Color.FromArgb(150,90,240):Color.FromArgb(58,62,96),"Skill "+(i+1)); }
@@ -37,20 +38,26 @@ static class SeqT {
  static bool Press(IntPtr top,string text,int ms){ var h=Child(top,text); if(h==IntPtr.Zero){ Check(false,"no button "+text); return false; } R r; GetWindowRect(h,out r); Click((r.L+r.Ri)/2,(r.T+r.B)/2,ms); return true; }
  static ClickPoint At(Rectangle r,int wait){ return new ClickPoint{X=10+r.X+r.Width/2,Y=10+r.Y+r.Height/2,ExtraMs=wait}; }
  static ClickPoint K(int vk,int wait){ return new ClickPoint{Kind=1,Vk=vk,ExtraMs=wait}; }
+ static ClickPoint B(ClickPoint p,string name,string beat){ p.Name=name; p.Beat=beat; return p; }
+ static SeqMore More=new SeqMore(); static List<SavedSeq> Lib=new List<SavedSeq>();
  static ClickPoint In(ClickPoint p){ p.Grouped=true; return p; }
  static void Start(int rounds,double speed,params ClickPoint[] pts){ if(P!=null&&!P.HasExited){ P.Kill(); P.WaitForExit(); } Thread.Sleep(400);
-   var s=Settings.Load(); s.Mode=2; s.Tab=1; s.Tours=255; s.LimitOn=rounds>0; if(rounds>0) s.Limit=rounds; s.Unit=0; s.SeqName="Boss fight"; s.SeqGapMs=0; s.SeqOrder=0; s.SeqSpeed=1; s.Points.Clear(); s.Points.AddRange(pts); s.Save();
+   var s=Settings.Load(); s.Mode=2; s.Tab=1; s.Tours=255; s.LimitOn=rounds>0; if(rounds>0) s.Limit=rounds; s.Unit=0; s.SeqName="Boss fight"; s.SeqGapMs=0; s.SeqOrder=0; s.SeqSpeed=1; s.SeqMore=More.Clone(); s.SeqLib.Clear(); s.SeqLib.AddRange(Lib); s.Points.Clear(); s.Points.AddRange(pts); s.Save();
    var ini=Path.Combine(AppInfo.DataDir,"settings.ini"); var l=File.ReadAllLines(ini).Where(x=>!x.TrimStart('\uFEFF').StartsWith("speed=")&&!x.StartsWith("tutorialSeen=")&&!x.StartsWith("inviteSeen=")&&!x.StartsWith("tours=")).ToList(); l.RemoveAll(x=>x.StartsWith("startDelay=")); l.Add("startDelay=0"); l.Add("speed="+speed); l.Add("tutorialSeen=1"); l.Add("inviteSeen=1"); l.Add("tours=255"); File.WriteAllLines(ini,l,new UTF8Encoding(true));
    P=Process.Start(Exe); Thread.Sleep(4500); P.Refresh(); SetWindowPos(P.MainWindowHandle,IntPtr.Zero,1120,10,780,900,4); Thread.Sleep(500); GetWindowRect(P.MainWindowHandle,out W); }
- static void Focus(){ G.Invoke(new Action(()=>G.Activate())); SetForegroundWindow((IntPtr)G.Invoke(new Func<IntPtr>(()=>G.Handle))); Click(700,470,250); lock(Game.Log) Game.Log.Clear(); Game.Full=0; }
+ static void Focus(){ G.Invoke(new Action(()=>G.Activate())); SetForegroundWindow((IntPtr)G.Invoke(new Func<IntPtr>(()=>G.Handle))); Click(700,470,250); lock(Game.Log){ Game.Log.Clear(); Game.Held.Clear(); } Game.Full=0; }
  static List<Ev> Run(int ms,bool stop){ Focus(); Key(0x75); Thread.Sleep(ms); if(stop) Key(0x75); Thread.Sleep(400); lock(Game.Log) return Game.Log.ToList(); }
  static string Gaps(IEnumerable<Ev> l){ var a=l.Select(x=>x.T).ToArray(); return string.Join(" ",a.Skip(1).Select((t,i)=>(t-a[i]).ToString("0"))); }
  [STAThread] static int Main(string[] a){ SetProcessDPIAware(); Exe=a[0]; Console.WriteLine("ok   screen "+Screen.PrimaryScreen.Bounds+" data "+AppInfo.DataDir);
   var th=new Thread(()=>{ G=new Game(); Application.Run(G); }); th.SetApartmentState(ApartmentState.STA); th.IsBackground=true; th.Start(); Thread.Sleep(1000);
   P=Process.Start(Exe); Thread.Sleep(7000); P.Refresh(); P.CloseMainWindow(); Thread.Sleep(2000);
+  if(a[1]=="beat") Beats1(); else if(a[1]=="film") Film1(); else Old();
+  try{P.Kill();}catch{} foreach(var f in Directory.GetFiles(Path.Combine(AppInfo.DataDir,"Logs"))) foreach(var x in File.ReadAllLines(f)) if(x.Contains("ERROR")||x.Contains("Exception")) Console.WriteLine("FAIL log "+x);
+  Console.WriteLine(bad==0?"ok   ALL GOOD":"FAIL "+bad); Environment.Exit(0); return 0; }
+ static void Old(){ List<Ev> l;
   // alongside: the boss 20 times a second, two skills on their own cooldown, a start and an end
   var s1=K(0x31,0); s1.When=3; s1.EverySec=1; var s2=K(0x32,0); s2.When=3; s2.EverySec=2; var st=At(Game.Fill,0); st.When=1; var en=At(Game.Collect,0); en.When=2;
-  Start(120,20,s1,At(Game.Boss,0),en,s2,st); var l=Run(8500,false);
+  Start(120,20,s1,At(Game.Boss,0),en,s2,st); l=Run(8500,false);
   var boss=l.Where(x=>x.On=="boss").ToList(); var k1=l.Where(x=>x.What=="K49").ToList(); var k2=l.Where(x=>x.What=="K50").ToList(); double rate=(boss.Count-1)*1000/(boss.Last().T-boss[0].T);
   Check(boss.Count==120&&rate>19&&rate<20.5,"boss: "+boss.Count+" clicks at "+rate.ToString("0.0")+" a second with two skills alongside"); Check(k1.Count>=6&&k1.Count<=7&&k2.Count>=3&&k2.Count<=4,"skill 1: "+Gaps(k1)+" ms, skill 2: "+Gaps(k2)+" ms");
   Check(l.Count(x=>x.On=="fill")==1&&l[0].On=="fill"&&l.Count(x=>x.On=="collect")==1&&l.Last().On=="collect","once at the start, once at the end: "+string.Join(" ",l.Take(3).Select(x=>x.On+x.What))+" ... "+string.Join(" ",l.Skip(l.Count-3).Select(x=>x.On+x.What)));
@@ -77,6 +84,38 @@ static class SeqT {
   l=null; Focus(); Key(0x75); Movie("seq",new Rectangle(0,0,1020,1065),7); Key(0x75); Thread.Sleep(600); lock(Game.Log) l=Game.Log.ToList(); Check(l.Count(x=>x.On=="chest")>=4&&l.Count(x=>x.What[0]=='K')>=12,"on film: "+l.Count(x=>x.On=="boss")+" boss, "+l.Count(x=>x.On=="chest")+" chests, "+l.Count(x=>x.What[0]=='K')+" skills");
   SetForegroundWindow(h); SetCursorPos(1500,1000); Press(h,"Report",1500); Out(Grab(new Rectangle(0,0,1020,1065),false),"report",90L); Key(0x1B); Thread.Sleep(700);
   Press(h,"Ready-made",1500); Out(Grab(new Rectangle(0,0,1020,1065),false),"ready",90L); Key(0x1B); Thread.Sleep(700);
-  try{P.Kill();}catch{} foreach(var f in Directory.GetFiles(Path.Combine(AppInfo.DataDir,"Logs"))) foreach(var x in File.ReadAllLines(f)) if(x.Contains("ERROR")||x.Contains("Exception")) Console.WriteLine("FAIL log "+x);
-  Console.WriteLine(bad==0?"ok   ALL GOOD":"FAIL "+bad); Environment.Exit(0); return 0; }
+}
+ /// How far every hit is from its step: the hits of one lane against its steps, from the first event on.
+ static double Off(string name,List<Ev> hits,string lane,int rounds,double step,double t0){ var want=new List<double>(); for(int r=0;r<rounds;r++) for(int i=0;i<lane.Length;i++) if(lane[i]=='x') want.Add((r*16+i)*step); if(want.Count!=hits.Count){ Check(false,name+": "+hits.Count+" hits instead of "+want.Count); return 999; } double worst=0; for(int i=0;i<want.Count;i++) worst=Math.Max(worst,Math.Abs(hits[i].T-t0-want[i])); return worst; }
+ static void Beats1(){ List<Ev> l;
+  string la="x.x.x.x.x.x.x.x",lb="....x.......x",lc=".x---....x---"; More=new SeqMore{Beat=true,StepMs=100,Steps=16,Song="A"};
+  Start(12,1,B(At(Game.Boss,0),"Boss",la),B(K(0x31,0),"Skill",lb),B(At(Game.Fill,0),"Hold",lc)); l=Run(20500,false); double t0=l.Count>0?l[0].T:0;
+  double a=Off("boss",l.Where(x=>x.On=="boss").ToList(),la,12,100,t0),b=Off("skill",l.Where(x=>x.What=="K49").ToList(),lb,12,100,t0),c=Off("hold",l.Where(x=>x.On=="fill").ToList(),lc,12,100,t0); List<double> held; lock(Game.Log) held=Game.Held.ToList();
+  Check(Math.Max(a,Math.Max(b,c))<35,"19 seconds on the beat: off by "+a.ToString("0")+", "+b.ToString("0")+" and "+c.ToString("0")+" ms at most"); Check(l.Count>0&&Math.Abs(l.Last(x=>x.On=="fill").T-t0-(11*1600+900))<35,"no drift: the last one is off by "+(l.Last(x=>x.On=="fill").T-t0-(11*1600+900)).ToString("0")+" ms"); Console.WriteLine("ok   held for "+string.Join(" ",held.Where(x=>x>150).Take(12).Select(x=>x.ToString("0"))));
+  More=new SeqMore();
+  // smart waits: the same sequence, a quick game and a slow one
+  Game.SureDelay=0; Game.SureAt=0; Thread.Sleep(300); var sure=At(Game.Sure,300); sure.Pic=PointPics.Capture(new Point(sure.X,sure.Y)); Check(PointPics.LookFor(sure.Pic)!=null,"the button's picture"); Game.SureAt=9e15;
+  foreach(bool smart in new[]{false,true}) foreach(int delay in new[]{200,1500}){ Game.SureDelay=delay; Game.SureAt=9e15; Game.Sures=0; More=new SeqMore{Smart=smart}; Start(3,1,At(Game.Fill,900),sure.Clone()); l=Run(smart?8500:6000,false); var f=l.Where(x=>x.On=="fill").ToList(); var g=l.Where(x=>x.On=="sure").ToList(); var from=f.Where(x=>g.Any(y=>y.T>x.T)).Select(x=>g.First(y=>y.T>x.T).T-x.T).ToList(); Check(smart?g.Count==3&&from.All(x=>x>delay&&x<delay+350):delay<900?g.Count==3:g.Count<3,(smart?"smart waits":"plain waits")+", the button needs "+delay+" ms: "+g.Count+" of 3 clicked, after "+string.Join(" ",from.Select(x=>x.ToString("0")))+" ms"); }
+  Game.SureDelay=-1; More=new SeqMore();
+  // a combo on top of what's running, and by itself
+  Lib.Add(new SavedSeq{Name="Burst",Speed=1,Points=new List<ClickPoint>{K(0x31,100),K(0x32,100),K(0x33,100)},More=new SeqMore{Key=0x47}}); Start(0,10,At(Game.Boss,0)); Focus(); Key(0x75); Thread.Sleep(1500); Key(0x47); Thread.Sleep(1200); Key(0x47); Thread.Sleep(1500); Key(0x75); Thread.Sleep(400); lock(Game.Log) l=Game.Log.ToList();
+  var bo=l.Where(x=>x.On=="boss").ToList(); double gap=0; for(int i=1;i<bo.Count;i++) gap=Math.Max(gap,bo[i].T-bo[i-1].T); Check(string.Concat(l.Where(x=>x.What[0]=='K').Select(x=>x.What))=="K49K50K51K49K50K51"&&bo.Count>35&&gap<260,"a combo twice on top of the farm: "+string.Join(" ",l.Where(x=>x.What[0]=='K').Select(x=>x.What))+", the boss got "+bo.Count+" hits, longest gap "+gap.ToString("0")+" ms");
+  Focus(); Key(0x47); Thread.Sleep(1500); lock(Game.Log) l=Game.Log.ToList(); Check(string.Concat(l.Where(x=>x.What[0]=='K').Select(x=>x.What))=="K49K50K51"&&l.All(x=>x.On!="boss"),"a combo by itself: "+string.Join(" ",l.Select(x=>x.What+x.On))); Lib.Clear();
+  // editing on the screen, with the real mouse
+  Start(0,10,At(Game.Boss,100),At(Game.Fill,100)); SetForegroundWindow(P.MainWindowHandle); Press(P.MainWindowHandle,"On screen",1500); Out(Grab(new Rectangle(0,0,1920,1080),true),"stage",85L);
+  Drag(10+Game.Fill.X+75,10+Game.Fill.Y+25,10+Game.Collect.X+70,10+Game.Collect.Y+25); Click(10+Game.Sure.X+20,10+Game.Sure.Y+20,400); for(int i=0;i<3;i++){ mouse_event(0x800,0,0,120,IntPtr.Zero); Thread.Sleep(120); } Out(Grab(new Rectangle(0,0,1920,1080),true),"stage2",85L); lock(Game.Log) Game.Log.Clear(); Key(0x20); Thread.Sleep(1500); Out(Grab(new Rectangle(0,0,1920,1080),true),"stage3",85L); Key(0x1B); Thread.Sleep(300); Key(0x1B); Thread.Sleep(200); Key(0x1B); Thread.Sleep(1200); lock(Game.Log) Check(Game.Log.Count==0,"the preview clicks nothing: "+Game.Log.Count);
+  var q=Settings.Load().Points; Check(q.Count==3&&Math.Abs(q[1].X-(10+Game.Collect.X+70))<3&&Math.Abs(q[2].X-(10+Game.Sure.X+20))<2&&q[2].ExtraMs>=150,"moved, added and a longer wait, all saved: "+string.Join("  ",q.Select(x=>x.X+","+x.Y+" "+x.ExtraMs+" ms"))); Out(Grab(new Rectangle(0,0,1920,1080),true),"after",85L);
+  l=Run(1500,true); Check(l.Count(x=>x.On=="collect")>1&&l.Count(x=>x.On=="fill")==0,"and it plays like that: "+string.Join(" ",l.Select(x=>x.On).Distinct())); }
+ static void Drag(int x,int y,int x2,int y2){ SetCursorPos(x,y); Thread.Sleep(120); mouse_event(2,0,0,0,IntPtr.Zero); for(int i=1;i<=14;i++){ SetCursorPos(x+(x2-x)*i/14,y+(y2-y)*i/14); Thread.Sleep(35); } Thread.Sleep(100); mouse_event(4,0,0,0,IntPtr.Zero); Thread.Sleep(400); }
+ static void Film1(){ var all=new Rectangle(0,0,1020,1065);
+  More=new SeqMore{Beat=true,StepMs=120,Steps=16,Song="AAAB"};
+  Start(0,1,B(At(Game.Boss,0),"Hit the boss","x.x.x.x.x.x.x.x/x.x.x.xxx.x.x.xx"),B(At(Game.Fill,0),"Mine",".x...x...x/.x...x"),B(K(0x31,0),"Skill 1","....x.......x/....x"),B(K(0x32,0),"Skill 2","..x---....x---/........x---"),B(K(0x33,0),"Skill 3","//"),B(At(Game.Collect,0),"Collect","...............x"));
+  Out(Grab(Rectangle.FromLTRB(W.L,W.T,W.Ri,W.B),false),"tab",90L); SetForegroundWindow(P.MainWindowHandle); Press(P.MainWindowHandle,"Big editor",2500); var h=FindWindow(null,"Sequence editor"); SetWindowPos(h,IntPtr.Zero,10,490,1000,570,4); Thread.Sleep(900); Out(Grab(all,false),"editor",90L);
+  Game.Hits=Game.Chests=Game.Collected=0; Game.ChestOn=false; Focus(); Key(0x75); Movie("beat",all,8); Key(0x75); Thread.Sleep(700); List<Ev> l; lock(Game.Log) l=Game.Log.ToList(); Check(l.Count(x=>x.On=="boss")>25,"on film: "+l.Count);
+  // playing it in: skill 3 has nothing yet, key 5 puts it on
+  SetForegroundWindow(h); if(Press(h,"Play it in",900)){ for(int k=0;k<6;k++){ keybd_event(0x35,0,0,IntPtr.Zero); Thread.Sleep(60); keybd_event(0x35,0,2,IntPtr.Zero); Thread.Sleep(420); } Out(Grab(all,false),"playin",90L); Key(0x1B); Thread.Sleep(900); var q=Settings.Load().Points; Check(q.Count>4&&(q[4].Beat??"").Contains("x"),"key 5 put hits on its line: "+(q.Count>4?q[4].Beat:"")); }
+  Press(h,"Report",1500); Out(Grab(all,false),"report",90L); Key(0x1B); Thread.Sleep(700); Press(h,"Ready-made",1500); Out(Grab(new Rectangle(0,0,1920,1080),false),"ready",85L); Key(0x1B); Thread.Sleep(700);
+  // on the screen
+  More=new SeqMore(); Game.ChestOn=true; var c=At(Game.ChestR,250); c.Name="Chest"; var m=At(Game.Fill,150); m.Name="Mine"; var bs=At(Game.Boss,200); bs.Name="Hit the boss"; Start(0,1,bs,c,m); SetForegroundWindow(P.MainWindowHandle); Press(P.MainWindowHandle,"On screen",1300);
+  var t=new Thread(()=>{ Thread.Sleep(500); Drag(10+Game.Fill.X+75,10+Game.Fill.Y+25,10+Game.Collect.X+70,10+Game.Collect.Y+25); Click(10+Game.Fill.X+75,10+Game.Fill.Y+25,300); for(int i=0;i<4;i++){ mouse_event(0x800,0,0,120,IntPtr.Zero); Thread.Sleep(150); } SetCursorPos(560,450); Thread.Sleep(200); Key(0x20); }); t.Start(); Movie("stage",new Rectangle(0,0,1500,480),7.5); t.Join(); Key(0x1B); Thread.Sleep(300); Key(0x1B); Thread.Sleep(300); Key(0x1B); Thread.Sleep(800); }
 }}

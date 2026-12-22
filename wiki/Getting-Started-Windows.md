@@ -13,24 +13,26 @@
 
 ## 2. Your first click run
 
-1. On the **Click** tab, pick a mode. **Follow mouse** is the simplest: it clicks wherever your mouse is.
+1. On the **Click** page, pick a mode. **Follow mouse** is the simplest: it clicks wherever your mouse is.
 2. Set the speed, for example **10 clicks per second**. (For Roblox, stay at 20 or less.)
 3. Move the mouse over your game and press **F6**. Press **F6** again to stop.
 
-That's it. Now try the other tabs.
+That's it. Now try the other pages.
 
-## 3. The tabs
+**Where things are:** the menu with every page is on the left. The **Start** button, your count and the hotkeys sit at the bottom, on every page. The theme, help (**?**), the mini window and "keep on top" are at the bottom of the menu.
 
-| Tab | Shortcut | What it's for |
+## 3. The menu
+
+| Page | Shortcut | What it's for |
 | --- | --- | --- |
 | **Click** | Ctrl+1 | Mode, speed, timers, Humanize, game window |
 | **Sequence** | Ctrl+2 | A list of spots (and keys, drags, scrolls) played in order. [[Sequences]] |
 | **Image** | Ctrl+3 | Pictures to find on screen. [Picture finding](Picture-Finding) |
 | **Macro** | Ctrl+4 | Keyboard and mouse macros. [[Macros]] |
-| **Sessions** | Ctrl+5 | Saved setups, the Gallery, backups. [Sessions and backups](Sessions-And-Backups) |
-| **Settings** (⚙) | Ctrl+6 | Hotkeys, themes, updates, Report a bug |
-| **Stats** | Ctrl+7 | How much you've clicked and run |
-| **Beta** | Ctrl+8 | Your macro as a graph. [Beta graph](Beta-Graph) |
+| **Circuit** | Ctrl+5 | Your macro as blocks and wires. [[Circuit]] |
+| **Sessions** | Ctrl+6 | Saved setups, the Gallery, backups. [Sessions and backups](Sessions-And-Backups) |
+| **Settings** | Ctrl+7 | Hotkeys, themes, updates, Report a bug |
+| **Stats** | Ctrl+8 | How much you've clicked and run |
 
 ## 4. Hotkeys you'll use most
 

@@ -21,6 +21,7 @@ namespace AC
         readonly PillButton btnImport, btnVote;
         readonly ToggleSwitch tglAuto;
         readonly ToolTip tips = new ToolTip();
+        protected override void Dispose(bool disposing) { if (disposing) tips.Dispose(); base.Dispose(disposing); }
         List<Gallery.Entry> all = new List<Gallery.Entry>();
         Gallery.Entry picked;
         string pickedFile;          // the picked macro, downloaded (for its preview and to import)

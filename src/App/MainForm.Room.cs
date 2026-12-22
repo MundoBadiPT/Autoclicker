@@ -14,7 +14,7 @@ namespace AC
     /// </summary>
     partial class MainForm
     {
-        /// <summary>Extra room beyond the normal 760 x 528 layout, in unscaled pixels.</summary>
+        /// <summary>Extra room beyond the normal 760 x 580 layout, in unscaled pixels.</summary>
         float roomW, roomH;
         /// <summary>The cards' column: its width and its left offset inside a page (unscaled).</summary>
         float colW = 472, colX;
@@ -22,6 +22,8 @@ namespace AC
         readonly Dictionary<Control, float> grow = new Dictionary<Control, float>();
         readonly HashSet<Control> roomHooked = new HashSet<Control>();
         readonly List<Control> titleRight = new List<Control>();
+        /// <summary>What stays at the bottom of a taller window: the menu's last row and the dock.</summary>
+        readonly List<Control> railBottom = new List<Control>(), dockParts = new List<Control>();
         IconButton btnMax;
         bool roomBusy, roomQueued, inSizeMove;
         int roomRuns, roomRunsTick;
@@ -109,12 +111,14 @@ namespace AC
             return b;
         }
 
-        /// <summary>Title bar buttons stay on the right, the tabs follow the cards' column, pages fill the window.</summary>
+        /// <summary>Title bar buttons stay on the right, the dock at the bottom, pages fill the window.</summary>
         RectangleF FormRoom(Control c, RectangleF b)
         {
             if (!RoomActive) return b;
             if (titleRight.Contains(c)) { b.X += roomW; return b; }
-            if (c == tabs) { float k = colW / ColBase; return new RectangleF(272 + colX, b.Y, b.Width * k, b.Height); }
+            if (railBottom.Contains(c) || dockParts.Contains(c)) b.Y += roomH;
+            if (c == hotkeys) b.X += roomW;
+            else if (c == countLbl || c == statusLbl || c == modeLbl) b.Width += roomW;
             if (Array.IndexOf(pages, c) >= 0) { b.Width += roomW; b.Height += roomH; return b; }
             return b;
         }

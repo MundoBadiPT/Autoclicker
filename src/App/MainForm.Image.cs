@@ -712,7 +712,11 @@ namespace AC
             foreach (var slot in cfg.Slots)
                 foreach (var st in slot)
                 {
+                    Func<Cond, bool> rename = c => { if (c.What != Cond.K.Image || c.Name != oldName) return false; c.Name = newName; return true; };
+                    if (Places.HasLook(st)) st.Goto = Logic.EditCond(st.Goto, rename);
                     if ((st.NeedsImage || st.ClicksPicture) && st.Text == oldName) st.Text = newName;
+                    else if (Logic.HasCond(st)) st.Text = Logic.EditCond(st.Text, rename);
+                    else if (st.Kind == StepKind.Branch && Logic.RT(st) == BranchType.Case && st.X == 1 && st.Text == oldName) st.Text = newName;
                     else if (st.Kind == StepKind.FindAny && !string.IsNullOrEmpty(st.Text))
                         st.Text = string.Join("\n", st.Text.Split('\n').Select(line =>
                         {

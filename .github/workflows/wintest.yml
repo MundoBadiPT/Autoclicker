@@ -22,6 +22,9 @@ jobs:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: { part: [old, beat, film] }
     steps:
       - uses: actions/download-artifact@v4
         with: { name: t, path: t }
@@ -34,4 +37,4 @@ jobs:
           if (-not $exe) { $exe = (Get-ChildItem *Portable*.exe | Select-Object -First 1).FullName }
           Get-ChildItem *.exe | Format-Table Name, Length
           New-Item -ItemType Directory app | Out-Null; Copy-Item $exe app\Autoclicker.exe
-          .\seqt.exe "$pwd\app\Autoclicker.exe"
+          .\seqt.exe "$pwd\app\Autoclicker.exe" ${{ matrix.part }}

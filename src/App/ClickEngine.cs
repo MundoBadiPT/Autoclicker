@@ -11,6 +11,7 @@ namespace AC
     class ClickJob
     {
         public int Mode;              // 0 follow mouse, 1 fixed spot, 2 sequence, 3 find image, 4 keyboard macro
+        public bool Film;             // macros: keep small pictures of the screen, for the Circuit tab's rewind
         public int X, Y, Button;
         public ClickExtras Extras;    // Click mode: area, rhythm, key, color
         public bool Double;
@@ -22,6 +23,7 @@ namespace AC
         public List<SeqBlock> Seq;    // mode 2: the sequence (groups and points), see ClickEngine.Seq.cs
         public int SeqOrder;          // mode 2: 0 in order, 1 shuffle, 2 ping-pong, 3 reverse
         public double SeqSpeed = 1;   // mode 2: 2 = every wait halved
+        public SeqMore SeqMore = new SeqMore();   // mode 2: on the beat grid, and smart waits
         public int SeqStart = -1;     // mode 2: the first round starts at this point (its index in the list)
         public bool SeqTest;          // mode 2: testing points: every N rounds and chance don't apply
         public bool Rehearse;         // mode 2: goes through the motions on time, without touching the mouse or keyboard
@@ -68,7 +70,7 @@ namespace AC
         public int Glide;             // mouse moves: 0 jump, 1 quick, 2 natural, 3 slow (see GlideTo)
         public bool KeepAwake = true; // the PC doesn't sleep and the screen stays on while it runs
         public IntPtr FollowHwnd;     // spots follow this window while it runs (Zero = off)
-        public IntPtr BgHwnd;         // Beta: clicks and keys go straight to this window, the real mouse stays free (Zero = off)
+        public IntPtr BgHwnd;         // clicks and keys go straight to this window, the real mouse stays free (Zero = off)
         public Rectangle FollowRect;  // its inside area when the spots were set
         public long MaxFinds;         // macro: stop after this many pictures were found (0 = no limit)
         public bool RapidGuard = true; // crash guard: at most 200 clicks/keys a second, no spinning steps, stop if Autoclicker freezes
@@ -306,10 +308,10 @@ namespace AC
             if (t == null) return;
             lock (statLock) { int c; findCount.TryGetValue(t.Name, out c); findCount[t.Name] = c + 1; findTick[t.Name] = Environment.TickCount; }
         }
-        /// <summary>The app's own window: matches inside it are ignored.</summary>
+        /// <summary>The app's own window: matches inside it are ignored (not in the background: there it looks at the game, not at the screen).</summary>
         public static Rectangle Exclude
         {
-            get { lock (statLock) return exclude; }
+            get { if (bgHwnd != IntPtr.Zero) return Rectangle.Empty; lock (statLock) return exclude; }
             set { lock (statLock) exclude = value; }
         }
 
@@ -379,6 +381,8 @@ namespace AC
             Interlocked.Exchange(ref clicks, 0);
             Interlocked.Exchange(ref rounds, 0);
             Interlocked.Exchange(ref finds, 0);
+            Interlocked.Exchange(ref savedMs, 0);
+            comboNext = null; comboNow = null; beatNow = null; beatSheet = null; beatLive = false;
             lock (spotLock) spots.Clear();
             missShots = job.MissShots;
             debugOn = job.Debug && job.Mode == 4;
@@ -401,6 +405,7 @@ namespace AC
             stopGameClosed = job.StopGameClosed;
             startAt = Environment.TickCount + job.StartDelayMs;
             int id = Interlocked.Increment(ref liveRun);
+            liveJob = job;
             running = true;
             worker = new Thread(delegate () { myRun = id; Loop(job); });
             worker.IsBackground = true;
@@ -420,6 +425,8 @@ namespace AC
         {
             try
             {
+                // a run in the background: the stop picture is looked for in the game window too, not on the screen in front of it
+                if (job.Mode != 0 && job.BgHwnd != IntPtr.Zero && IsWindow(job.BgHwnd)) ImageFinder.BgWindow = bgHwnd = job.BgHwnd;
                 using (var f = new ImageFinder())
                 {
                     while (running && worker == mine)
@@ -434,6 +441,7 @@ namespace AC
                 }
             }
             catch (Exception ex) { Log.Error(ex, "stop-picture watcher"); }
+            finally { bgHwnd = IntPtr.Zero; ImageFinder.LeaveWindow(); }
         }
 
         static volatile bool stopGameClosed;
@@ -486,6 +494,7 @@ namespace AC
             followHwnd = job.FollowHwnd; followFrom = job.FollowRect; followNow = job.FollowRect; followTick = 0;
             failedRoot = IntPtr.Zero;
             BgStart(job.Mode != 0 ? job.BgHwnd : IntPtr.Zero);   // follow-the-mouse clicks where your mouse is: never in the background
+            if (bgHwnd != IntPtr.Zero) awayTarget = bgHwnd;      // the window that counts is the linked one, not the one in front
             // give this thread a message queue (needed to hand focus to the target window)
             IntPtr msg = Marshal.AllocHGlobal(64);
             try { PeekMessage(msg, IntPtr.Zero, 0, 0, 0); } catch { }
@@ -530,6 +539,7 @@ namespace AC
                 if (Mine)
                 {
                     runSw.Stop();
+                    liveJob = null;
                     running = false;
                     paused = false;
                 }
@@ -1023,11 +1033,13 @@ namespace AC
             varsText = "";
             varsAll = "";
             ResetLive();
+            if (job.Film && Mine) StartFilm();
             condCache = new Dictionary<string, Cond>();
             shapes = null;
             watchTick = null;
             idleDone = null;
             env = null;
+            ResetPlaces();
             foundAt = Point.Empty;
             if (job.StartVars != null) foreach (var kv in job.StartVars) if (Vars.IsName(kv.Key)) SetVarValue(kv.Key, kv.Value);
             var shape = ShapeOf(steps);
@@ -1046,7 +1058,7 @@ namespace AC
             {
                 if (job.FocusHwnd != IntPtr.Zero)
                 {
-                    if (job.FocusAlways) { ActivateRoot(job.FocusHwnd, GetForegroundWindow()); awayTarget = job.FocusHwnd; }
+                    if (job.FocusAlways) { ActivateRoot(job.FocusHwnd, GetForegroundWindow()); }
                     else FocusIfOurs(job.FocusHwnd);
                 }
                 int idx = Math.Max(0, Math.Min(n - 1, job.StartStep));
@@ -1116,6 +1128,7 @@ namespace AC
                         if (debugOn) idleOn = false;   // step by step: you're using the mouse to press Next
                         else if (idleLevel() >= 0 && IdleCut()) idleRestart();
                     }
+                    placeSteps = steps;
                     if (shape.Any)
                     {
                         liveTop = frames.Count == 0;
@@ -1303,6 +1316,36 @@ namespace AC
             }
         }
 
+        /// <summary>A step's time, random when it has two. Read once: you may be changing them while it runs.</summary>
+        static int Between(MacroStep st)
+        {
+            int lo = st.Ms, hi = st.Ms2;
+            return hi > lo ? wrng.Next(lo, hi + 1) : lo;
+        }
+
+        // ---- changing a macro while it runs (Circuit tab)
+
+        static volatile ClickJob liveJob;
+
+        /// <summary>Changes a step of the macro that's running (from its next turn on). False: nothing runs, or it has no such step.</summary>
+        public static bool TuneStep(int step, Action<MacroStep> change)
+        {
+            var job = liveJob;
+            if (job == null || !running || job.Mode != 4 || job.Steps == null || step < 0 || step >= job.Steps.Length) return false;
+            change(job.Steps[step]);
+            return true;
+        }
+
+        /// <summary>Changes the running macro's speed and the pause after each step.</summary>
+        public static bool TuneSpeed(double speed, int gapMs)
+        {
+            var job = liveJob;
+            if (job == null || !running || job.Mode != 4) return false;
+            Interlocked.Exchange(ref job.MacroSpeed, speed);
+            job.MacroGapMs = gapMs;
+            return true;
+        }
+
         static void RunStep(MacroStep st, ClickJob job, HashSet<int> held, Action releaseHeld, Action pressHeld)
         {
             if (st.NeedsKey && st.Vk <= 0) return;      // no key picked: skip
@@ -1313,7 +1356,7 @@ namespace AC
                 case StepKind.Press: KeyCombo(st.Vk, st.Mods, Vary(40)); break;
                 case StepKind.Hold:
                 {
-                    int ms = st.Ms2 > st.Ms ? wrng.Next(st.Ms, st.Ms2 + 1) : st.Ms;   // random length, like Wait
+                    int ms = Between(st);   // random length, like Wait
                     KeyCombo(st.Vk, st.Mods, Math.Max(1, Scaled(job, Vary(ms))));
                     break;
                 }
@@ -1341,7 +1384,7 @@ namespace AC
                 case StepKind.Screenshot: TakeScreenshot(st); break;
                 case StepKind.Wait:
                 {
-                    int ms = st.Ms2 > st.Ms ? wrng.Next(st.Ms, st.Ms2 + 1) : st.Ms;
+                    int ms = Between(st);
                     SleepI(Scaled(job, Vary(ms)), releaseHeld, pressHeld);
                     break;
                 }
@@ -1768,7 +1811,7 @@ namespace AC
         static void FocusForKeys(ClickJob job)
         {
             if (job.FocusHwnd == IntPtr.Zero) return;
-            if (job.FocusAlways) { ActivateRoot(job.FocusHwnd, GetForegroundWindow()); awayTarget = job.FocusHwnd; }
+            if (job.FocusAlways) { ActivateRoot(job.FocusHwnd, GetForegroundWindow()); }
             else FocusIfOurs(job.FocusHwnd);
             SleepI(60);
         }
@@ -1841,7 +1884,7 @@ namespace AC
 
         // ---------------- low-level input ----------------
 
-        // ---- Beta: in the background. Clicks, moves, wheel and keys become window messages to the linked game
+        // ---- In the background. Clicks, moves, wheel and keys become window messages to the linked game
         // window, so your real mouse and keyboard stay free. Many games read the mouse directly and ignore these.
 
         [ThreadStatic] static IntPtr bgHwnd;
@@ -1861,11 +1904,11 @@ namespace AC
             bgButtons = 0;
             if (!GetCursorPosRaw(out bgPos)) bgPos = Point.Empty;
             ImageFinder.BgWindow = bgHwnd;
-            if (bgHwnd != IntPtr.Zero) Log.Info("Clicking in the background (Beta): input goes to the game window, the mouse stays free");
+            if (bgHwnd != IntPtr.Zero) Log.Info("Clicking in the background: input goes to the game window, the mouse stays free");
         }
 
         /// <summary>
-        /// Beta "Test": clicks once at <paramref name="p"/> in the window with window messages, and watches the window
+        /// "Test": clicks once at <paramref name="p"/> in the window with window messages, and watches the window
         /// around that spot. 0 it changed after the click, 1 no change, 2 it keeps changing by itself (can't tell),
         /// 3 the window can't be seen. Takes about 2 seconds: call it off the window's thread.
         /// </summary>
@@ -1941,7 +1984,7 @@ namespace AC
             // let go of any button still held
             foreach (var b in new[] { 1, 2, 0x10 }) if ((bgButtons & b) != 0) BgButton(b == 1 ? 0x202u : b == 2 ? 0x205u : 0x208u, b, false, 0);
             bgHwnd = IntPtr.Zero;
-            ImageFinder.BgWindow = IntPtr.Zero;
+            ImageFinder.LeaveWindow();
         }
 
         /// <summary>The deepest visible child of the game window under a screen point, and the point in its own pixels.</summary>

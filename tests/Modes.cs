@@ -30,6 +30,16 @@ namespace AC
             Ok(!new ClickExtras { AreaOn = true }.HasArea && !new ClickExtras { KeyOn = true }.HasKey, "nothing chosen yet: it doesn't count");
         }
 
+        /// <summary>Pausing away from the game and stopping when it closes are only on when you turn them on (since 1.55.1).</summary>
+        static void WorksEverywhere()
+        {
+            Func<string[], string> read = l => { var s = Settings.FromLines(l); return s.PauseAway + " " + s.StopGameClosed; };
+            Same(read(new string[0]), "False False", "a new install");
+            Same(read(new[] { "pauseAway=1", "stopGameClosed=1" }), "False False", "settings from before 1.55.1, where both were on for everybody");
+            Same(read(new[] { "onlyInFront=1", "stopWithWindow=1" }), "True True", "turned on");
+            Same(read(new[] { "pauseAway=1", "stopGameClosed=1", "onlyInFront=0", "stopWithWindow=0" }), "False False", "turned off");
+        }
+
         static void Areas()
         {
             var r = new Rectangle(-50, 100, 201, 101);
@@ -292,6 +302,12 @@ namespace AC
                     Ok(!more && (line.Count > 0 || lanes.Count > 0) && !double.IsNaN(SeqModel.RoundMs(pts, 100, 0, 1)), r.Name + " has a timeline");
                     var steps = SeqToMacro.Convert(pts, 0, 100, false, out notes);
                     Ok(steps.Count > 0 && Logic.Check(steps, null).Count == 0, r.Name + " becomes a macro");
+                    if (r.More == null) { Ok(pts.All(p => p.Beat.Length == 0), r.Name + " has no steps nobody plays"); continue; }
+                    var on = Beats.Hits(pts, r.More);
+                    Ok(r.More.Beat && on.Count > 3 && Enumerable.Range(0, pts.Count).All(i => on.Any(h => (int)h[0] == i)), r.Name + ": every point is on the grid");
+                    Ok(pts.All(p => p.Beat == Beats.Tidy(p.Beat)), r.Name + ": its steps are written tidy");
+                    steps = SeqToMacro.Convert(pts, 0, 100, false, out notes, 0, r.More);
+                    Ok(steps.Count > on.Count && Logic.Check(steps, null).Count == 0, r.Name + " becomes a macro, on the beat");
                 }
             }
             Same(SeqRecipe.All.Select(r => r.Name).Distinct().Count(), SeqRecipe.All.Length, "every ready-made sequence has its own name");
@@ -340,11 +356,12 @@ namespace AC
             Same(SeqInsight.Of(run, new Dictionary<int, SeqStat>(), 0).Count, 0, "nothing played: nothing to say");
         }
 
-        /// <summary>which: "run" all of them, "runclick" or "runseq" one half (they can run at the same time).</summary>
+        /// <summary>which: "run" all of them, "runclick", "runseq" or "runbeat" one part (they can run at the same time).</summary>
         static int RealRuns(string which)
         {
-            if (which != "runseq") ClickRuns();
-            if (which != "runclick") SeqRuns();
+            if (which == "run" || which == "runclick") ClickRuns();
+            if (which == "run" || which == "runseq") SeqRuns();
+            if (which == "run" || which == "runbeat") BeatRuns();
             Console.WriteLine(bad == 0 ? "All " + done + " real runs passed" : bad + " of " + done + " real runs failed");
             return bad;
         }
