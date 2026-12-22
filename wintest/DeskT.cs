@@ -16,7 +16,7 @@ static class DeskT {
   static int clicks, bad; static Hook keep; static string me; const int X = 950, Y = 560;
   static void Key(byte k) { keybd_event(k, 0, 0, IntPtr.Zero); Thread.Sleep(60); keybd_event(k, 0, 2, IntPtr.Zero); }
   static string Front() { var h = GetForegroundWindow(); var c = new StringBuilder(99); var t = new StringBuilder(99); GetClassName(h, c, 99); GetWindowText(h, t, 99); return "'" + t + "' [" + c.ToString().Split('.')[0] + "]"; }
-  static Process Open(string t) { var p = Process.Start(me, "win " + t); p.WaitForInputIdle(5000); for (int i = 0; i < 50 && p.MainWindowHandle == IntPtr.Zero; i++) { Thread.Sleep(50); p.Refresh(); } Show(p); return p; }
+  static Process Open(string t) { var p = Process.Start(new ProcessStartInfo(me, "win " + t) { UseShellExecute = false, CreateNoWindow = true }); Thread.Sleep(500); p.Refresh(); for (int i = 0; i < 50 && p.MainWindowHandle == IntPtr.Zero; i++) { Thread.Sleep(50); p.Refresh(); } Show(p); return p; }
   static void Show(Process p) { keybd_event(0x12, 0, 0, IntPtr.Zero); ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); keybd_event(0x12, 0, 2, IntPtr.Zero); SetCursorPos(X, Y); Thread.Sleep(900); }
   static void Desktop() { var t = Type.GetTypeFromProgID("Shell.Application"); t.InvokeMember("MinimizeAll", BindingFlags.InvokeMethod, null, Activator.CreateInstance(t), null); SetCursorPos(X, Y); Thread.Sleep(1800); }
   static int Count(string what, int want) { Thread.Sleep(300); clicks = 0; Thread.Sleep(2500); int n = clicks; bool ok = want < 0 || (want == 0 ? n == 0 : n >= 5);

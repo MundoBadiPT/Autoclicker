@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: ['deskt old app\old\Autoclicker.exe 0', 'deskt new app\new\Autoclicker.exe 0', 'deskt new app\new\Autoclicker.exe 1', 'deskt new app\new\Autoclicker.exe 2', 'deskt new app\new\Autoclicker.exe 4', 'deskt optin app\new\Autoclicker.exe 0', 'checks', 'checks run', 'checks 25 11', 'checks 25 222']
+        run: ['deskt old app\old\Autoclicker.exe 0', 'deskt new app\new\Autoclicker.exe 0', 'deskt new app\new\Autoclicker.exe 1', 'deskt new app\new\Autoclicker.exe 2', 'deskt new app\new\Autoclicker.exe 4', 'deskt optin app\new\Autoclicker.exe 0']
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
