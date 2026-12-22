@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 namespace AC
 {
-    // Beta tab: the current macro as a node graph (FlowGraph / FlowCanvas). It edits the same steps as the
+    // Circuit tab: the current macro as a node graph (FlowGraph / FlowCanvas). It edits the same steps as the
     // Macro tab: the picked block's step row shows under the graph and works like it does there.
     partial class MainForm
     {
@@ -110,7 +110,7 @@ namespace AC
             if (FlowShowing && IsHandleCreated) BeginInvoke(new Action(() => { if (flowDirty) RefreshFlow(); }));
         }
 
-        /// <summary>You just opened the Beta tab: its keys (G, K, arrows...) work right away, without clicking the graph first.</summary>
+        /// <summary>You just opened the Circuit tab: its keys (G, K, arrows...) work right away, without clicking the graph first.</summary>
         void FlowTakeKeys()
         {
             if (flowTab != null && cfg.Tab == TabFlow && pages[TabFlow].Visible) flowTab.Canvas.Focus();
@@ -807,7 +807,7 @@ namespace AC
             flowBig.View.Canvas.FitView(true);
         }
 
-        /// <summary>Ctrl+F in the Beta tab.</summary>
+        /// <summary>Ctrl+F in the Circuit tab.</summary>
         void OpenFlowFind() { if (flowTab != null) flowTab.OpenFind(); }
 
         // ---------------- while it plays ----------------

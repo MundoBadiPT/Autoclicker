@@ -104,4 +104,5 @@ jobs:
         run: |
           (New-Object -ComObject Shell.Application).MinimizeAll()
           .\checks.exe leaks ${{ matrix.part }}
+          "exit code $LASTEXITCODE"
           exit $LASTEXITCODE

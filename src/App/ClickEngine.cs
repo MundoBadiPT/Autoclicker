@@ -68,7 +68,7 @@ namespace AC
         public int Glide;             // mouse moves: 0 jump, 1 quick, 2 natural, 3 slow (see GlideTo)
         public bool KeepAwake = true; // the PC doesn't sleep and the screen stays on while it runs
         public IntPtr FollowHwnd;     // spots follow this window while it runs (Zero = off)
-        public IntPtr BgHwnd;         // Beta: clicks and keys go straight to this window, the real mouse stays free (Zero = off)
+        public IntPtr BgHwnd;         // clicks and keys go straight to this window, the real mouse stays free (Zero = off)
         public Rectangle FollowRect;  // its inside area when the spots were set
         public long MaxFinds;         // macro: stop after this many pictures were found (0 = no limit)
         public bool RapidGuard = true; // crash guard: at most 200 clicks/keys a second, no spinning steps, stop if Autoclicker freezes
@@ -1847,7 +1847,7 @@ namespace AC
 
         // ---------------- low-level input ----------------
 
-        // ---- Beta: in the background. Clicks, moves, wheel and keys become window messages to the linked game
+        // ---- In the background. Clicks, moves, wheel and keys become window messages to the linked game
         // window, so your real mouse and keyboard stay free. Many games read the mouse directly and ignore these.
 
         [ThreadStatic] static IntPtr bgHwnd;
@@ -1867,11 +1867,11 @@ namespace AC
             bgButtons = 0;
             if (!GetCursorPosRaw(out bgPos)) bgPos = Point.Empty;
             ImageFinder.BgWindow = bgHwnd;
-            if (bgHwnd != IntPtr.Zero) Log.Info("Clicking in the background (Beta): input goes to the game window, the mouse stays free");
+            if (bgHwnd != IntPtr.Zero) Log.Info("Clicking in the background: input goes to the game window, the mouse stays free");
         }
 
         /// <summary>
-        /// Beta "Test": clicks once at <paramref name="p"/> in the window with window messages, and watches the window
+        /// "Test": clicks once at <paramref name="p"/> in the window with window messages, and watches the window
         /// around that spot. 0 it changed after the click, 1 no change, 2 it keeps changing by itself (can't tell),
         /// 3 the window can't be seen. Takes about 2 seconds: call it off the window's thread.
         /// </summary>

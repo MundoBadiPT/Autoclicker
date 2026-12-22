@@ -10,7 +10,7 @@ namespace AC
     /// <summary>What the blocks' colors mean: their kind, or what a run did with them.</summary>
     enum FlowLens { Off = 0, Time = 1, Traffic = 2, Reach = 3 }
 
-    // The Beta tab's tools on the graph: the strip in the top left corner, lenses, pause points, dragging a wire
+    // The Circuit tab's tools on the graph: the strip in the top left corner, lenses, pause points, dragging a wire
     // out of a block, pictures on blocks, typing steps, and the map of all macros.
     partial class FlowCanvas
     {
@@ -50,7 +50,7 @@ namespace AC
         {
             if (HideTools || exporting || graph == null || findQ.Length > 0) return RectangleF.Empty;
             if (map && k != 4) return RectangleF.Empty;
-            float x = Theme.SF(8 + 46 + 6);
+            float x = Theme.SF(8);
             if (!map) for (int j = 0; j < k; j++) x += Theme.SF(ToolW[j] + 4);
             var r = new RectangleF(x, Theme.SF(6), Theme.SF(ToolW[k]), Theme.SF(24));
             return r.Right > Width - 2 ? RectangleF.Empty : r;
@@ -76,7 +76,7 @@ namespace AC
         void ToolKey(int k)
         {
             var r = ToolRect(k);
-            if (Tool != null) Tool(ToolKeys[k], PointToScreen(r.IsEmpty ? new Point(Theme.S(60), Theme.S(32)) : new Point((int)r.Left, (int)r.Bottom + 2)));
+            if (Tool != null) Tool(ToolKeys[k], PointToScreen(r.IsEmpty ? new Point(Theme.S(8), Theme.S(32)) : new Point((int)r.Left, (int)r.Bottom + 2)));
         }
 
         void DrawTools(Graphics g, bool glass)

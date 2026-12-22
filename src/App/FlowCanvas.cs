@@ -28,7 +28,7 @@ namespace AC
     }
 
     /// <summary>
-    /// Beta tab: draws the macro's node graph (FlowGraph). Drag the background to move around, scroll to zoom,
+    /// Circuit tab: draws the macro's node graph (FlowGraph). Drag the background to move around, scroll to zoom,
     /// click a block to pick it (Ctrl+click or Shift+drag picks many), drag blocks to place them, drop one on a
     /// wire to move its step there, and click the + on a wire to add a step there. Arrow keys walk the wires.
     /// The View menu, zoom, Fit, Tidy and Full screen buttons sit in the bottom right corner, the mini map in
@@ -75,7 +75,7 @@ namespace AC
 
         public FlowCanvas()
         {
-            AccessibleName = "Macro graph";
+            AccessibleName = "Circuit";
             scrollTimer.Tick += (s, e) => AutoScroll();
             tipTimer.Tick += (s, e) => { tipTimer.Stop(); if (hovNode != null && drag == Drag.None) { tipNode = hovNode; Invalidate(); } };
         }
@@ -1220,10 +1220,6 @@ namespace AC
                 DrawLegend(g);
                 if (tipNode != null && drag == Drag.None) DrawTip(g, tipNode);
             }
-            // the BETA tag, top left
-            var tag = new RectangleF(Theme.SF(8), Theme.SF(8), Theme.SF(46), Theme.SF(20));
-            using (var b = new SolidBrush(Theme.Fade(Theme.Accent1, 0.9f))) g.FillRectangle(b, tag);
-            Theme.DrawText(g, "BETA", Theme.F(10.5f, true), Color.White, tag);
             if (findQ.Length > 0 && FindRight > 0)
             {
                 string t = findHits.Count == 0 ? "no match" : (findAt + 1) + " of " + findHits.Count + "   Enter: next";
@@ -1702,7 +1698,7 @@ namespace AC
         }
     }
 
-    /// <summary>The Beta tab's content: the macro picker and tools on top, the graph, and the picked step under it.</summary>
+    /// <summary>The Circuit tab's content: the macro picker and tools on top, the graph, and the picked step under it.</summary>
     class FlowView : Panel, IRescale
     {
         public readonly MacroPicker Picker = new MacroPicker();
@@ -1875,10 +1871,10 @@ namespace AC
                 floor = Timeline.Top - Theme.S(6);
             }
             Canvas.Bounds = new Rectangle(0, top + Theme.S(8), w, Math.Max(Theme.S(60), floor - top - Theme.S(8)));
-            TypeBox.Bounds = new Rectangle(Canvas.Left + Theme.S(60), Canvas.Top + Theme.S(5), Math.Min(Theme.S(460), Math.Max(Theme.S(120), Canvas.Width - Theme.S(70))), Theme.S(30));
+            TypeBox.Bounds = new Rectangle(Canvas.Left + Theme.S(8), Canvas.Top + Theme.S(5), Math.Min(Theme.S(460), Math.Max(Theme.S(120), Canvas.Width - Theme.S(16))), Theme.S(30));
             Canvas.TypeBoxAt = new Rectangle(TypeBox.Left - Canvas.Left, TypeBox.Top - Canvas.Top, TypeBox.Width, TypeBox.Height);
             int fw = Math.Min(Theme.S(250), Math.Max(Theme.S(120), Canvas.Width - Theme.S(200)));
-            FindBox.Bounds = new Rectangle(Canvas.Left + Theme.S(60), Canvas.Top + Theme.S(5), fw, Theme.S(30));
+            FindBox.Bounds = new Rectangle(Canvas.Left + Theme.S(8), Canvas.Top + Theme.S(5), fw, Theme.S(30));
             Canvas.FindRight = FindBox.Visible ? FindBox.Right - Canvas.Left : 0;
             LayoutEditor();
         }
@@ -1910,7 +1906,7 @@ namespace AC
     class FlowForm : Form
     {
         public readonly FlowView View = new FlowView { RightGap = 0 };
-        readonly TextLabel title = new TextLabel { TextFont = Theme.F(15f, true), Text = "Macro graph", Align = StringAlignment.Near };
+        readonly TextLabel title = new TextLabel { TextFont = Theme.F(15f, true), Text = "Circuit", Align = StringAlignment.Near };
         readonly PillButton close = new PillButton { Text = "Close", FontPx = 13f };
         readonly TextLabel say = new TextLabel { TextFont = Theme.F(13f, true), Color = Theme.Accent2, Align = StringAlignment.Near };
         readonly Timer sayTimer = new Timer();
@@ -1933,7 +1929,7 @@ namespace AC
 
         public FlowForm(Form owner)
         {
-            Text = "Macro graph (Beta)";
+            Text = "Circuit";
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;

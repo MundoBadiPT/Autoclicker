@@ -7,7 +7,7 @@ using System.Linq;
 namespace AC
 {
     /// <summary>
-    /// Checks of the thinking parts of Click, Sequence and the Beta tab, run on every pull request. No window opens and
+    /// Checks of the thinking parts of Click, Sequence and the Circuit tab, run on every pull request. No window opens and
     /// nothing is clicked. Give a number and a seed to compare that many random macros between the real engine and the
     /// ghost run, or "run" for real runs of Click and Sequence mode (they press F24, a key nothing uses), or "leaks" to look for leaks.
     /// </summary>

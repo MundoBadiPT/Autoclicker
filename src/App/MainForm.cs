@@ -182,7 +182,7 @@ namespace AC
         // tabs
         Segmented tabs;
         readonly Page[] pages = new Page[8];
-        const int TabClick = 0, TabSequence = 1, TabImage = 2, TabKeys = 3, TabSessions = 4, TabSettings = 5, TabStats = 6, TabFlow = 7;
+        const int TabClick = 0, TabSequence = 1, TabImage = 2, TabKeys = 3, TabFlow = 4, TabSessions = 5, TabSettings = 6, TabStats = 7;
 
         // Macro tab (keyboard macro)
         TextLabel keysInfo;
@@ -739,11 +739,11 @@ namespace AC
             hotkeys = Put(new HotkeyHint { RowH = 26 }, 40, 404, 222, 106);
 
             // ----- tabs
-            tabs = Put(new Segmented("Click", "Sequence", "Image", "Macro", "Sessions", "", "", "Beta")
+            tabs = Put(new Segmented("Click", "Sequence", "Image", "Macro", "Circuit", "Sessions", "", "")
             {
-                Icons = new[] { "target", "list", "image", "keyboard", "bookmark", "gear", "chart", "route" },
-                Weights = new[] { 1f, 1.3f, 1.05f, 1f, 1.25f, 0.62f, 0.62f, 0.95f },
-                Tooltips = new[] { null, null, null, "Keyboard macro", null, "Settings", "Stats", "Beta: your macro as blocks joined by wires" },
+                Icons = new[] { "target", "list", "image", "keyboard", "route", "bookmark", "gear", "chart" },
+                Weights = new[] { 1f, 1.3f, 1.05f, 1f, 1.05f, 1.25f, 0.56f, 0.56f },
+                Tooltips = new[] { null, null, null, "Keyboard macro", "Your macro as a circuit: blocks joined by wires", null, "Settings", "Stats" },
                 TrackColor = Theme.Card,
                 Border = true,
                 FontPx = 11.5f
@@ -967,7 +967,7 @@ namespace AC
             tips.SetToolTip(btnLinkWin, "Click your game window. Do it while the game is where your spots are.");
             tips.SetToolTip(tglFollowWin, "If the game window moves or changes size, every spot moves with it");
             btnLinkWin.Pressed += (s, e) => LinkGameWindow();
-            cardWin.Add(new InfoLabel { Title = "Click without moving my mouse", Sub = "Beta. Clicks and keys go straight to the game." }, 16, 84, 300, 40);
+            cardWin.Add(new InfoLabel { Title = "Click without moving my mouse", Sub = "Clicks and keys go straight to the game." }, 16, 84, 300, 40);
             btnTestBg = cardWin.Add(new PillButton { Text = "Test", Icon = "play" }, 318, 90, 86, 28);
             btnTestBg.FontPx = 11.5f;
             tglBgClicks = cardWin.Add(new ToggleSwitch(), 412, 92, 44, 24);
@@ -992,7 +992,7 @@ namespace AC
                 cfg.BgClicks = tglBgClicks.Checked;
                 cfg.Save();
                 RefreshClickSummary();
-                if (cfg.BgClicks) Flash("Beta: press Test with your game open to check it works there.", 4500);
+                if (cfg.BgClicks) Flash("Not every game takes these clicks. Press Test with your game open to check.", 4500);
             };
             tglFollowWin.Changed += (s, e) =>
             {
@@ -3832,7 +3832,7 @@ namespace AC
             Flash("Linked to " + app + ". Your spots now follow its window.");
         }
 
-        /// <summary>Beta: checks if the linked game can be seen while covered, and says what to expect.</summary>
+        /// <summary>Checks if the linked game can be seen while covered, and says what to expect.</summary>
         void TestBackgroundClicks()
         {
             if (ClickEngine.IsRunning) return;
@@ -3850,7 +3850,7 @@ namespace AC
                 var ask = MessageBox.Show(this, seen + "\n\n"
                     + "Try one real click now? You pick a spot in the game where a click is safe and shows something (a button, a menu, a tab). "
                     + "Autoclicker clicks it in the background and watches if the game changes.",
-                    "Click without moving my mouse (Beta)", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    "Click without moving my mouse", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (ask != DialogResult.Yes) return;
                 Point? at = WithWindowHidden(() => PickOverlay.Pick("Click a spot in " + cfg.WinApp + " where a click is safe and shows something.     Esc to cancel"));
                 if (at == null) return;
@@ -3868,7 +3868,7 @@ namespace AC
                 + "Clicks: some games (often Roblox and full screen games) only listen to the real mouse and ignore clicks sent this way. "
                 + "To check, turn the switch on, start a short macro, and watch the game while you use your mouse somewhere else.\n\n"
                 + "While it runs in the background, keys go to the game too, and pausing when you move the mouse is off.",
-                "Click without moving my mouse (Beta)", MessageBoxButtons.OK, k == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                "Click without moving my mouse", MessageBoxButtons.OK, k == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
 
         void ShowBgTestResult(int r)
@@ -3880,7 +3880,7 @@ namespace AC
                         : r == 2 ? "Can't tell: " + app + " keeps changing around that spot by itself. Press Test again and pick a calmer spot, or start a short macro and watch the game."
                         : "Autoclicker couldn't see " + app + " in the background. Make sure it isn't minimized, then try again.";
             MessageBox.Show(this, text + "\n\nWhile it runs in the background, keys go to the game too, and pausing when you move the mouse is off.",
-                "Click without moving my mouse (Beta)", MessageBoxButtons.OK, r == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                "Click without moving my mouse", MessageBoxButtons.OK, r == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
 
         void UpdateWinInfo()

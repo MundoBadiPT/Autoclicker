@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace AC
 {
-    // Beta tab, the workshop part: ghost runs, rewinding the last run, the forecast, lenses, pause points,
+    // Circuit tab, the workshop part: ghost runs, rewinding the last run, the forecast, lenses, pause points,
     // building by typing, by blueprint or by dragging a wire, and the map of all macros.
     partial class MainForm
     {
@@ -370,7 +370,7 @@ namespace AC
         }
 
         /// <summary>
-        /// The pause points of a run that starts now. Only with the Beta tab open: a run started by a schedule or a
+        /// The pause points of a run that starts now. Only with the Circuit tab open: a run started by a schedule or a
         /// playlist while you're away must not stop and wait for you.
         /// </summary>
         List<int> FlowPausesFor(int slot)

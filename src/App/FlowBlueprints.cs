@@ -77,7 +77,7 @@ namespace AC
     }
 
     /// <summary>
-    /// Typing steps in the Beta tab: the words of Edit as text, several split by ";", with a few shortcuts
+    /// Typing steps in the Circuit tab: the words of Edit as text, several split by ";", with a few shortcuts
     /// ("500ms" waits, "E" or "ctrl+c" presses, "click 400 300" clicks there) and Ends added for you.
     /// </summary>
     static class FlowTyping

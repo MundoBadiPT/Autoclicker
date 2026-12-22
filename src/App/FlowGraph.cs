@@ -6,7 +6,7 @@ using System.Linq;
 
 namespace AC
 {
-    // ---------------- Beta tab: the macro as a node graph ----------------
+    // ---------------- Circuit tab: the macro as a node graph ----------------
     //
     // The macro stays a flat list of steps (so every other feature keeps working). This file works out,
     // from that list, the blocks to draw (one per step, plus Start and End), the wires between them

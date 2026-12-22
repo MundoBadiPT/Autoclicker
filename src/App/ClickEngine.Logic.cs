@@ -69,7 +69,7 @@ namespace AC
             Interlocked.Increment(ref hopVersion);
         }
 
-        // ---- Beta tab: which way the run went (graph wire counters and the glowing trail)
+        // ---- Circuit tab: which way the run went (graph wire counters and the glowing trail)
 
         /// <summary>One move of the run from a step to the next one it played (From -1: the run started).</summary>
         public struct FlowHop { public int From, To, At; }
@@ -95,7 +95,7 @@ namespace AC
             Interlocked.Increment(ref hopVersion);
         }
 
-        /// <summary>The run written down move by move, for the Beta tab's timeline. A new run gets a new one.</summary>
+        /// <summary>The run written down move by move, for the Circuit tab's timeline. A new run gets a new one.</summary>
         static FlowTape tape = new FlowTape();
         /// <summary>The last run's tape. Only read it once the run is over (the run writes in it).</summary>
         public static FlowTape LastTape { get { return tape; } }

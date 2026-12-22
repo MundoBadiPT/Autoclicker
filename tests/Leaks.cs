@@ -46,7 +46,7 @@ namespace AC
             string data = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), AppInfo.PortableFolder);
             if (Directory.Exists(data)) Directory.Delete(data, true);
             Directory.CreateDirectory(data);
-            File.WriteAllText(Path.Combine(data, "settings.ini"), "mode=4\ntab=0\ntours=255\ntutorialSeen=1\nupdateEvery=3\nrecordMouse=1\n");
+            File.WriteAllText(Path.Combine(data, "settings.ini"), "mode=4\nopenTab=0\ntours=255\ntutorialSeen=1\nupdateEvery=3\nrecordMouse=1\n");
             AppInfo.DetectPortable(Application.ExecutablePath);
             Ok(AppInfo.PortableDir != null, "the leak checks use their own settings folder");
             if (AppInfo.PortableDir == null) return 1;
@@ -68,6 +68,7 @@ namespace AC
             }
             if (bad == 0) try { Directory.Delete(data, true); } catch { }
             Console.WriteLine(bad == 0 ? "No leaks" : bad + " leaking or failing");
+            AppDomain.CurrentDomain.ProcessExit += (s, e) => Console.WriteLine("closing with " + bad + " / " + Environment.ExitCode);
             return bad;
         }
 

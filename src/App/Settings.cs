@@ -598,11 +598,11 @@ namespace AC
             return Slots[i].Count == 0 && SlotKeys[i] == 0 && SlotNames[i] == "Macro " + (i + 1) && string.IsNullOrEmpty(SlotVars[i])
                 && SlotLimits[i].IsNone && SlotNotes[i].Length == 0 && SlotTags[i].Length == 0 && !SlotFavs[i] && string.IsNullOrEmpty(FlowPos[i]) && string.IsNullOrEmpty(FlowMeta[i]) && SlotTrigs[i].IsNone;
         }
-        /// <summary>Beta tab: blocks placed by hand in each macro's graph ("count|step:x,y;...", empty = automatic).</summary>
+        /// <summary>Circuit tab: blocks placed by hand in each macro's graph ("count|step:x,y;...", empty = automatic).</summary>
         public string[] FlowPos = Enumerable.Repeat("", SlotCount).ToArray();
-        /// <summary>Beta tab: each macro graph's folded blocks, frames and top-to-bottom places ("count|f=..|v=..|g=..").</summary>
+        /// <summary>Circuit tab: each macro graph's folded blocks, frames and top-to-bottom places ("count|f=..|v=..|g=..").</summary>
         public string[] FlowMeta = Enumerable.Repeat("", SlotCount).ToArray();
-        /// <summary>Beta tab view: mini map, small blocks, top to bottom, snap to the grid.</summary>
+        /// <summary>Circuit tab view: mini map, small blocks, top to bottom, snap to the grid.</summary>
         public bool FlowMini = true, FlowCompact, FlowVertical, FlowSnap = true, FlowPics = true, FlowReplay = true, FlowScreen = true;
         public int CurSlot;
         public string Vars0 { get { return SlotVars[CurSlot] ?? ""; } set { SlotVars[CurSlot] = value ?? ""; } }
@@ -624,7 +624,7 @@ namespace AC
         public bool BreakOn;                      // human breaks
         public double BreakEveryMin = 60, BreakForMin = 3;
         public bool FollowWin;                    // spots follow the game window
-        public bool BgClicks;                     // Beta: clicks and keys go to the game window, the mouse stays free
+        public bool BgClicks;                     // clicks and keys go to the game window, the mouse stays free
         // the size the game was drawn at when each picture was captured: "w720" (the linked window was 720 pixels high)
         // or "s1080" (the main screen was). Pictures are resized by the run when it's drawn at another size now.
         public Dictionary<string, string> PicRefs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -977,7 +977,8 @@ namespace AC
                     case "tours": if (isInt) Tours = n & 0xFF; break;
                     case "failsafe": Failsafe = v == "1"; break;
                     case "rapidGuard": RapidGuard = v == "1"; break;
-                    case "tab": if (isInt) Tab = Math.Max(0, Math.Min(7, n)); break;
+                    case "openTab": if (isInt) Tab = Math.Max(0, Math.Min(7, n)); break;
+                    case "tab": if (isInt) Tab = n == 7 ? 4 : n >= 4 && n < 7 ? n + 1 : Math.Max(0, Math.Min(3, n)); break;   // before 2.0 Circuit was the last tab (as Beta)
                     case "winX": if (isInt) WinX = n; break;
                     case "winW": if (isInt) WinW = Math.Max(0, Math.Min(20000, n)); break;
                     case "winH": if (isInt) WinH = Math.Max(0, Math.Min(20000, n)); break;
@@ -1265,7 +1266,7 @@ namespace AC
                 {
                     "onTop=" + (OnTop ? 1 : 0), "background=" + (Background ? 1 : 0), "clickFolds=" + ClickFolds,
                     "hideWhileClicking=" + (HideWhileClicking ? 1 : 0), "trayTip=" + (TrayTipShown ? 1 : 0), "tutorialSeen=" + (TutorialSeen ? 1 : 0), "tours=" + Tours, "failsafe=" + (Failsafe ? 1 : 0), "keepAwake=" + (KeepAwake ? 1 : 0), "pointPics=" + (PointPictures ? 1 : 0), "missShots=" + (MissShots ? 1 : 0), "onBattery=" + OnBattery, "lowBattery=" + (LowBatteryStop ? 1 : 0), "autoBackup=" + (AutoBackup ? 1 : 0), "lastAutoBackup=" + LastAutoBackup, "rapidGuard=" + (RapidGuard ? 1 : 0),
-                    "tab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
+                    "openTab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     
                     "onlyInFront=" + (PauseAway ? 1 : 0), "flowMini=" + (FlowMini ? 1 : 0), "flowCompact=" + (FlowCompact ? 1 : 0), "flowVertical=" + (FlowVertical ? 1 : 0), "flowSnap=" + (FlowSnap ? 1 : 0), "flowPics=" + (FlowPics ? 1 : 0), "flowReplay=" + (FlowReplay ? 1 : 0), "flowScreen=" + (FlowScreen ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,

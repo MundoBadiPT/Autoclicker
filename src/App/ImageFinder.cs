@@ -460,7 +460,7 @@ namespace AC
 
         public void Dispose() { if (buf != null) buf.Dispose(); }
 
-        // ---- Beta, in the background: pictures and colors come from the game window itself, so it can be
+        // ---- In the background: pictures and colors come from the game window itself, so it can be
         // covered by other windows (not minimized). Zero: from the screen, as usual. Set per run thread.
         [ThreadStatic] public static IntPtr BgWindow;
         [ThreadStatic] static Bitmap winBuf;

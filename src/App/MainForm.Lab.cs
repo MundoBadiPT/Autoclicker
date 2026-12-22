@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace AC
 {
-    // Beta tab, the lab: the card with Forecast (and your goal), Stress, Tune-up and Compare, the screen view that
+    // Circuit tab, the lab: the card with Forecast (and your goal), Stress, Tune-up and Compare, the screen view that
     // shows where a ghost run clicks, and saving a run as a GIF. The thinking is in FlowLab.cs.
     partial class MainForm
     {

@@ -12,7 +12,7 @@ namespace AC
     }
 
     /// <summary>
-    /// A run written down move by move, so the Beta tab can play it back: which step, when, what each block said
+    /// A run written down move by move, so the Circuit tab can play it back: which step, when, what each block said
     /// (TRUE, lap 2 of 5...) and every variable change. Written by a real run (ClickEngine) or a ghost run (FlowSim).
     /// </summary>
     class FlowTape
