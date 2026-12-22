@@ -146,4 +146,4 @@ for n, PRESS in enumerate((200, 200, 200, 200, 300, 120)):
     print('run', n, len(taps), 'slides,', len(off), 'off:', [(i, taps[i]) for i in off][:12])
     for p in [p for p in paths if '160.0,160.0+' not in p.split(' a1@')[1]][:8]: print('  OFF', p)
     for p in paths[:2]: print('  any', p)
-print('TOTAL, press', PRESS, ':',, total, 'off', bad)
+print('TOTAL, press', PRESS, ':', total, 'off', bad)
