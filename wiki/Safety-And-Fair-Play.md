@@ -24,7 +24,7 @@ You are responsible for how you use this tool. Autoclicker is provided "as is": 
 
 ## Check your download is genuine
 
-Each release page lists the **SHA-256** of `Autoclicker-Setup.exe` and `Autoclicker-Portable.exe`. In PowerShell:
+Each release page lists the **SHA-256** of `Autoclicker-Setup.exe`, `Autoclicker-Portable.exe` and `Autoclicker-Lite.exe`. In PowerShell:
 
 ```powershell
 Get-FileHash .\Autoclicker-Setup.exe

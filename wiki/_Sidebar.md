@@ -3,6 +3,7 @@
 **Get started**
 1. [[Windows|Getting-Started-Windows]]
 2. [[Android|Getting-Started-Android]]
+3. [[Windows Lite|Lite]]
 
 **Windows guides**
 1. [[Click modes|Click-Modes]]

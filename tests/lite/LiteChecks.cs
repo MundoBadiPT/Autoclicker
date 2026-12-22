@@ -102,14 +102,13 @@ namespace AC.Lite
             }
         }
 
-        /// <summary>Opens a program and says how long it took until its window was there and answered.</summary>
-        static double Open(string file, out Process p)
+        /// <summary>Opens a program and waits until its window is there and answers.</summary>
+        static void Open(string file, out Process p)
         {
             var w = Stopwatch.StartNew();
             p = Process.Start(new ProcessStartInfo(file) { UseShellExecute = false });
             while (w.ElapsedMilliseconds < 30000) { p.Refresh(); if (p.HasExited || p.MainWindowHandle != IntPtr.Zero && IsWindowVisible(p.MainWindowHandle)) break; Thread.Sleep(2); }
-            p.WaitForInputIdle(10000);
-            return w.Elapsed.TotalMilliseconds;
+            try { p.WaitForInputIdle(10000); } catch (InvalidOperationException) { }   // it closed already
         }
         static void Start(params string[] settings)
         {
@@ -141,7 +140,9 @@ namespace AC.Lite
         {
             exe = Path.GetFullPath(a[0]);
             if (a.Length > 1) Directory.CreateDirectory(shots = Path.GetFullPath(a[1]));
-            Look_(a);
+            new Thread(() => { Thread.Sleep(240000); Console.WriteLine("FAIL it hangs"); Environment.Exit(2); }) { IsBackground = true }.Start();
+            try { Look_(a); }
+            catch (Exception ex) { Check(false, "threw " + ex); }
             var th = new Thread(() => { target = new Target(); Application.Run(target); }) { IsBackground = true };
             th.SetApartmentState(ApartmentState.STA); th.Start();
             Thread.Sleep(1000);

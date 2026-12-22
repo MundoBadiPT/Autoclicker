@@ -13,6 +13,10 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, made with
 - Uninstall from Windows Settings > Apps > Autoclicker.
 - New here? Press the **?** button in the app for a quick tutorial.
 
+### Lite
+
+**[Download Autoclicker-Lite.exe](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Lite.exe)** if you only need clicks: one tiny file, one simple window, no install. It never goes online. [How to use it](../../wiki/Lite).
+
 ### Android
 
 **[Download Autoclicker-Android.apk](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Android.apk)** on your phone and open it. Android 7.0 or newer. (Every release also has it under **Assets**; Android versions have their own `android-v` releases too.)
@@ -69,11 +73,11 @@ Builds on Linux with Mono and MinGW (the result runs on the .NET Framework 4.8 t
 
 ```bash
 sudo apt install mono-mcs mono-devel binutils-mingw-w64-x86-64
-(cd res && for r in app setup; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
+(cd res && for r in app setup lite; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
 ./build.sh
 ```
 
-Output: `out/Autoclicker.exe` and `out/Autoclicker Setup.exe`.
+Output: `out/Autoclicker.exe`, `out/Autoclicker Setup.exe` and `out/Autoclicker-Lite.exe`.
 
 ## Editing the Wiki
 
