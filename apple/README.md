@@ -8,7 +8,7 @@ Two native apps in Swift, without libraries, in the same spirit as the Windows a
 | `Mac/` | The Mac app, macOS 13 or newer, Apple silicon and Intel |
 | `iPhone/` | The iPhone and iPad app, iOS 16 or newer |
 | `Tests/` | Checks of the logic |
-| `MacUITests/`, `iPhoneUITests/`, `testpages/` | Tests that drive the real apps |
+| `MacDrive/`, `iPhoneUITests/`, `testpages/` | Tests that drive the real apps with real clicks and taps |
 
 ## How the Mac app works
 

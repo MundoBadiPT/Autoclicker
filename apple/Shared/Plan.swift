@@ -207,7 +207,9 @@ final class SequencePlan: TapSource {
         }
         if turns.isEmpty { finish(); return }
         // Rounds in which no spot has its turn are skipped.
-        for _ in 0..<100_000 where now.isEmpty {
+        var tries = 0
+        while now.isEmpty && tries < 100_000 {
+            tries += 1
             round += 1
             if seq.stop == .rounds && round >= seq.rounds { round = max(0, seq.rounds - 1); finish(); return }
             now = turns.filter { round % max(1, $0.every) == 0 && lucky($0) }
