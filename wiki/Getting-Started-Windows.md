@@ -15,6 +15,8 @@
 
 > 💾 **No install wanted?** Download **Autoclicker-Portable.exe** from the same release. It keeps everything in an "Autoclicker Data" folder next to it, so it runs from a USB stick.
 
+> 🪶 **Only need clicks?** [[Autoclicker Lite|Lite]] is one tiny file with one simple window.
+
 ## 2. Your first click run
 
 1. On the **Click** tab, pick a mode. **Follow mouse** is the simplest: it clicks wherever your mouse is.
