@@ -6,7 +6,9 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, Android a
 
 ## Download
 
-**Windows:** get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) and run it.
+**Windows, from the Microsoft Store:** **[Get Autoclicker](https://apps.microsoft.com/detail/9P63SNMG126L)**. No "Windows protected your PC" warning, and the Store updates it. New versions can arrive there a bit later.
+
+**Windows, direct download:** get **Autoclicker-Setup.exe** from the [latest release](../../releases/latest) and run it.
 
 - Installs just for you. No admin rights needed.
 - Updates itself: when a new version is published here, the app asks if you want to update.
