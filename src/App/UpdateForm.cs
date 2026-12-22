@@ -182,12 +182,13 @@ namespace AC
             sub.Text = "What changed in every version. You have " + AppInfo.Version + ".";
         }
 
-        /// <summary>GitHub's notes start with "Download the setup below and run it": that makes no sense in the app.</summary>
-        static string SkipDownloadLine(string md)
+        /// <summary>Older notes on GitHub start with "Download the setup below and run it": that makes no sense in the app.
+        /// Newer ones don't have it, and nothing of those may be left out.</summary>
+        internal static string SkipDownloadLine(string md)
         {
             if (string.IsNullOrEmpty(md)) return md;
             int cut = md.IndexOf("### ", StringComparison.Ordinal);
-            return cut > 0 ? md.Substring(cut) : md;
+            return cut > 0 && md.IndexOf("**Download `", 0, cut, StringComparison.Ordinal) >= 0 ? md.Substring(cut) : md;
         }
 
         /// <summary>GitHub notes are Markdown: keep the words, drop the symbols.</summary>

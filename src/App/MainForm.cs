@@ -4810,8 +4810,7 @@ namespace AC
             }
             catch { }
             if (string.IsNullOrWhiteSpace(notes)) return;
-            int cut = notes.IndexOf("### ", StringComparison.Ordinal);   // skip the download line at the top
-            if (cut > 0) notes = notes.Substring(cut);
+            notes = UpdateForm.SkipDownloadLine(notes);
             updateOpen = true;
             try { using (var f = new UpdateForm(AppInfo.Version, notes)) f.ShowDialog(this); }
             finally { updateOpen = false; }
@@ -4833,9 +4832,7 @@ namespace AC
                     using (var sr = new StreamReader(st))
                     {
                         string t = sr.ReadToEnd();
-                        int cut = t.IndexOf("### ", StringComparison.Ordinal);   // skip the download line at the top
-                        if (cut > 0) t = t.Substring(cut);
-                        list.Add(new KeyValuePair<Version, string>(ver, t.Trim()));
+                        list.Add(new KeyValuePair<Version, string>(ver, UpdateForm.SkipDownloadLine(t).Trim()));
                     }
                 }
                 catch { }
