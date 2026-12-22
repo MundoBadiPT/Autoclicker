@@ -35,6 +35,8 @@ final class Engine {
         void onEngine();
         /** A rehearsal: these taps would go now. */
         default void onRehearsed(Taps.Pack p) { }
+        /** Spots or pictures were changed from the floating panel. */
+        default void onChanged() { }
     }
 
     private final ClickService svc;
@@ -104,7 +106,9 @@ final class Engine {
         shotFails = reactions = 0;
         round = idx = rep = fails = 0;
         taps = 0;
+        retry = playing = null;
         if (mode == Store.MODE_CLICK) {
+            if (s.useArea && !s.hasArea()) return "Pick an area in the Click tab first.";
             source = clicks(s);
         } else if (mode == Store.MODE_SEQUENCE) {
             Taps.Sequence q = sequence(s);
@@ -420,7 +424,10 @@ final class Engine {
         return a < 1 ? "" : "\n" + (a < 9.95 ? String.valueOf(Math.round(a * 10) / 10.0) : String.valueOf(Math.round(a))) + "/s";
     }
 
+    private Store.Step playing, retry;   // the step going on now, and one Android refused: it's played again
+
     private void stepMacro() {
+        if (retry != null) { Store.Step s = retry; retry = null; play(s); return; }
         if (cur != null) { stepReaction(); return; }
         if (pending != null) {
             Looker.Hit hit = pending;
@@ -451,6 +458,7 @@ final class Engine {
     }
 
     private void play(Store.Step s) {
+        playing = s;
         switch (s.kind) {
             case Store.TAP: fire(press(s.x, s.y, Math.max(1, s.ms)), s.ms, MIN_GAP_MS, 1); break;
             case Store.DOUBLE: fire(doubleTap(s.x, s.y, Math.max(1, s.ms)), s.ms * 2 + 80, MIN_GAP_MS, 1); break;
@@ -497,6 +505,7 @@ final class Engine {
         if (cur.w.act == Store.WHEN_STOP) { stop("Stopped: saw " + hit.name); return; }
         status = "Saw " + hit.name;
         if (cur.w.act == Store.WHEN_PLAY) { stepReaction(); return; }
+        playing = null;
         int near = Math.min(cfg.spread, 20);
         fire(press(jitter(hit.x, near, svc.screenW()), jitter(hit.y, near, svc.screenH()), cfg.pressMs), cfg.pressMs, MIN_GAP_MS, 1);
     }
@@ -600,9 +609,14 @@ final class Engine {
             ok = false;
         }
         if (!ok) {
+            // none of it happened: it doesn't count, and it goes again
+            if (pack != null) {
+                if (mode == Store.MODE_SEQUENCE) count(pack, 0, -1);
+                if (!pack.taps.get(0).looks()) ready = pack;   // a spot with a picture looks again by itself
+                pack = null;
+            } else retry = playing;
             if (++fails >= 5) { stop("Android refused the taps. Turn Autoclicker off and on again in Accessibility settings."); return; }
-            pack = null;
-            h.postDelayed(() -> next(id, t0, wait), 200);
+            h.postDelayed(() -> next(id, t0, 0), 200);
             return;
         }
         fails = 0;

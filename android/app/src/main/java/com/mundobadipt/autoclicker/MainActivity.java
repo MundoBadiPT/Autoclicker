@@ -82,6 +82,12 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
     @Override public void onEngine() { runOnUiThread(this::refreshStart); }
 
+    @Override public void onChanged() {
+        runOnUiThread(() -> { if (ClickService.ui == this) { openSpot = -1; keepScrollAndShow(); } });
+    }
+
+    private static boolean busy() { return ClickService.instance != null && ClickService.instance.busy(); }
+
     private static boolean serviceOn() { return ClickService.instance != null; }
 
     // ---------- frame ----------
@@ -167,7 +173,11 @@ public final class MainActivity extends Activity implements Engine.Listener {
         listMax = LIST_PART;
         tab = t;
         // The Start mode follows the Click, Sequence and Macro tabs (like the Windows app). Settings keeps it.
-        if (t != TAB_SETTINGS && !(ClickService.instance != null && ClickService.instance.engine.running)) { s.mode = t; s.save(this); }
+        if (t != TAB_SETTINGS && !busy()) {
+            s.mode = t;
+            s.save(this);
+            if (ClickService.instance != null) ClickService.instance.updatePanel();
+        }
         showPage();
         refreshStart();
     }
@@ -208,9 +218,9 @@ public final class MainActivity extends Activity implements Engine.Listener {
     private void refreshStart() {
         if (startBtn == null) return;
         ClickService svc = ClickService.instance;
-        boolean running = svc != null && svc.engine.running;
+        boolean running = busy();
         String mode = TAB_NAMES[s.mode];
-        startBtn.setText(running ? "■  Stop  ·  " + svc.engine.status.replace("\n", " · ") : "▶  Start " + mode);
+        startBtn.setText(running ? "■  Stop  ·  " + (svc.engine.running ? svc.engine.status.replace("\n", " · ") : "Starting") : "▶  Start " + mode);
         if (startBtn == styled && running == styledRunning) return;   // only the text changes during a run
         styled = startBtn; styledRunning = running;
         startBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, running ? 17 : 20);
@@ -228,7 +238,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
             scroll.post(() -> scroll.smoothScrollTo(0, 0));
             return;
         }
-        if (svc.engine.running) { svc.stopRun(); refreshStart(); return; }
+        if (svc.busy()) { svc.stopRun(); refreshStart(); return; }
         String err = check(s.mode);
         if (err != null) { Toast.makeText(this, err, Toast.LENGTH_LONG).show(); return; }
         s.save(this);
@@ -299,7 +309,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
             Toast.makeText(this, "Turn on Autoclicker in Accessibility first.", Toast.LENGTH_LONG).show();
             return false;
         }
-        if (ClickService.instance.engine.running) ClickService.instance.stopRun();
+        if (busy()) ClickService.instance.stopRun();
         s.save(this);
         moveTaskToBack(true);
         return true;
@@ -735,7 +745,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         ed.addView(Ui.buttonRow(this,
                 Ui.button(this, "↑ Up", v -> { moveItem(s.spots, i, -1); openSpot = Math.max(0, i - 1); keepScrollAndShow(); }),
                 Ui.button(this, "↓ Down", v -> { moveItem(s.spots, i, 1); openSpot = Math.min(s.spots.size() - 1, i + 1); keepScrollAndShow(); }),
-                Ui.dangerButton(this, "Delete", v -> { s.spots.remove(i); openSpot = -1; keepScrollAndShow(); })), Ui.gapTop(8));
+                Ui.dangerButton(this, "Delete", v -> { s.spots.remove(p); openSpot = -1; keepScrollAndShow(); })), Ui.gapTop(8));
         return ed;
     }
 
@@ -1372,7 +1382,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
                 if (updateBtn != null) updateBtn.setText("Update now");
                 return;
             }
-            if (ClickService.instance != null && ClickService.instance.engine.running) ClickService.instance.stopRun();
+            if (busy()) ClickService.instance.stopRun();
             s.save(this);
             String e = Updater.install(this, apk);
             if (e != null) Toast.makeText(this, e, Toast.LENGTH_LONG).show();

@@ -278,7 +278,10 @@ final class Store {
         Store s = new Store();
         String json = prefs(c).getString("data", null);
         if (json != null) {
-            try { s.read(new JSONObject(json)); } catch (Exception e) { s = new Store(); }
+            try { s.read(new JSONObject(json)); } catch (Exception e) {
+                s = new Store();
+                prefs(c).edit().putString("data_unreadable", json).apply();   // nothing is lost for good: the next save writes over the other one
+            }
         }
         s.macro();
         s.seq();
