@@ -322,6 +322,7 @@ namespace AC
         bool rehearseNext, rehearsing;                     // Sequence: go through it without clicking (the next run / this run)
         List<ClickPoint> ranPoints;                        // Sequence: the points as they were in the last run, for its report
         string ranSeq = "";
+        SeqMore ranMore;
         bool ranRehearsed;
         MacroStep testStepOverride;          // "Test this step"
         InfoLabel bgInfo;
@@ -470,7 +471,7 @@ namespace AC
                 if (stepCap != null) { BeginInvoke(new Action(() => StepCapKey(vk, true))); return; }
                 if (picKeyCap != null) { BeginInvoke(new Action(() => { var c = picKeyCap; if (c != null) c(vk); })); return; }
                 if (capturing != null) { BeginInvoke(new Action(() => FinishCapture(vk))); return; }
-                if (vk != cfg.HkStart && vk != cfg.HkFixed && vk != cfg.HkAdd && vk != cfg.HkPause && vk != cfg.HkRecord && vk != cfg.HkSession && vk != cfg.HkPicture && Array.IndexOf(cfg.SlotKeys, vk) < 0) return;
+                if (vk != cfg.HkStart && vk != cfg.HkFixed && vk != cfg.HkAdd && vk != cfg.HkPause && vk != cfg.HkRecord && vk != cfg.HkSession && vk != cfg.HkPicture && Array.IndexOf(cfg.SlotKeys, vk) < 0 && !IsComboKey(vk)) return;
                 BeginInvoke(new Action(() => OnHotkey(vk)));
             };
             keys.KeyReleased += vk =>
@@ -1880,6 +1881,7 @@ namespace AC
                 if (kc != kcSession && cfg.HkSession == vk) cfg.HkSession = 0;
                 if (kc != kcPic && cfg.HkPicture == vk) cfg.HkPicture = 0;
                 for (int k = 0; k < Settings.SlotCount; k++) if (k != slotIdx && cfg.SlotKeys[k] == vk) cfg.SlotKeys[k] = 0;
+                foreach (var q in AllSeqs()) if (q.More.Key == vk) q.More.Key = 0;   // a combo's key
             }
             if (slotIdx >= 0) cfg.SlotKeys[slotIdx] = vk;
             else if (kc == kcRecord) cfg.HkRecord = vk;
@@ -2487,7 +2489,7 @@ namespace AC
         string SeqLine()
         {
             int n = SeqModel.PointCount(cfg.Points), off = cfg.Points.Count(p => !p.IsGroup && p.Off);
-            return n + (n == 1 ? " point" : " points") + (off > 0 ? ", " + off + " off" : "") + ", " + OrderNames[Math.Max(0, Math.Min(3, cfg.SeqOrder))].ToLowerInvariant()
+            return n + (n == 1 ? " point" : " points") + (off > 0 ? ", " + off + " off" : "") + ", " + (OnBeat ? "on the beat" : OrderNames[Math.Max(0, Math.Min(3, cfg.SeqOrder))].ToLowerInvariant())
                 + (Math.Abs(cfg.SeqSpeed - 1) > 0.01 ? ", " + SpeedText(cfg.SeqSpeed) : "");
         }
 
@@ -5516,6 +5518,8 @@ namespace AC
             var testStep = testStepOverride;
             string goTo = goOverride;   // the map's "Take me there"
             goOverride = null;
+            var combo = comboNext;      // a sequence played once by its own key
+            comboNext = null;
             int slot = testStep != null ? -1 : slotOverride;
             startStepOverride = -1;
             testStepOverride = null;
@@ -5524,7 +5528,7 @@ namespace AC
             CancelStepCapture();
             CollectSettings();
             if (!RebaseSpots(true)) return;
-            bool macro = cfg.Mode == 4 || slot >= 0;
+            bool macro = combo == null && (cfg.Mode == 4 || slot >= 0);
             if (macro && slot < 0) slot = cfg.CurSlot;
             var macroSteps = testStep != null ? new List<MacroStep> { testStep } : macro ? cfg.Slots[slot] : cfg.Steps;
             if (goTo != null && macro && testStep == null)
@@ -5578,7 +5582,7 @@ namespace AC
                     return;
                 }
             }
-            if (!macro && testStep == null && cfg.Mode < 2)
+            if (!macro && combo == null && testStep == null && cfg.Mode < 2)
             {
                 string wrong = ClickProblem();
                 if (wrong != null)
@@ -5593,14 +5597,22 @@ namespace AC
             seqTestOverride = -1; seqStartOverride = -1;
             bool rehearse = rehearseNext && cfg.Mode == 2 && !macro;
             rehearseNext = false;
-            if (cfg.Mode == 2 && !macro && seqTest < 0 && SeqModel.PointCount(cfg.Points) > 0 && SeqModel.Blocks(cfg.Points).All(b => b.Items.Count == 0))
+            bool seqRun = cfg.Mode == 2 && !macro && combo == null;
+            if (seqRun && seqTest < 0 && OnBeat && !playIn && !Beats.Lanes(cfg.Points).Any(i => SeqModel.Plays(cfg.Points, i) && cfg.SeqMore.Song.Any(c => Beats.Any(cfg.Points[i].Beat, c - 'A', cfg.SeqMore.Steps))) && Beats.Lanes(cfg.Points).Any(i => SeqModel.Plays(cfg.Points, i)))
+            {
+                Flash("The beat grid is empty. Put your points on it: click its picture in the Sequence tab.", 5000);
+                if (Visible) SelectTab(1);
+                else TrayNote("The beat grid is empty", "Open " + AppInfo.Name + " and put your points on the grid in the Sequence tab.");
+                return;
+            }
+            if (seqRun && seqTest < 0 && SeqModel.PointCount(cfg.Points) > 0 && SeqModel.Blocks(cfg.Points).All(b => b.Items.Count == 0))
             {
                 Flash("Every point is turned off. Turn one on in the Sequence tab.");
                 if (Visible) SelectTab(1);
                 else TrayNote("Every point is off", "Open " + AppInfo.Name + " and turn a point on in the Sequence tab.");
                 return;
             }
-            if (cfg.Mode == 2 && !macro && SeqModel.PointCount(cfg.Points) == 0)
+            if (seqRun && SeqModel.PointCount(cfg.Points) == 0)
             {
                 Flash("Add some points first (Add points or F8)");
                 if (Visible) SelectTab(1);
@@ -5608,7 +5620,7 @@ namespace AC
                 return;
             }
             List<Template> active = null;
-            if (cfg.Mode == 3 && !macro)
+            if (cfg.Mode == 3 && !macro && combo == null)
             {
                 RefreshTargets();
                 active = targets.Where(ActiveForSearch).ToList();
@@ -5660,13 +5672,14 @@ namespace AC
             foreach (var t in targets) { t.AnySize = cfg.Opt(t.Name).AnySize; if (!stepImages.ContainsKey(t.Name)) stepImages[t.Name] = t; }
             var job = new ClickJob
             {
-                Mode = testStep != null || macro ? 4 : cfg.Mode,
+                Mode = combo != null ? 2 : testStep != null || macro ? 4 : cfg.Mode,
                 X = cfg.X,
                 Y = cfg.Y,
                 Button = cfg.Button,
                 Seq = SeqModel.Blocks(cfg.Points, seqTest),
                 SeqOrder = cfg.SeqOrder,
                 SeqSpeed = cfg.SeqSpeed,
+                SeqMore = cfg.SeqMore.Clone(),
                 SeqStart = seqStart,
                 SeqTest = seqTest >= 0,
                 SeqGapMs = cfg.SeqGapMs,
@@ -5723,6 +5736,18 @@ namespace AC
                 BreakForMs = cfg.BreakOn && testStep == null ? (int)(cfg.BreakForMin * 60000) : 0,
                 PauseOnTouch = cfg.PauseOnTouch && testStep == null && !debug   // step by step: you use the mouse to press Next
             };
+            comboRun = combo == null ? null : combo.Name;
+            if (combo != null)
+            {
+                // the whole sequence as one point, once
+                var one = new SeqBlock();
+                one.Items.Add(SeqModel.Nested(combo));
+                job.Seq = new List<SeqBlock> { one };
+                job.SeqOrder = 0; job.SeqGapMs = 0; job.SeqStart = -1; job.SeqTest = false;
+                job.SeqSpeed = combo.Speed;
+                job.SeqMore = new SeqMore { Smart = combo.More.Smart };
+                job.MaxRounds = 1; job.MaxClicks = 0; job.StartDelayMs = 0;
+            }
             rehearsing = rehearse;
             if (rehearse)
             {
@@ -5734,7 +5759,7 @@ namespace AC
                 job.PauseAway = job.PauseOnTouch = job.StopGameClosed = false;
                 job.BreakEveryMs = 0;
             }
-            if (job.Mode == 2) { ranPoints = cfg.Points.Select(p => p.Clone()).ToList(); ranSeq = cfg.SeqName; ranRehearsed = rehearse; }
+            if (job.Mode == 2 && combo == null) { ranMore = cfg.SeqMore.Clone(); ranPoints = cfg.Points.Select(p => p.Clone()).ToList(); ranSeq = cfg.SeqName; ranRehearsed = rehearse; }
             runAlone = alone;
             var pausePoints = job.Mode == 4 && testStep == null && !alone ? FlowPausesFor(slot) : new List<int>();
             ClickEngine.SetPausePoints(pausePoints);
@@ -5745,7 +5770,7 @@ namespace AC
             runMacro = job.Mode == 4;
             runStarted = DateTime.Now;
             runIsTest = testStep != null || goTo != null;
-            runWhat = testStep != null ? "Test step" : goTo == TestTheMap ? "Test the ways" : goTo != null ? "Go to " + goTo : macro ? cfg.SlotNames[slot] : AreaMode ? "Area"
+            runWhat = combo != null ? "Combo " + combo.Name : testStep != null ? "Test step" : goTo == TestTheMap ? "Test the ways" : goTo != null ? "Go to " + goTo : macro ? cfg.SlotNames[slot] : AreaMode ? "Area"
                     : new[] { "Follow mouse", "Fixed spot", "Sequence", "Find image", "Macro" }[Math.Max(0, Math.Min(4, cfg.Mode))];
             runSlot = testStep != null ? cfg.CurSlot : macro ? slot : -1;
             if (macro && testStep == null) KeepVersions(slot);
@@ -5757,7 +5782,7 @@ namespace AC
             Log.Info("Run started: mode " + job.Mode + (job.Mode == 4 ? ", " + job.Steps.Length + " steps" + (startStep > 0 ? " from step " + (startStep + 1) : "") + (testStep != null ? " (test)" : "") : ""));
             rescueOnceNext = false;
             ClickEngine.Start(job);
-            if (cfg.HideWhileClicking && Visible && !rehearse) HideToTray();
+            if (cfg.HideWhileClicking && Visible && !rehearse && combo == null) HideToTray();
             Tick();
         }
 
@@ -5932,6 +5957,7 @@ namespace AC
                     if (run) ClickEngine.Stop();
                     else { slotOverride = si; StartClicking(0); }
                 }
+                else ComboKey(vk);
             }
             Tick();
         }
@@ -5993,7 +6019,8 @@ namespace AC
             bool running = ClickEngine.IsRunning;
             int wait = ClickEngine.MsUntilStart;
             long n = ClickEngine.Clicks;
-            bool seq = segMode.SelectedIndex == 2 && !(running && runMacro);
+            BeatTick(running);
+            bool seq = segMode.SelectedIndex == 2 && !(running && (runMacro || comboRun != null));
 
             // image found: ping
             long fnd = ClickEngine.Finds;
@@ -6120,6 +6147,13 @@ namespace AC
                     int cp = Math.Max(0, ClickEngine.CurrentPoint);
                     status = RunLabel() + "Step " + (cp + 1) + " of " + runStepCount + RunNote(cp) + "  ·  round " + (ClickEngine.Rounds + 1)
                            + (ClickEngine.VarsText.Length > 0 ? "  ·  " + ClickEngine.VarsText : "");
+                }
+                else if (comboRun != null) status = "Playing the combo \"" + comboRun + "\"";
+                else if (seq && ClickEngine.ComboName != null) status = "Combo \"" + ClickEngine.ComboName + "\", then on with the sequence";
+                else if (seq && ClickEngine.Beat != null)
+                {
+                    var bn = ClickEngine.Beat;
+                    status = (playIn ? "Playing in: pattern " : rehearsing ? "Rehearsing, no clicks: pattern " : "On the beat: pattern ") + (char)('A' + bn.Pattern) + ", step " + (bn.Step + 1) + "  ·  round " + (ClickEngine.Rounds + 1) + (cfg.LimitOn ? " of " + Num(cfg.Limit, "#,##0") : "");
                 }
                 else if (seq)
                 {

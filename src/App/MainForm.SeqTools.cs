@@ -279,7 +279,7 @@ namespace AC
             long rounds = ClickEngine.Rounds;
             string head = rounds.ToString("#,##0", CultureInfo.CurrentCulture) + (rounds == 1 ? " round in " : " rounds in ") + SeqModel.Duration(ClickEngine.RunMs)
                         + (rounds > 0 ? ", about " + SeqModel.Duration((double)ClickEngine.RunMs / rounds) + " each" : "") + (same ? "" : "  ·  you changed the sequence since");
-            using (var f = new SeqReportForm((ranRehearsed ? "Last rehearsal: " : "Last run: ") + ranSeq, ranPoints, stats, rounds, head))
+            using (var f = new SeqReportForm((ranRehearsed ? "Last rehearsal: " : "Last run: ") + ranSeq, ranPoints, stats, rounds, head, ranMore))
             {
                 f.GoTo = i => { if (same) FindPoints(new[] { i }); else Flash("The sequence changed since that run"); };
                 f.UseNewSpots = rows =>
@@ -406,6 +406,7 @@ namespace AC
         void UpdateTimeline()
         {
             if (bigMap == null || bigMap.IsDisposed || bigMap.Timeline.Dragging) return;
+            if (OnBeat) return;
             bigMap.Timeline.Locked = ClickEngine.IsRunning;
             bigMap.Timeline.Set(cfg.Points, IntervalMs(), cfg.SeqGapMs, cfg.SeqSpeed);
             bigMap.FitTimeline();

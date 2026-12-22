@@ -184,6 +184,14 @@ namespace AC
         /// <summary>Holding makes sense for it: a click or a key stays down, a drag takes that long.</summary>
         public static bool CanHold(ClickPoint p) { return p.Kind <= 2; }
 
+        /// <summary>The step of the song a moment is closest to, while it plays (the last half of a step belongs to the next one).</summary>
+        public static void Nearest(SeqMore m, BeatNow now, int tick, out int bar, out int step)
+        {
+            int k = (int)Math.Floor((tick - now.At) / Math.Max(1, now.StepMs) + 0.5), all = m.Song.Length * m.Steps;
+            int at = ((now.Bar * m.Steps + now.Step + k) % all + all) % all;
+            bar = at / m.Steps; step = at % m.Steps;
+        }
+
         public static double SongMs(SeqMore m, double speed) { return m.Song.Length * m.Steps * m.StepMs / Math.Max(0.05, speed); }
 
         /// <summary>Beats a minute, with four steps to a beat.</summary>

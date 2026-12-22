@@ -105,7 +105,7 @@ namespace AC
         /// <summary>Put these rows on the spots where their pictures were found.</summary>
         public Action<List<int>> UseNewSpots;
 
-        public SeqReportForm(string title, List<ClickPoint> pts, Dictionary<int, SeqStat> stats, long rounds, string head)
+        public SeqReportForm(string title, List<ClickPoint> pts, Dictionary<int, SeqStat> stats, long rounds, string head, SeqMore more = null)
         {
             Text = "Report of the last run";
             Icon = Theme.AppIcon();
@@ -120,7 +120,7 @@ namespace AC
             Put(new TextLabel { TextFont = Theme.F(14.5f, true), Text = title, Align = StringAlignment.Near }, 24, 18, W - 48, 26);
             Put(new TextLabel { Text = head, TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near }, 24, 44, W - 48, 22);
 
-            var tips = SeqInsight.Of(pts, stats, rounds);
+            var tips = SeqInsight.Of(pts, stats, rounds, more);
             Put(new TextLabel { Text = "WORTH KNOWING" + (tips.Count > 0 ? "  \u00b7  click one to go to it" : ""), TextFont = Theme.F(10.5f, true), Color = Theme.Muted, Align = StringAlignment.Near }, 24, 78, W - 48, 20);
             var what = Put(new TableView { EmptyText = "Every point did what it should. Nothing to fix." }, 24, 100, W - 48, 150);
             what.Columns.Add(new TableView.Column { Title = "What happened", Weight = 1, Text = o => ((SeqInsight)o).Text, Key = o => tips.IndexOf((SeqInsight)o) });
@@ -144,6 +144,8 @@ namespace AC
             t.Columns.Add(new TableView.Column { Title = "Played", Weight = 0.65f, Align = StringAlignment.Far, Text = o => ((Line)o).S.Plays.ToString("#,##0", cc), Key = o => ((Line)o).S.Plays });
             t.Columns.Add(new TableView.Column { Title = "Left out", Weight = 0.65f, Align = StringAlignment.Far, Text = o => n(((Line)o).S.Skips), Key = o => ((Line)o).S.Skips });
             t.Columns.Add(new TableView.Column { Title = "Missed", Weight = 0.65f, Align = StringAlignment.Far, Text = o => n(((Line)o).S.Misses), Key = o => ((Line)o).S.Misses });
+            if (more != null && more.Beat) t.Columns.Add(new TableView.Column { Title = "Too late", Weight = 0.65f, Align = StringAlignment.Far, Text = o => n(((Line)o).S.Late), Key = o => ((Line)o).S.Late });
+            else if (more != null && more.Smart) t.Columns.Add(new TableView.Column { Title = "Saved", Weight = 0.75f, Align = StringAlignment.Far, Text = o => ((Line)o).S.SavedMs < 5 ? "" : SeqModel.Duration(((Line)o).S.SavedMs), Key = o => ((Line)o).S.SavedMs });
             t.Columns.Add(new TableView.Column { Title = "Waited for it", Weight = 0.95f, Align = StringAlignment.Far, Text = o => Waited(((Line)o).S), Key = o => ((Line)o).S.WaitedMs });
             t.Columns.Add(new TableView.Column { Title = "Of the time", Weight = 0.95f, Align = StringAlignment.Far, Text = o => ((Line)o).Beside ? "alongside" : ((Line)o).Share < 0 ? "" : (((Line)o).Share * 100).ToString("0", cc) + "%", Key = o => ((Line)o).Share });
             t.SetRows(lines.Cast<object>());

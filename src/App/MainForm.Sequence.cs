@@ -21,7 +21,7 @@ namespace AC
         Segmented segOrder;
         bool recPoints, syncingRounds;
 
-        static readonly string[] OrderNames = { "In order", "Shuffle", "Ping-pong", "Reverse" };
+        static readonly string[] OrderNames = { "In order", "Shuffle", "Ping-pong", "Reverse", "Beat" };
         static readonly double[] SeqSpeeds = { 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4 };
 
         static string SpeedText(double v) { return v.ToString("0.##", CultureInfo.CurrentCulture) + "x"; }
@@ -56,6 +56,9 @@ namespace AC
             tips.SetToolTip(pointMap, "Your screens and points, zoomed to where your points are. Click to open the big editor.");
             pointMap.PointsClicked += FindPoints;
             pointMap.OpenBig += OpenBigMap;
+            miniBeat = card.Add(new BeatGrid { Small = true, Visible = false }, 16, 84, 168, 98);
+            tips.SetToolTip(miniBeat, "The beat grid: a line for every point, a box for every step. Click to change it in the big editor.");
+            miniBeat.OpenBig += () => OpenBigMap(RectangleF.Empty);
             var lblRounds = card.Add(new TextLabel { Text = "Rounds", IsLink = true }, 194, 84, 62, 30);
             stepRounds = card.Add(new Stepper(), 258, 84, 148, 30);
             tglRounds = card.Add(new ToggleSwitch(), 412, 87, 44, 24);
@@ -67,9 +70,10 @@ namespace AC
             btnSeqSpeed = card.Add(new PillButton { Text = "1x" }, 384, 118, 72, 30);
             btnSeqSpeed.FontPx = 12f;
             tips.SetToolTip(btnSeqSpeed, "Speed of the whole sequence: 2x halves every wait, 0.5x doubles them. Your waits stay as they are.");
-            segOrder = card.Add(new Segmented(OrderNames) { FontPx = 11f }, 194, 152, 262, 30);
+            segOrder = card.Add(new Segmented(OrderNames) { FontPx = 10.5f, Weights = new[] { 1f, 0.95f, 1.2f, 1f, 0.75f } }, 194, 152, 262, 30);
             segOrder.Tooltips = new[] { "Plays the points top to bottom", "A new random order every round (a group keeps its own order)",
-                                        "Top to bottom, then bottom to top, and again", "Bottom to top" };
+                                        "Top to bottom, then bottom to top, and again", "Bottom to top",
+                                        "On a beat grid, like a drum machine: every point has a line, and you pick the steps it plays on" };
             stepRounds.Decimals = 0;
             stepRounds.SetRange(1, 10000000);
             stepRounds.StepFn = v => v < 10 ? 1 : v < 100 ? 10 : v < 1000 ? 100 : 1000;
@@ -92,6 +96,8 @@ namespace AC
             segOrder.Changed += (s, e) =>
             {
                 if (applying) return;
+                if (segOrder.SelectedIndex == 4) { SetBeat(true); return; }
+                SetBeat(false, false);
                 cfg.SeqOrder = segOrder.SelectedIndex;
                 cfg.SeqShuffle = cfg.SeqOrder == 1;
                 cfg.Save();
@@ -107,8 +113,8 @@ namespace AC
             cap("#", 8, 24, StringAlignment.Center);
             cap("NAME", 44, 80, StringAlignment.Near);
             cap("DOES", rw - 296 + 4, 96, StringAlignment.Near);
-            cap("TIMES", rw - 192, 42, StringAlignment.Center);
-            cap("WAIT (MS)", rw - 148, 82, StringAlignment.Center);
+            capTimes = cap("TIMES", rw - 192, 42, StringAlignment.Center);
+            capWait = cap("WAIT (MS)", rw - 148, 82, StringAlignment.Center);
             cap("ON", rw - 64, 36, StringAlignment.Center);
 
             pointList = card.Add(new ScrollList
@@ -157,7 +163,7 @@ namespace AC
             bool was = applying;
             applying = true;
             stepSeqGap.Value = cfg.SeqGapMs;
-            segOrder.SelectedIndex = Math.Max(0, Math.Min(3, cfg.SeqOrder));
+            segOrder.SelectedIndex = OnBeat ? 4 : Math.Max(0, Math.Min(3, cfg.SeqOrder));
             applying = was;
             ShowSpeed();
             SyncRounds();
@@ -167,8 +173,9 @@ namespace AC
         void ShowSpeed()
         {
             if (btnSeqSpeed == null) return;
-            btnSeqSpeed.Text = SpeedText(cfg.SeqSpeed);
-            btnSeqSpeed.Primary = Math.Abs(cfg.SeqSpeed - 1) > 0.001;
+            btnSeqSpeed.Text = SpeedText(cfg.SeqSpeed) + (cfg.SeqMore.Smart ? " smart" : "");
+            btnSeqSpeed.FontPx = cfg.SeqMore.Smart ? 11f : 12f;
+            btnSeqSpeed.Primary = Math.Abs(cfg.SeqSpeed - 1) > 0.001 || cfg.SeqMore.Smart;
             btnSeqSpeed.Invalidate();
         }
 
@@ -189,6 +196,8 @@ namespace AC
                 if (!double.TryParse(t.Trim().TrimEnd('x', 'X').Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out d) || d <= 0) { Flash("Type a number like 1.5"); return; }
                 SetSeqSpeed(Math.Max(0.1, Math.Min(10, d)));
             });
+            m.Items.Add(new ToolStripSeparator());
+            AddItem(m, Mark(cfg.SeqMore.Smart) + "Smart waits: go on as soon as the next button shows up", ToggleSmart, !OnBeat);
             m.Show(btnSeqSpeed, new Point(0, btnSeqSpeed.Height));
         }
 
@@ -221,6 +230,7 @@ namespace AC
             {
                 var p = pts[i];
                 var row = new PointRow(i, nums[i], p);
+                if (OnBeat && !p.IsGroup && SeqInsight.When(pts, i) == 0) row.OnBeat = cfg.SeqMore;
                 if (p.IsGroup)
                 {
                     rail = GroupColor(++groupNo);
@@ -282,6 +292,7 @@ namespace AC
             seqPicker.Set(Math.Max(1, all.IndexOf(cfg.SeqName) + 1), cfg.SeqName, SeqSummary());
             pointMap.Shuffle = cfg.SeqOrder == 1;
             pointMap.SetPoints(pts);
+            ShowBeat();
             if (bigMap != null && !bigMap.IsDisposed)
             {
                 bigMap.Map.Shuffle = cfg.SeqOrder == 1;
@@ -298,7 +309,7 @@ namespace AC
             var pts = cfg.Points;
             int n = SeqModel.PointCount(pts);
             if (n == 0) return "No points yet";
-            double ms = SeqModel.RoundMs(pts, IntervalMs(), cfg.SeqGapMs, cfg.SeqSpeed);
+            double ms = SeqModel.RoundMs(pts, IntervalMs(), cfg.SeqGapMs, cfg.SeqSpeed, cfg.SeqMore);
             return n + (n == 1 ? " point" : " points") + " · " + SeqModel.Duration(ms);
         }
 
@@ -327,7 +338,7 @@ namespace AC
             foreach (var list in PointLists())
             {
                 foreach (PointRow r in list.Rows) r.Active = r.Index == lit || Array.IndexOf(beside, r.Index) >= 0;
-                if (lit >= 0 && (list != pointList || pages[TabSequence].Visible)) list.ScrollTo(lit);
+                if (lit >= 0 && ClickEngine.Beat == null && (list != pointList || pages[TabSequence].Visible)) list.ScrollTo(lit);   // on the beat it would jump all the time
             }
             if (pointMap != null) SetMapHighlight(active);
         }
@@ -352,13 +363,17 @@ namespace AC
             if (bigMap != null && !bigMap.IsDisposed) bigMap.Timeline.Live(ClickEngine.CurrentPoint, ClickEngine.SideRows);
             long rounds = ClickEngine.Rounds;
             long ms = ClickEngine.RunMs;
-            double est = SeqModel.RoundMs(cfg.Points, IntervalMs(), cfg.SeqGapMs, cfg.SeqSpeed);
+            double est = SeqModel.RoundMs(cfg.Points, IntervalMs(), cfg.SeqGapMs, cfg.SeqSpeed, cfg.SeqMore);
             double avg = rounds > 0 ? (double)ms / rounds : est;
             long limit = cfg.LimitOn ? (long)cfg.Limit : 0;
             int total = Math.Max(1, SeqModel.PointCount(cfg.Points));
             double inRound = Math.Min(0.99, (SeqPointNo(ClickEngine.CurrentPoint) - 1) / (double)total);
+            var beatAt = ClickEngine.Beat;
+            if (beatAt != null) inRound = Math.Min(0.99, (beatAt.Bar + beatAt.Step / (double)cfg.SeqMore.Steps) / cfg.SeqMore.Song.Length);
             string text = (rehearsing ? "Rehearsing, nothing is clicked · " : "") + "Round " + (rounds + 1).ToString("#,##0", CultureInfo.CurrentCulture) + (limit > 0 ? " of " + limit.ToString("#,##0", CultureInfo.CurrentCulture) : "")
                         + " · " + SeqModel.Duration(avg) + " a round";
+            if (ClickEngine.SavedMs >= 1000) text += " · " + SeqModel.Duration(ClickEngine.SavedMs) + " saved";
+            if (ClickEngine.ComboName != null) text += " · combo " + ClickEngine.ComboName;
             if (limit > 0) text += " · " + SeqModel.Duration(Math.Max(0, (limit - rounds - inRound) * avg)) + " left";
             float prog = limit > 0 ? (float)Math.Min(1, (rounds + inRound) / limit) : (float)inRound;
             if (text != seqLiveText)
@@ -421,11 +436,27 @@ namespace AC
             ed.BtnMore.Pressed += (s, e) => ShowSeqMoreMenu(ed.BtnMore);
             ed.Timeline.RowClicked += i => FindPoints(new[] { i });
             ed.Timeline.WaitChanged += SetWaitFromTimeline;
+            ed.Mode.Changed += (s, e) =>
+            {
+                if (applying) return;
+                SetBeat(ed.Mode.SelectedIndex == 1);
+                ShowOrder();   // while it runs it stays as it was
+            };
+            var bp = ed.Beat;
+            bp.Grid.LaneChanged += (row, text) => BeatChanged();
+            bp.Grid.RowClicked += i => FindPoints(new[] { i });
+            bp.Grid.RowSwitched += i => { cfg.Points[i].Off = !cfg.Points[i].Off; foreach (var list in PointLists()) foreach (PointRow r in list.Rows) r.Invalidate(); BeatChanged(); };
+            bp.Grid.LaneMenu += (row, at) => ShowFillMenu(bp.Grid, row, at);
+            bp.MoreChanged += ChangeMore;
+            bp.BtnFill.Pressed += (s, e) => ShowFillMenu(bp.BtnFill, bp.Grid.CurRow, new Point(0, bp.BtnFill.Height));
+            bp.BtnPlayIn.Pressed += (s, e) => StartPlayIn();
+            ed.PlayKey = PlayInKey;
             ed.BtnRehearse.Pressed += (s, e) => { Rehearse(); };
             ed.BtnReport.Pressed += (s, e) => ShowSeqReport();
             ed.BtnRecipes.Pressed += (s, e) => ShowRecipes();
             ed.KeyCommand += k => { if (!ClickEngine.IsRunning && !recording) SeqKey(k, ed.List); };
-            ed.FormClosed += (s, e) => { var f = bigMap; bigMap = null; if (f != null) f.Dispose(); };
+            ed.FormClosed += (s, e) => { if (playIn && ClickEngine.IsRunning) ClickEngine.Stop(); var f = bigMap; bigMap = null; if (f != null) f.Dispose(); };
+            ed.ShowBeat(OnBeat);
             ed.Start(area);
             UpdatePointsInfo();
             UpdateSeqButtons();
@@ -492,6 +523,7 @@ namespace AC
                 case "options": OpenPointOptions(row); return;
                 case "style": if (row.P.IsGroup) ShowGroupMenu(row); else ShowPointClickMenu(row); return;
                 case "times": ShowPointTimesMenu(row); return;
+                case "beat": OpenBigMap(RectangleF.Empty); return;
                 case "menu": if (row.P.IsGroup) ShowGroupMenu(row); else ShowPointMenu(row); return;
             }
         }
@@ -932,16 +964,16 @@ namespace AC
             if (!ReferenceEquals(cfg.Points, seqLastList) || cfg.SeqName != seqLastName)
             {
                 seqLastList = cfg.Points; seqLastName = cfg.SeqName;
-                seqLastText = Settings.PointsText(cfg.Points);
+                seqLastText = SeqUndoText();
                 seqUndo.Clear(); seqRedo.Clear();
                 UpdateSeqButtons();
                 return;
             }
             int now = Environment.TickCount;
             if (now - seqLastCheck < 250) return;
-            if (bigMap != null && !bigMap.IsDisposed && bigMap.Map.Dragging) return;
+            if (bigMap != null && !bigMap.IsDisposed && (bigMap.Map.Dragging || bigMap.Beat.Grid.Dragging)) return;
             seqLastCheck = now;
-            string text = Settings.PointsText(cfg.Points);
+            string text = SeqUndoText();
             if (text == seqLastText) return;
             if (!(seqUndo.Count > 0 && now - seqLastPush < 700))
             {
@@ -979,12 +1011,19 @@ namespace AC
         /// <summary>Takes in a change made just now (before undo looks at the list).</summary>
         void TrackNow() { seqLastCheck = 0; seqLastPush = 0; TrackSeqUndo(); }
 
+        /// <summary>What undo keeps: how it plays on the grid (its key isn't part of it), and the points.</summary>
+        string SeqUndoText() { var m = cfg.SeqMore.Clone(); m.Key = 0; return m.Save() + "\n" + Settings.PointsText(cfg.Points); }
+
         void ApplySeqText(string text)
         {
-            var pts = Settings.ParsePoints(text);
+            int nl = text.IndexOf('\n'), key = cfg.SeqMore.Key;
+            var pts = Settings.ParsePoints(text.Substring(nl + 1));
+            cfg.SeqMore = SeqMore.Parse(text.Substring(0, nl));
+            cfg.SeqMore.Key = key;
+            ShowOrder(); ShowSpeed();
             cfg.Points.Clear();
             cfg.Points.AddRange(pts);
-            seqLastText = Settings.PointsText(cfg.Points);
+            seqLastText = SeqUndoText();
             RebuildPoints();
             CollectSettings();
             cfg.Save();
@@ -1025,17 +1064,19 @@ namespace AC
         {
             if (ClickEngine.IsRunning || recording) return;
             var m = DarkMenu();
-            var entries = cfg.SeqLib.Select((q, k) => new { Name = q.Name, Count = SeqModel.PointCount(q.Points), Lib = k })
-                .Concat(new[] { new { Name = cfg.SeqName, Count = SeqModel.PointCount(cfg.Points), Lib = -1 } })
+            var entries = cfg.SeqLib.Select((q, k) => new { Name = q.Name, Count = SeqModel.PointCount(q.Points), Lib = k, Key = q.More.Key })
+                .Concat(new[] { new { Name = cfg.SeqName, Count = SeqModel.PointCount(cfg.Points), Lib = -1, Key = cfg.SeqMore.Key } })
                 .OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             foreach (var e in entries)
             {
                 int lib = e.Lib;
-                AddItem(m, Mark(lib < 0) + e.Name + "   (" + e.Count + (e.Count == 1 ? " point)" : " points)"), () => { if (lib >= 0) SwitchSeq(lib); }, true, lib < 0);
+                AddItem(m, Mark(lib < 0) + e.Name + "   (" + e.Count + (e.Count == 1 ? " point)" : " points)") + (e.Key != 0 ? "   key " + Settings.KeyName(e.Key) : ""), () => { if (lib >= 0) SwitchSeq(lib); }, true, lib < 0);
             }
             m.Items.Add(new ToolStripSeparator());
             AddItem(m, "New empty sequence...", () => NewSeq(false), cfg.SeqLib.Count < 50);
             AddItem(m, "Save a copy as...", () => NewSeq(true), cfg.SeqLib.Count < 50);
+            AddItem(m, cfg.SeqMore.Key == 0 ? "Give it a key (plays it once, any time)..." : "Change its key (" + Settings.KeyName(cfg.SeqMore.Key) + ")...", () => AskComboKey(cfg.SeqName));
+            if (cfg.SeqMore.Key != 0) AddItem(m, "Take its key away", () => DropComboKey(cfg.SeqName));
             AddItem(m, "Rename this sequence...", RenameSeq);
             AddItem(m, "Delete this sequence", DeleteSeq, cfg.SeqLib.Count > 0);
             m.Show(at, new Point(0, at.Height));
@@ -1044,13 +1085,13 @@ namespace AC
         /// <summary>A sequence by its name, for points that play another one. The one you're editing counts too.</summary>
         SavedSeq FindSeq(string name)
         {
-            if (name == cfg.SeqName) return new SavedSeq { Name = cfg.SeqName, Points = cfg.Points, GapMs = cfg.SeqGapMs, Order = cfg.SeqOrder, Speed = cfg.SeqSpeed };
+            if (name == cfg.SeqName) return new SavedSeq { Name = cfg.SeqName, Points = cfg.Points, GapMs = cfg.SeqGapMs, Order = cfg.SeqOrder, Speed = cfg.SeqSpeed, More = cfg.SeqMore };
             return cfg.SeqLib.FirstOrDefault(q => q.Name == name);
         }
 
         SavedSeq CurrentSeq()
         {
-            return new SavedSeq { Name = cfg.SeqName, Points = cfg.Points.Select(p => p.Clone()).ToList(), GapMs = cfg.SeqGapMs, Order = cfg.SeqOrder, Speed = cfg.SeqSpeed };
+            return new SavedSeq { Name = cfg.SeqName, Points = cfg.Points.Select(p => p.Clone()).ToList(), GapMs = cfg.SeqGapMs, Order = cfg.SeqOrder, Speed = cfg.SeqSpeed, More = cfg.SeqMore.Clone() };
         }
 
         void LoadSeq(SavedSeq q)
@@ -1061,6 +1102,7 @@ namespace AC
             cfg.SeqOrder = q.Order;
             cfg.SeqShuffle = q.Order == 1;
             cfg.SeqSpeed = q.Speed;
+            cfg.SeqMore = q.More.Clone();
             ApplySequenceSettings();
             RebuildPoints();
             CollectSettings();
@@ -1100,6 +1142,7 @@ namespace AC
             cfg.SeqLib.Add(CurrentSeq());
             var q = copy ? CurrentSeq() : new SavedSeq { GapMs = cfg.SeqGapMs, Order = cfg.SeqOrder, Speed = cfg.SeqSpeed };
             q.Name = name;
+            q.More.Key = 0;   // the key stays with the first one
             LoadSeq(q);
             Flash(copy ? "Saved a copy: \"" + name + "\". You're editing the copy now." : "New sequence \"" + name + "\". Add points to it.");
         }
@@ -1184,7 +1227,7 @@ namespace AC
             if (cfg.Points.Count == 0) return;
             try
             {
-                Clipboard.SetText(SeqCode.Make(cfg.SeqName, cfg.Points, cfg.SeqGapMs, cfg.SeqOrder, cfg.SeqSpeed));
+                Clipboard.SetText(SeqCode.Make(cfg.SeqName, cfg.Points, cfg.SeqGapMs, cfg.SeqOrder, cfg.SeqSpeed, cfg.SeqMore));
                 Flash("Sequence code copied (" + SeqModel.PointCount(cfg.Points) + " points, with their pictures). Paste it anywhere.");
             }
             catch (Exception ex) { Flash("Couldn't copy: " + ex.Message); }
@@ -1223,14 +1266,14 @@ namespace AC
             for (int j = 0; j < Settings.SlotCount && k < 0; j++) if (cfg.Slots[j].Count == 0) k = j;
             if (k < 0) { Flash("Every macro has steps. Clear one in the Macro tab first."); return; }
             List<string> notes;
-            var steps = SeqToMacro.Convert(cfg.Points, cfg.SeqGapMs, IntervalMs(), cfg.Double, out notes);
+            var steps = SeqToMacro.Convert(cfg.Points, cfg.SeqGapMs, IntervalMs(), cfg.Double, out notes, 0, cfg.SeqMore, cfg.SeqSpeed);
             if (steps.Count == 0) { Flash("Nothing to turn into a macro: every point is off"); return; }
             if (steps.Count > 500) { Flash("That makes " + steps.Count + " steps, more than a macro holds (500)"); return; }
             cfg.Slots[k].Clear();
             cfg.Slots[k].AddRange(steps);
             string name = cfg.SeqName + " (seq)";
             cfg.SlotNames[k] = name.Length > 24 ? name.Substring(0, 24) : name;
-            if (cfg.SeqOrder == 1) notes.Add("Shuffle isn't copied: the macro plays in order");
+            if (cfg.SeqOrder == 1 && !OnBeat) notes.Add("Shuffle isn't copied: the macro plays in order");
             cfg.Save();
             SelectSlot(k);
             SelectTab(TabKeys);

@@ -95,6 +95,58 @@ namespace AC
             quickOpen.Close();
         }
 
+        /// <summary>The Sequence tab, plain and on the beat grid, and the big editor.</summary>
+        void LooksSeq()
+        {
+            var names = new[] { "Shop", "Buy x10", "Close", "Rebirth", "Attack", "Dodge" };
+            var at = new[] { new Point(420, 410), new Point(780, 560), new Point(1110, 240), new Point(1300, 720), new Point(760, 580), new Point(300, 700) };
+            for (int i = 0; i < names.Length; i++) cfg.Points.Add(new ClickPoint { X = at[i].X, Y = at[i].Y, Name = names[i], ExtraMs = 100 + 150 * (i % 3) });
+            cfg.Points[5] = new ClickPoint { Kind = 1, Vk = 0x20, Name = "Dodge", ExtraMs = 300 };
+            RebuildPoints();
+            SelectTab(TabSequence);
+            Checks.Pump(500);
+            LeakShot("seq-1-plain", this);
+            segOrder.SelectedIndex = 4;
+            Checks.Pump(900);
+            LeakShot("seq-2-from-waits", this);
+            var lanes = new[] { "x/x", "..x-/..x-", "......x/......x", "............x---", "x.x.x.x.x.x.x.x/x.x.x.xxx.x.x.xx", "....x.......x" };
+            for (int i = 0; i < lanes.Length; i++) cfg.Points[i].Beat = lanes[i];
+            cfg.SeqMore = new SeqMore { Beat = true, Steps = 16, StepMs = 150, Song = "AAAB" };
+            ApplySequenceSettings(); RebuildPoints();
+            Checks.Pump(300);
+            LeakShot("seq-3-beat", this);
+            OpenBigMap(RectangleF.Empty);
+            Checks.Pump(700);
+            LeakShot("seq-4-editor", bigMap);
+            bigMap.Size = new Size(1024, 700);
+            Checks.Pump(500);
+            LeakShot("seq-5-small", bigMap);
+            Rehearse();
+            Checks.Pump(900);
+            LeakShot("seq-6-plays", bigMap);
+            LeakShot("seq-7-plays-page", this);
+            ClickEngine.Stop();
+            Checks.Pump(300);
+            bigMap.Beat.Grid.Pattern = 1;
+            ShowFillMenu(bigMap.Beat.BtnFill, 4, new Point(0, 30));
+            Checks.Pump(300);
+            ShowSeqReport0("seq-8-report");
+            bigMap.Close();
+            segOrder.SelectedIndex = 0;
+            Checks.Pump(600);
+            LeakShot("seq-9-back", this);
+        }
+
+        /// <summary>The report opens as a dialog: takes its picture and closes it.</summary>
+        void ShowSeqReport0(string shot)
+        {
+            var t = new Timer { Interval = 500 };
+            t.Tick += (s, e) => { t.Stop(); Form f = null; foreach (Form x in Application.OpenForms) if (x is SeqReportForm) f = x; if (f != null) { f.Location = new Point(20, 20); Checks.Pump(200); LeakShot(shot, f); f.Close(); } };
+            t.Start();
+            ShowSeqReport();
+            t.Dispose();
+        }
+
         internal void LooksClose() { exiting = true; updateExit = true; Close(); }
 
         internal void LooksWalk(string part)
@@ -148,6 +200,7 @@ namespace AC
                 return;
             }
             if (part == "site") { LooksSite(); return; }
+            if (part == "seq") { LooksSeq(); return; }
             for (int i = 0; i < pages.Length; i++) { tabs.SelectedIndex = i; Checks.Pump(600); LeakShot((part == "big" ? "big-" : "page-") + i, this); }
         }
     }
