@@ -59,6 +59,9 @@ namespace AC
             keys("Ctrl+F");
             add("Action", "Find a repeat and loop it", "loop finder repeat pattern shorten macro steps laps", "loop", () => { SelectTab(TabKeys); LoopTheRepeat(); });
             Action<Action> graph = go => { SelectTab(TabFlow); FlowTakeKeys(); BeginInvoke(go); };
+            add("Action", "Ready-made sequences", "sequence recipes templates starter farm clicker cooldown skills popup bar random afk", "star", () => { SelectTab(TabSequence); BeginInvoke((Action)ShowRecipes); });
+            add("Action", "Rehearse the sequence (no clicks)", "sequence dry run test try preview practice ghost", "eye", () => { SelectTab(TabSequence); BeginInvoke((Action)Rehearse); });
+            add("Action", "How the last sequence run went", "sequence report missed slow found stats points", "chart", () => { SelectTab(TabSequence); BeginInvoke((Action)ShowSeqReport); });
             add("Action", "Ghost run (play the macro without clicking)", "beta graph simulate simulation test try preview dry", "play", () => graph(() => FlowGhostRun(0)));
             add("Action", "Rewind the last run", "beta graph replay timeline history time travel what happened", "undo", () => graph(FlowRewind));
             add("Action", "Macro forecast", "beta graph predict per hour rounds time estimate slow never", "chart", () => graph(() => FlowShowCard(CardForecast)));

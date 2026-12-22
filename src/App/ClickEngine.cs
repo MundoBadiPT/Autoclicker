@@ -24,6 +24,7 @@ namespace AC
         public double SeqSpeed = 1;   // mode 2: 2 = every wait halved
         public int SeqStart = -1;     // mode 2: the first round starts at this point (its index in the list)
         public bool SeqTest;          // mode 2: testing points: every N rounds and chance don't apply
+        public bool Rehearse;         // mode 2: goes through the motions on time, without touching the mouse or keyboard
         public int StartDelayMs;
         // find image
         public List<Template> Targets = new List<Template>();

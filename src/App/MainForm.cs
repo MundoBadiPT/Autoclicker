@@ -318,6 +318,10 @@ namespace AC
         int lastEditTick, lastEditRow = -1;
         int startStepOverride = -1;          // "Play from here"
         int seqStartOverride = -1, seqTestOverride = -1;   // Sequence: play from this row / test this row once
+        bool rehearseNext, rehearsing;                     // Sequence: go through it without clicking (the next run / this run)
+        List<ClickPoint> ranPoints;                        // Sequence: the points as they were in the last run, for its report
+        string ranSeq = "";
+        bool ranRehearsed;
         MacroStep testStepOverride;          // "Test this step"
         InfoLabel bgInfo;
 
@@ -374,6 +378,7 @@ namespace AC
         readonly System.Windows.Forms.Timer showTimer = new System.Windows.Forms.Timer { Interval = 170 };
         bool prevF6, prevF7, prevF8, wasRunning, everRan, clearArmed;
         EndReason lastEnd = EndReason.User;
+        int[] litSides = new int[0];      // rows playing alongside, lit in the lists
         int unitNow, lastActive = -1, showIdx, flashUntil, lastTray;
         string flashText = "";
 
@@ -4015,8 +4020,10 @@ namespace AC
             if (cfg.Click.Watch > 0) { var q = m(cfg.Click.WatchX, cfg.Click.WatchY); cfg.Click.WatchX = q.X; cfg.Click.WatchY = q.Y; }
             foreach (var p in cfg.Points.Concat(cfg.SeqLib.SelectMany(l => l.Points)))   // the other sequences too: one can play another
             {
+                Point q;
+                if (p.EyeOn || (p.IsGroup && p.ColorMode > 0)) { q = m(p.EyeX, p.EyeY); p.EyeX = q.X; p.EyeY = q.Y; }
                 if (p.IsGroup) continue;
-                var q = m(p.X, p.Y); p.X = q.X; p.Y = q.Y;
+                q = m(p.X, p.Y); p.X = q.X; p.Y = q.Y;
                 if (p.Kind == 2) { q = m(p.X2, p.Y2); p.X2 = q.X; p.Y2 = q.Y; }
             }
             foreach (var slot in cfg.Slots)
@@ -5595,6 +5602,8 @@ namespace AC
             }
             int seqTest = seqTestOverride, seqStart = seqStartOverride;
             seqTestOverride = -1; seqStartOverride = -1;
+            bool rehearse = rehearseNext && cfg.Mode == 2 && !macro;
+            rehearseNext = false;
             if (cfg.Mode == 2 && !macro && seqTest < 0 && SeqModel.PointCount(cfg.Points) > 0 && SeqModel.Blocks(cfg.Points).All(b => b.Items.Count == 0))
             {
                 Flash("Every point is turned off. Turn one on in the Sequence tab.");
@@ -5724,6 +5733,18 @@ namespace AC
                 BreakForMs = cfg.BreakOn && testStep == null ? (int)(cfg.BreakForMin * 60000) : 0,
                 PauseOnTouch = cfg.PauseOnTouch && testStep == null && !debug   // step by step: you use the mouse to press Next
             };
+            rehearsing = rehearse;
+            if (rehearse)
+            {
+                // nothing is touched, so nothing that watches the game or the mouse counts
+                job.Rehearse = true;
+                job.StartDelayMs = 0;
+                job.FollowHwnd = job.BgHwnd = IntPtr.Zero;
+                job.StopImage = null;
+                job.PauseAway = job.PauseOnTouch = job.StopGameClosed = false;
+                job.BreakEveryMs = 0;
+            }
+            if (job.Mode == 2) { ranPoints = cfg.Points.Select(p => p.Clone()).ToList(); ranSeq = cfg.SeqName; ranRehearsed = rehearse; }
             runAlone = alone;
             var pausePoints = job.Mode == 4 && testStep == null && !alone ? FlowPausesFor(slot) : new List<int>();
             ClickEngine.SetPausePoints(pausePoints);
@@ -5746,7 +5767,7 @@ namespace AC
             Log.Info("Run started: mode " + job.Mode + (job.Mode == 4 ? ", " + job.Steps.Length + " steps" + (startStep > 0 ? " from step " + (startStep + 1) : "") + (testStep != null ? " (test)" : "") : ""));
             rescueOnceNext = false;
             ClickEngine.Start(job);
-            if (cfg.HideWhileClicking && Visible) HideToTray();
+            if (cfg.HideWhileClicking && Visible && !rehearse) HideToTray();
             Tick();
         }
 
@@ -6002,9 +6023,10 @@ namespace AC
                 if (lastEnd == EndReason.Picture) Log.Info("Stopped: the stop picture appeared");
                 if (lastEnd == EndReason.Frozen) Log.Info("Stopped by the crash guard: the window stopped responding for 5 s while the run went on");
                 Log.Info("Run ended: " + lastEnd + ", " + n + " actions, " + Dur((int)Math.Min(int.MaxValue, ClickEngine.RunMs)));
+                if (rehearsing) { rehearsing = false; ShowRehearsing(); Flash("Rehearsal over. Nothing was clicked."); }
                 if (runIsTest && ClickEngine.VarsText.Length > 0) Flash("Test: " + ClickEngine.VarsText);
                 if (runMacro && !runIsTest && ClickEngine.LastTiming != null) { timingSlot = runSlot; timingName = runWhat; timingRounds = ClickEngine.Rounds; }
-                if (!runIsTest && (n > 0 || fnd > 0 || ClickEngine.RunMs > 1000))
+                if (!runIsTest && !rehearsing && (n > 0 || fnd > 0 || ClickEngine.RunMs > 1000))
                 {
                     var rr = new RunRecord { When = runStarted, Session = currentSession ?? "", What = runWhat, Ms = ClickEngine.RunMs, Actions = n, Finds = fnd, Ended = EndText(lastEnd) };
                     if (runMacro) AddHealth(rr, ClickEngine.LastHealth);
@@ -6109,7 +6131,7 @@ namespace AC
                 else if (seq)
                 {
                     int cp = Math.Max(0, ClickEngine.CurrentPoint);
-                    status = "Point " + SeqPointNo(cp) + " of " + SeqModel.PointCount(cfg.Points) + "  ·  round " + (ClickEngine.Rounds + 1) + (cfg.LimitOn ? " of " + Num(cfg.Limit, "#,##0") : "");
+                    status = (rehearsing ? "Rehearsing, no clicks: point " : "Point ") + SeqPointNo(cp) + " of " + SeqModel.PointCount(cfg.Points) + "  ·  round " + (ClickEngine.Rounds + 1) + (cfg.LimitOn ? " of " + Num(cfg.Limit, "#,##0") : "");
                 }
                 else if (segMode.SelectedIndex == 3)
                 {
@@ -6152,8 +6174,10 @@ namespace AC
 
             // highlight the point being clicked
             int active = running && seq && wait == 0 ? ClickEngine.CurrentPoint : -1;
-            if (active != lastActive)
+            var sidesNow = active < 0 ? new int[0] : ClickEngine.SideRows;
+            if (active != lastActive || !sidesNow.SequenceEqual(litSides))
             {
+                litSides = sidesNow;
                 ShowActivePoint(active);
                 lastActive = active;
             }
