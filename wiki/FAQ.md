@@ -22,7 +22,7 @@ No. The installer installs just for you.
 
 ## Is there a Mac or iPhone version?
 
-No. Windows and Android only.
+Yes, both. The **Mac** app clicks everywhere, like on Windows: [[Getting started on a Mac|Getting-Started-Mac]]. The **iPhone** app only taps on web pages, because Apple doesn't let apps tap inside other apps: [[iPhone and iPad guide|iPhone-Guide]].
 
 ## Why does Android need Accessibility?
 

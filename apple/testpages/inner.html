@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Inner</title>
+<body style="margin:0;background:#354;color:#fff;font:16px sans-serif">
+<button id="t" aria-label="TouchTarget" style="width:130px;height:90px;margin:16px">touch</button>
+<button id="p" aria-label="PointerTarget" style="width:130px;height:90px;margin:16px">pointer</button>
+<p id="a">Touches: 0</p><p id="b">Pointers: 0</p><p id="c">Clicks: 0</p>
+<script>
+  function count(id, word) { var n = 0; return function (e) { if (e.cancelable && word === 'Touches') e.preventDefault(); document.getElementById(id).textContent = word + ': ' + (++n); }; }
+  document.getElementById('t').addEventListener('touchstart', count('a', 'Touches'), { passive: false });
+  document.getElementById('p').addEventListener('pointerdown', count('b', 'Pointers'));
+  document.getElementById('t').addEventListener('click', count('c', 'Clicks'));
+</script></body>

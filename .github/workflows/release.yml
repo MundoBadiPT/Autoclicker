@@ -100,6 +100,12 @@ jobs:
           elif [ -n "$ATAG" ] && gh release download "$ATAG" -p Autoclicker-Android.apk -D /tmp/apk; then
             gh release upload "$TAG" /tmp/apk/Autoclicker-Android.apk --clobber || echo "Couldn't attach the Android APK"
           else echo "No Android release to attach"; fi
+          # The same for the Mac and iPhone apps.
+          MTAG=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(startswith("mac-v"))] | first // empty')
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx Autoclicker-Mac.dmg; then echo "Mac app already attached"
+          elif [ -n "$MTAG" ] && gh release download "$MTAG" -p Autoclicker-Mac.dmg -p Autoclicker-iPhone.ipa -D /tmp/apple; then
+            gh release upload "$TAG" /tmp/apple/Autoclicker-Mac.dmg /tmp/apple/Autoclicker-iPhone.ipa --clobber || echo "Couldn't attach the Mac and iPhone apps"
+          else echo "No Mac release to attach"; fi
 
   # Microsoft Store package (MSIX). The Store signs it, so people who install from the Store never see
   # "Windows protected your PC". Upload the .msix from this job's artifact in Partner Center (see STORE.md).

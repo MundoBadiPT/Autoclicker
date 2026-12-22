@@ -1,0 +1,3 @@
+// The version of the Mac and iPhone apps. A new one on main publishes a release (.github/workflows/apple.yml).
+MARKETING_VERSION = 1.0.0
+CURRENT_PROJECT_VERSION = 1

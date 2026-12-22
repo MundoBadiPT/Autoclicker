@@ -1,6 +1,6 @@
 # Autoclicker by MundoBadi
 
-A small, good-looking autoclicker and keyboard macro tool for Windows, made with games like Roblox in mind.
+A small, good-looking autoclicker and keyboard macro tool for Windows, Android and Mac, made with games like Roblox in mind.
 
 **Website:** https://mundobadipt.github.io/Autoclicker/ · **Guide:** [the Wiki](../../wiki)
 
@@ -30,7 +30,22 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, made with
 - **Reactions** (from 1.4, Android 11+): while a macro runs, it watches for a picture and reacts: tap it, play another macro, or stop.
 - Source and build notes: [android/](android).
 
+### Mac
+
+**[Download Autoclicker-Mac.dmg](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Mac.dmg)** for any iMac or MacBook with macOS 13 or newer, Apple silicon or Intel.
+
+- Click, Sequence and Macro modes (with recording), hotkeys over your game, and an emergency stop.
+- The first time, macOS needs two OKs from you: **Open Anyway**, and the switch that lets it click. [Step by step](../../wiki/Getting-Started-Mac)
+
+### iPhone and iPad
+
+**[Autoclicker-iPhone.ipa](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-iPhone.ipa)** taps on **web games**, in its own browser. Apple doesn't let any app tap inside other apps, so it can't do more than that. It isn't in the App Store: a computer has to put it on your phone. [Step by step, and what to use for other apps](../../wiki/iPhone-Guide)
+
+Source and build notes for both: [apple/](apple).
+
 ## Features
+
+(On Windows. Mac, iPhone and Android have the parts listed above.)
 
 - **Click modes:** follow the mouse, a fixed spot, all over an area, a sequence of points, or find an image on screen and click its center.
 - **Keyboard & mouse macros:** record keys, clicks, drags and scrolls with their real timing, or build steps by hand (press, hold, type, wait, click, move, scroll, drag, repeat, if, counter, wait for a color or picture).
