@@ -17,7 +17,7 @@ jobs:
           while ((Get-Date) -lt $end) {
             foreach ($e in 'old', 'new', 'v2') {
               $o = & ".\$e.exe" leaks menu
-              if (($o -join ' ') -notmatch 'No leaks') { $o | Select-Object -Last 25 }
+              if (($o -join ' ') -notmatch 'No leaks') { $o | Select-Object -Last 14 }
               $k = "$e $LASTEXITCODE"; $r[$k] = 1 + $r[$k]
             }
           }
