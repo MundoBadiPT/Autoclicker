@@ -8,20 +8,20 @@ struct Hit { let at: TimeInterval, x: Double, y: Double, button: Int, clicks: In
 
 final class Target: NSView {
     private let lock = NSLock()
-    private var all: [Hit] = [], ups = 0, dragged = 0.0, text = "", wheel = 0.0
+    private var all: [Hit] = [], ups = 0, dragged = 0.0, lastX = 0.0, text = "", wheel = 0.0
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     private func add(_ e: NSEvent) {
         let p = CGEvent(source: nil)!.location
-        lock.lock(); all.append(Hit(at: e.timestamp, x: p.x, y: p.y, button: e.buttonNumber, clicks: e.clickCount)); lock.unlock()
+        lock.lock(); all.append(Hit(at: e.timestamp, x: p.x, y: p.y, button: e.buttonNumber, clicks: e.clickCount)); lastX = p.x; lock.unlock()
     }
     override func mouseDown(with e: NSEvent) { add(e) }
     override func rightMouseDown(with e: NSEvent) { add(e) }
     override func mouseUp(with e: NSEvent) { lock.lock(); ups += 1; lock.unlock() }
-    override func mouseDragged(with e: NSEvent) { lock.lock(); dragged += abs(e.deltaX); lock.unlock() }
+    override func mouseDragged(with e: NSEvent) { let x = CGEvent(source: nil)!.location.x; lock.lock(); dragged += abs(x - lastX); lastX = x; lock.unlock() }
     override func scrollWheel(with e: NSEvent) { lock.lock(); wheel += e.scrollingDeltaY; lock.unlock() }
-    override func keyDown(with e: NSEvent) { if !e.isARepeat { lock.lock(); text += e.characters ?? ""; lock.unlock() } }
+    override func keyDown(with e: NSEvent) { print("  key", e.keyCode, e.characters ?? "", e.isARepeat); if !e.isARepeat { lock.lock(); text += e.characters ?? ""; lock.unlock() } }
     override func draw(_ r: NSRect) { NSColor.darkGray.setFill(); bounds.fill() }
 
     var hits: [Hit] { lock.lock(); defer { lock.unlock() }; return all }
@@ -171,6 +171,7 @@ func drive(_ t: Target, _ cx: Double, _ cy: Double) {
         pause(0.3)
     }
     t.clear(); act()
+    print("active:", NSApp.isActive, "front:", NSWorkspace.shared.frontmostApplication?.localizedName ?? "none")
     let did = t.state, didHits = t.hits
     key(F6); pause(1)
     photo("mac-macro")

@@ -1,14 +1,21 @@
 import AppKit
 
-/// Listens to the mouse and the keys while you play something, for a macro. It hears other apps only, not Autoclicker's own windows.
+/// Listens to the mouse and the keys while you play something, for a macro. It leaves Autoclicker's own windows out.
+///
+/// It hears events before the app in front gets them. A monitor of NSEvent comes later, and there macOS keeps some keys back
+/// (those with accents, like A and S, while it waits to show the accent menu). It's only used when macOS refuses the first way.
 final class Recorder {
+    private var tap: CFMachPort?
+    private var loop: CFRunLoopSource?
     private var monitor: Any?
+    /// Is this spot on one of our own windows?
+    var isOurs: (CGPoint) -> Bool = { _ in false }
     private var events: [RawEvent] = []
     private var heldMods: Set<Int> = []
     /// Keys to leave out (the ones that start and stop things).
     var skip: [Hotkey] = []
 
-    var isOn: Bool { monitor != nil }
+    var isOn: Bool { tap != nil || monitor != nil }
     var count: Int { events.count }
 
     func start() {
@@ -16,10 +23,45 @@ final class Recorder {
         heldMods = []
         let what: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
                                            .scrollWheel, .keyDown, .keyUp, .flagsChanged]
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: what) { [weak self] in self?.heard($0) }
+        tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: CGEventMask(what.rawValue), callback: { _, type, event, me in
+            let r = Unmanaged<Recorder>.fromOpaque(me!).takeUnretainedValue()
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { if let t = r.tap { CGEvent.tapEnable(tap: t, enable: true) } }
+            else if let e = NSEvent(cgEvent: event) { r.heardAnywhere(e, event.location) }
+            return Unmanaged.passUnretained(event)
+        }, userInfo: Unmanaged.passUnretained(self).toOpaque())
+        if let tap {
+            loop = CFMachPortCreateRunLoopSource(nil, tap, 0)
+            CFRunLoopAddSource(CFRunLoopGetMain(), loop, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+        } else {
+            monitor = NSEvent.addGlobalMonitorForEvents(matching: what) { [weak self] in self?.heard($0) }
+        }
+    }
+
+    private func heardAnywhere(_ e: NSEvent, _ p: CGPoint) {
+        let isKey = [.keyDown, .keyUp, .flagsChanged].contains(e.type)
+        // A release belongs to its press, wherever it happens.
+        let isUp = [.leftMouseUp, .rightMouseUp, .otherMouseUp, .keyUp].contains(e.type)
+        if isUp ? !pressed : (isKey ? NSApp.isActive : isOurs(p)) { return }
+        heard(e)
+    }
+
+    /// Something that was heard going down isn't up again yet.
+    private var pressed: Bool {
+        events.reduce(0) { n, e in
+            switch e.what {
+            case .down, .keyDown: return n + 1
+            case .up, .keyUp: return n - 1
+            default: return n
+            }
+        } > 0
     }
 
     func stop() -> [Step] {
+        if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
+        if let loop { CFRunLoopRemoveSource(CFRunLoopGetMain(), loop, .commonModes) }
+        tap = nil
+        loop = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         return Tidy.steps(events)

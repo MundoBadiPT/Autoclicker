@@ -53,6 +53,7 @@ final class AppModel: ObservableObject {
         set = s
 
         hands.isOurs = { [frames] in frames.contains($0) }
+        recorder.isOurs = hands.isOurs
         hotkeys.pressed = { [weak self] in self?.hotkey($0) }
         useHotkeys()
         runner.tick = { [weak self] in self?.duringRun() }
@@ -89,7 +90,7 @@ final class AppModel: ObservableObject {
     private func look() {
         let on = Permission.isOn
         if on != allowed { allowed = on; if on { message = "All set. Autoclicker can click for you now." } }
-        if recording { recorded = recorder.count }
+        if recording { recorded = recorder.count; frames.update() }
     }
 
     // MARK: Hotkeys
@@ -198,6 +199,7 @@ final class AppModel: ObservableObject {
         guard allowed else { message = "macOS has to allow Autoclicker first: see the yellow box."; NSSound.beep(); return }
         guard runner.isIdle else { return }
         setMarkers(false)
+        frames.update()
         recorder.start()
         recorded = 0
         recording = true
