@@ -9,6 +9,11 @@ Notes for the people who run this repository.
 3. Push to `main`. GitHub Actions builds `Autoclicker-Setup.exe` and `Autoclicker-Portable.exe` and publishes the release (only if that version has no release yet).
 4. Installed copies see it at their next check and offer the update.
 
+## Publish a Lite update
+
+1. Raise the version in `src/Lite/LiteInfo.cs` and `res/lite.rc`. Lite has its own version.
+2. It goes out with the next Windows release. (If the latest release has no `Autoclicker-Lite.exe` yet, a push to `main` adds it.)
+
 ## Publish a Mac and iPhone update
 
 1. Raise `MARKETING_VERSION`, and add 1 to `CURRENT_PROJECT_VERSION`, in `apple/Version.xcconfig`.

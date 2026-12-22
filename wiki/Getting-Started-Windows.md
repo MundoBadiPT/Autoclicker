@@ -4,12 +4,18 @@
 
 ## 1. Install
 
+**Easiest:** [get it from the Microsoft Store](https://apps.microsoft.com/detail/9P63SNMG126L). There is no "Windows protected your PC" warning, and the Store updates it. New versions can arrive there a bit later than on GitHub.
+
+**Or download it directly:**
+
 1. Download **[Autoclicker-Setup.exe](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Setup.exe)** from the [latest release](https://github.com/MundoBadiPT/Autoclicker/releases/latest).
 2. Open it. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. (This shows up for new apps that aren't signed with a paid certificate yet. See [Is it safe?](FAQ#is-it-safe).)
 3. Click **Install**. It installs just for you, so no admin rights are needed.
 4. Autoclicker opens. Press **?** (or **F1**) for a quick tutorial.
 
 > 💾 **No install wanted?** Download **Autoclicker-Portable.exe** from the same release. It keeps everything in an "Autoclicker Data" folder next to it, so it runs from a USB stick.
+
+> 🪶 **Only need clicks?** [[Autoclicker Lite|Lite]] is one tiny file with one simple window.
 
 ## 2. Your first click run
 

@@ -21,4 +21,8 @@ mcs $REFS -target:winexe -platform:anycpu -optimize+ -unsafe \
   -resource:out/Autoclicker.exe,Autoclicker.exe \
   "-out:out/Autoclicker Setup.exe" src/Common/*.cs src/Setup/*.cs
 [ -n "${SIGN:-}" ] && "$SIGN" "out/Autoclicker Setup.exe"
+# Autoclicker Lite: a separate, tiny app. It shares only the exact waits (Nap) with the full one.
+mcs $REFS -target:winexe -platform:anycpu -optimize+ \
+  -win32res:res/lite.res -out:out/Autoclicker-Lite.exe src/App/Nap.cs src/Lite/*.cs
+[ -n "${SIGN:-}" ] && "$SIGN" out/Autoclicker-Lite.exe
 ls -la out
