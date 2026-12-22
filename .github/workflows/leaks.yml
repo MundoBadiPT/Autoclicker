@@ -2,30 +2,28 @@ name: Windows leaks (temporary)
 on: { push: { branches: [test/leaks-win] } }
 permissions: { contents: read }
 jobs:
-  exit:
+  t:
     runs-on: windows-latest
     timeout-minutes: 8
     strategy:
       fail-fast: false
-      matrix: { app: [app-2, app-fix], n: [1, 2] }
+      matrix: { part: [extra] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           cd bin
-          $v = if ("${{ matrix.app }}" -eq "app-2") { "2.0.0" } else { "1.55.2" }
-          $end = (Get-Date).AddSeconds(100); $codes = @{}; $n = 0
-          while ((Get-Date) -lt $end) {
-            $d = "$env:RUNNER_TEMP\x"; Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue
-            New-Item -ItemType Directory "$d\Autoclicker Data" -Force | Out-Null
-            Copy-Item "${{ matrix.app }}.exe" "$d\Autoclicker.exe"
-            "mode=4`nopenTab=$($n % 8)`ntours=255`ntutorialSeen=1`nupdateEvery=3`nbackground=0`nrecordMouse=1`nlastVersion=$v" | Set-Content "$d\Autoclicker Data\settings.ini"
-            $p = Start-Process "$d\Autoclicker.exe" -PassThru; $null = $p.Handle
-            Start-Sleep -Milliseconds 1800
-            $null = $p.CloseMainWindow()
-            if (-not $p.WaitForExit(8000)) { $c = 'stayed open'; $p.Kill(); $p.WaitForExit() } else { $c = "$($p.ExitCode)" }
-            $codes[$c] = 1 + $codes[$c]; $n++
+          mkdir shots | Out-Null
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          .\checks.exe looks ${{ matrix.part }}
+          "exit code $LASTEXITCODE"
+          Get-ChildItem "Autoclicker Data\Logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 12 }
+          Add-Type -AssemblyName System.Drawing
+          $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+          $p = New-Object System.Drawing.Imaging.EncoderParameters 1
+          $p.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]95)
+          Get-ChildItem shots\*.png | ForEach-Object {
+            $b = [System.Drawing.Image]::FromFile($_.FullName); $m = New-Object System.IO.MemoryStream; $b.Save($m, $enc, $p); $b.Dispose()
+            "PICTURE " + $_.BaseName
+            $t = [Convert]::ToBase64String($m.ToArray()); for ($i = 0; $i -lt $t.Length; $i += 3000) { "P|" + $t.Substring($i, [Math]::Min(3000, $t.Length - $i)) }
           }
-          "GDI windows"
-          "RESULT ${{ matrix.app }}: $n times opened and closed"
-          $codes.GetEnumerator() | ForEach-Object { "  exit code $($_.Key): $($_.Value) times" }
