@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { part: ["rewind with", "changed while", "ideas and", "pictures of a run", "ideas window", "a note"] }
+      matrix: { part: ["pictures of a run", "try 0", "try 1", "try 2", "try 3", "try 4", "at"] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
