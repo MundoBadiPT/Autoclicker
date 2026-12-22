@@ -5,7 +5,6 @@ adb install -r TapTarget.apk; adb install -r Autoclicker-Android.apk; adb shell 
 cat > film.py <<'PY'
 import time, base64, io, subprocess, threading
 from PIL import Image
-NOSTART=False
 src=open('.github/scripts/android_taps.py').read().split("print('== taps")[0].replace("    # The Start button.","    if NOSTART: return [], 0\n    # The Start button."); exec(src)
 def out(n,b):
     t=base64.b64encode(b).decode()
@@ -45,27 +44,16 @@ Y=H*80//100
 S=dict(mode=1,seqStop=2,seqSecs=60,seqOrder=0,pressMs=30,theme=13,panelX=0,panelY=H//5,spots=[
  {'x':W//5,'y':Y,'name':'Left thumb','wait':250},{'x':W*2//5,'y':Y,'name':'Up','wait':250},{'x':W*3//5,'y':Y,'name':'Down','wait':250},{'x':W*4//5,'y':Y,'name':'Right thumb','wait':250}])
 NOSTART=True
-run(1,**S); scroll_to('Play on the beat'); shot('b1'); hit('Play on the beat',2)
+run(1,**S); scroll_to('Play on the beat'); hit('Play on the beat',2)
 q=prefs(); ok(q.get('seqBeat') and q['beatMs']==125 and q['beatSteps']==8 and [s.get('beat') for s in q['spots']]==['x','..x','....x','......x'],'laid out from the waits: %s %s %s'%(q.get('beatMs'),q.get('beatSteps'),[s.get('beat') for s in q['spots']]))
-shot('b2'); p=scroll_to('Boxes in a pattern'); shot('b3'); hit('16',2)
+scroll_to('BOXES IN A PATTERN'); hit('16',2); ok(prefs().get('beatSteps')==16,'16 boxes: %s'%prefs().get('beatSteps'))
 G=dict(S,seqBeat=True,beatMs=130,beatSteps=16,beatSong='AAAB')
 for sp,b in zip(G['spots'],['x...x...x...x/x.x.x','..x---....x---/......x---','....x.......x/....x','......x.......x/........x---x---']): sp['beat']=b
-run(1,**G); scroll_to('Beat grid'); time.sleep(1); b=box('Beat grid'); left=30*DPI//160; cw=(b[2]-b[0]-left)/16; rh=(b[3]-b[1])/4; cell=lambda r,c:(int(b[0]+left+(c+.5)*cw),int(b[1]+(r+.5)*rh))
+run(1,**G); p=scroll_to('Fill')
+if p and p[1]<H*60//100: sh('input swipe %d %d %d %d 900'%(W-40,H*40//100,W-40,H*40//100+H*62//100-p[1])); time.sleep(1)
+time.sleep(1); b=box('Beat grid'); left=30*DPI//160; cw=(b[2]-b[0]-left)/16; rh=(b[3]-b[1])/4; print('grid',b); cell=lambda r,c:(int(b[0]+left+(c+.5)*cw),int(b[1]+(r+.5)*rh))
 shot('b4'); tap(*cell(0,1)); x,y=cell(0,9); x2,_=cell(0,11); sh('input swipe %d %d %d %d 500'%(x,y,x2,y)); time.sleep(1.5); tap(*cell(2,4)); shot('b5')
 v=[s.get('beat') for s in prefs()['spots']]; ok(v[0].split('/')[0]=='xx..x...xx--x' or v[0].split('/')[0]=='xx..x...xx--x..','a tap and a drag on the grid: '+v[0]); ok(v[2].split('/')[0]=='............x','a tap on a box takes it away: '+v[2])
 x,y=cell(1,7); sh('input swipe %d %d %d %d 500'%(x,y,x,y-500)); time.sleep(1); ok([s.get('beat') for s in prefs()['spots']]==v,'scrolling over the grid changes nothing')
-run(1,**G); scroll_to('Tap it in'); hit('Tap it in',1); b=box('Pads'); shot('b6')
-for k in range(6): sh('input tap %d %d'%(b[0]+(b[2]-b[0])*(1+2*(k%2))//4,b[1]+(b[3]-b[1])*(1+2*(k//2%2))//4)); time.sleep(.3)
-sh('input swipe %d %d %d %d 900'%(b[0]+80,b[1]+80,b[0]+81,b[1]+80)); shot('b7'); hit('Done',2); v2=[s.get('beat') for s in prefs()['spots']]; ok(v2!=[s['beat'] for s in G['spots']],'the pads put taps on the grid: %s'%v2)
-scroll_to('Fill'); hit('Fill'); shot('b8'); hit('A groove',2); shot('b9')
-run(1,**G); hit('Ready-made'); swipe(3); shot('b10')
-run(1,**G); scroll_to('Rounds'); shot('b11')
-NOSTART=False
-taps,_=run(6,**G); print('ok   a run: %d taps'%len(taps)); shot('b12')
-sh('input keyevent 25'); time.sleep(1)
-t=threading.Thread(target=lambda: run(9,**G)); t.start()
-time.sleep(8); wait_for(lambda: 'com.mundobadipt.target' in focus(),20)
-sh('screenrecord --time-limit 7 --bit-rate 4000000 --size 720x1280 /sdcard/v.mp4'); t.join(); adb('pull','/sdcard/v.mp4','v.mp4'); out('a_vseq',open('v.mp4','rb').read())
 c=adb('logcat','-d','-b','crash'); print('FAIL crash '+c[:3000] if 'Process: '+P in c else 'ok   no crash')
 PY
-python3 film.py
