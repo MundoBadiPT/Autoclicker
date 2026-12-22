@@ -28,7 +28,11 @@ final class Engine {
     /** A step that starts this late is still counted from its planned time. */
     private static final int CATCH_UP_MS = 60;
 
-    interface Listener { void onEngine(); }
+    interface Listener {
+        void onEngine();
+        /** A rehearsal: these taps would go now. */
+        default void onRehearsed(Taps.Pack p) { }
+    }
 
     private final ClickService svc;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -50,6 +54,10 @@ final class Engine {
     private Taps.Source source;                    // Click and Sequence mode: where the taps come from
     private final Taps.Tap[] ahead = new Taps.Tap[1];
     private Taps.Pack pack;                        // the taps going on right now
+    private Taps.Pack ready;                       // taps whose time hasn't come yet
+    boolean rehearsing;                            // plays everything on time, but taps nothing
+    private final List<Store.Spot> seqSpots = new ArrayList<>();   // Sequence mode: the app's spots, to tell how each one did
+    private long lastShot;
     private long packAt;
     private long due;                              // when the next step should start, so small delays don't add up (0: whenever)
     private int seq;          // id of the current wait; callbacks from older gestures are ignored
@@ -73,9 +81,12 @@ final class Engine {
 
     Engine(ClickService svc) { this.svc = svc; }
 
-    /** Starts a run. Returns an error to show, or null. */
-    String start(Store s, int mode) {
+    /** Starts a run, or a rehearsal of it. Returns an error to show, or null. */
+    String start(Store s, int mode, boolean rehearse) {
         stop(null);
+        rehearsing = rehearse && mode == Store.MODE_SEQUENCE;
+        ready = null;
+        lastShot = 0;
         cfg = s;
         this.mode = mode;
         source = null;
@@ -94,7 +105,11 @@ final class Engine {
             source = clicks(s);
         } else if (mode == Store.MODE_SEQUENCE) {
             Taps.Sequence q = sequence(s);
-            if (q.spots.isEmpty()) return "Add a spot in the Sequence tab first.";
+            boolean any = false;
+            for (Taps.Spot p : q.spots) any |= !p.off;
+            if (!any) return "Add a spot in the Sequence tab first.";
+            String err = rehearsing ? null : loadLooks(q);
+            if (err != null) return err;
             source = q;
         } else if (mode == Store.MODE_MACRO) {
             Store.Macro m = s.macro();
@@ -118,7 +133,31 @@ final class Engine {
     }
 
     /** True while a macro with reactions runs: nothing of ours may cover the screen it looks at. */
-    boolean watching() { return running && !reacts.isEmpty(); }
+    boolean watching() { return running && (!reacts.isEmpty() || (looker != null && mode == Store.MODE_SEQUENCE)); }
+
+    private int[] lookPic;        // Sequence mode: which of the looker's pictures each spot has (-1: none)
+
+    /** Gets the pictures of the sequence's spots ready. Returns an error to show, or null. */
+    private String loadLooks(Taps.Sequence q) {
+        List<Store.Pic> pics = new ArrayList<>();
+        lookPic = new int[q.spots.size()];
+        for (int i = 0; i < lookPic.length; i++) {
+            Taps.Spot p = q.spots.get(i);
+            lookPic[i] = -1;
+            if (p.off || p.look == Taps.NO_PICTURE) continue;
+            if (Build.VERSION.SDK_INT < 30) return "Spot " + p.nr + " looks for a picture. That needs Android 11 or newer.";
+            Store.Pic pic = seqSpots.get(i).pic;
+            if (pic == null || !Store.picFile(svc, pic).isFile()) return "Spot " + p.nr + " has no picture. Pick one, or set its picture to Off.";
+            if (!pics.contains(pic)) pics.add(pic);
+            lookPic[i] = pics.indexOf(pic);
+        }
+        if (pics.isEmpty()) return null;
+        looker = new Looker(svc, pics, true);
+        if (looker.count() == pics.size()) return null;
+        looker.close();
+        looker = null;
+        return "A picture of a spot can't be opened. Capture it again.";
+    }
 
     /** Gets the macro's reactions ready. Returns an error to show, or null. */
     private String loadReactions(Store.Macro m) {
@@ -160,10 +199,11 @@ final class Engine {
         seq++;
         h.removeCallbacksAndMessages(null);
         if (looker != null) { looker.close(); looker = null; }
-        lastResult = why != null ? why : "Stopped after " + taps + (taps == 1 ? " tap" : " taps");
+        lastResult = rehearsing ? "Rehearsed " + taps + (taps == 1 ? " tap" : " taps") + ". Nothing was tapped."
+                : why != null ? why : "Stopped after " + taps + (taps == 1 ? " tap" : " taps");
         if (reactions > 0) lastResult += " · reacted " + reactions + "×";
         status = lastResult;
-        if (cfg != null) cfg.totalTaps += taps;
+        if (cfg != null && !rehearsing) cfg.totalTaps += taps;
         changed();
     }
 
@@ -199,16 +239,23 @@ final class Engine {
 
     private Taps.Sequence sequence(Store s) {
         Taps.Sequence q = new Taps.Sequence();
+        seqSpots.clear();
         for (int i = 0; i < s.spots.size(); i++) {
             Store.Spot p = s.spots.get(i);
-            if (p.off) continue;
+            p.taps = p.misses = 0;
+            seqSpots.add(p);
             Taps.Spot t = new Taps.Spot();
             t.x = p.x; t.y = p.y; t.wait = p.wait; t.times = p.times; t.every = p.every;
-            t.press = p.press > 0 ? p.press : s.pressMs;
-            t.nr = q.spots.size() + 1;
+            t.press = p.press > 0 ? p.press : p.slide ? Store.SLIDE_MS : s.pressMs;
+            t.off = p.off; t.waitMax = p.waitMax; t.chance = p.chance; t.when = p.when; t.clock = p.clock; t.together = p.together;
+            t.slide = p.slide; t.x2 = p.x2; t.y2 = p.y2; t.look = rehearsing ? Taps.NO_PICTURE : p.look; t.name = p.name;
+            t.nr = i + 1;
             q.spots.add(t);
         }
-        q.extra = s.randomMs; q.spread = s.spread; q.rounds = s.seqRounds; q.gap = s.seqGap; q.order = s.seqOrder;
+        q.extra = s.randomMs; q.spread = s.spread; q.gap = s.seqGap; q.order = s.seqOrder;
+        q.rounds = s.seqStop == 1 ? s.seqRounds : 0;
+        q.limit = s.seqStop == 2 ? s.seqSecs * 1000L : 0;
+        q.speed = Store.SPEEDS[s.seqSpeed];
         return q;
     }
 
@@ -236,35 +283,114 @@ final class Engine {
             if (left <= 0) { stop("Done: " + cfg.stopSecs + " s, " + taps + " taps"); return; }
         }
         fitScreen();
-        Taps.Pack p = Taps.pack(source, ahead, left);
+        Taps.Sequence q = click ? null : (Taps.Sequence) source;
+        Taps.Pack p = ready;
+        ready = null;
         if (p == null) {
-            if (!click) { int n = ((Taps.Sequence) source).round + 1; stop("Done: " + n + (n == 1 ? " round" : " rounds")); }
+            if (q != null && ahead[0] == null) q.sync(elapsed());
+            p = Taps.pack(source, ahead, left);
+            if (p != null && q != null) {
+                long early = p.taps.get(0).start - elapsed();
+                if (early > 100) { ready = p; waitThen(early); return; }   // the first one of the run may have to wait for its clock
+            }
+        }
+        if (p != null && q != null && p.taps.get(0).looks()) { lookThenTap(q, p); return; }
+        if (p == null) {
+            if (!click) { int n = q.round + 1; stop("Done: " + n + (n == 1 ? " round, " : " rounds, ") + taps + (taps == 1 ? " tap" : " taps")); }
             else if (cfg.stopMode == 1 && taps >= cfg.stopCount) stop("Done: " + taps + " taps");
             else stop("The panel covers the whole area. Move it, or pick a bigger area.");
             return;
         }
+        send(p);
+    }
+
+    private void send(Taps.Pack p) {
+        boolean click = mode == Store.MODE_CLICK;
         int n = p.taps.size();
         if (click) status = taps + n + " taps" + speed();
-        else status = p.taps.get(n - 1).label;
+        else status = (rehearsing ? "Rehearsing\n" : "") + p.taps.get(n - 1).label;
         GestureDescription g;
         if (click && cfg.tapType == 1) g = doubleTap(p.taps.get(0).x, p.taps.get(0).y, cfg.pressMs);
         else {
             GestureDescription.Builder b = new GestureDescription.Builder();
             for (int i = 0; i < n; i++) {
                 Taps.Tap t = p.taps.get(i);
-                b.addStroke(new GestureDescription.StrokeDescription(spot(t.x, t.y), p.at.get(i), dur(t.press)));
+                b.addStroke(stroke(t, p.at.get(i)));
+                if (t.with != null) for (Taps.Tap w : t.with) b.addStroke(stroke(w, p.at.get(i)));
             }
             g = b.build();
         }
         pack = p;
         packAt = SystemClock.uptimeMillis();
-        fire(g, p.length, p.next, n);
+        if (!click) count(p, 0, 1);
+        if (rehearsing && listener != null) listener.onRehearsed(p);
+        fire(g, p.length, p.next, p.fingers(n));
+    }
+
+    private static GestureDescription.StrokeDescription stroke(Taps.Tap t, int at) {
+        Path p = spot(t.x, t.y);
+        if (t.slide) p.lineTo(Math.max(0, t.x2), Math.max(0, t.y2));
+        return new GestureDescription.StrokeDescription(p, at, dur(t.press));
+    }
+
+    private void lookAgain(Taps.Sequence q, Taps.Tap t, int ms) {
+        q.later(t, elapsed(), ms);
+        waitThen(Math.max(0, q.nextAt() - elapsed()));
+    }
+
+    /** Adds the pack's taps, from this one on, to what their spots did. */
+    private void count(Taps.Pack p, int from, int by) {
+        for (int i = from; i < p.taps.size(); i++) {
+            Taps.Tap t = p.taps.get(i);
+            seqSpots.get(t.spot.nr - 1).taps += by;
+            if (t.with != null) for (Taps.Tap w : t.with) seqSpots.get(w.spot.nr - 1).taps += by;
+        }
+    }
+
+    /** A spot with a picture: looks at the screen first. Not there yet? It comes back a bit later, and the others can go meanwhile. */
+    private void lookThenTap(final Taps.Sequence q, final Taps.Pack p) {
+        final Taps.Tap t = p.taps.get(0);
+        long now = SystemClock.uptimeMillis();
+        if (t.lookingSince < 0) t.lookingSince = now;
+        if (now - lastShot < SHOT_GAP_MS) { lookAgain(q, t, (int) (SHOT_GAP_MS - (now - lastShot))); return; }
+        lastShot = now;
+        final int id = ++seq;
+        final Looker lk = looker;
+        final Store.Spot sp = seqSpots.get(t.spot.nr - 1);
+        final boolean want = t.spot.look != Taps.IF_NOT_SEEN;
+        status = "Looking for " + (sp.pic == null ? "a picture" : sp.pic.name);
+        changed();
+        lk.look(cfg.picExact, lookPic[t.spot.nr - 1], (hit, err) -> {
+            if (!running || id != seq || lk != looker) return;
+            if (err != 0 && shotFailed(err)) return;
+            if (err == 0) shotFails = 0;
+            if (err != 0 || (hit != null) != want) {
+                if (err != 0 || SystemClock.uptimeMillis() - t.lookingSince < sp.lookMs) { lookAgain(q, t, SHOT_GAP_MS); return; }
+                t.lookingSince = -1;
+                sp.misses++;
+                q.skip(t, elapsed());
+                waitThen(Math.max(0, q.nextAt() - elapsed()));
+                return;
+            }
+            t.lookingSince = -1;
+            if (t.spot.look == Taps.TAP_PICTURE) {
+                int dx = hit.x - t.x, dy = hit.y - t.y;
+                t.x = hit.x; t.y = hit.y;
+                if (t.slide) { t.x2 += dx; t.y2 += dy; }
+            }
+            due = 0;   // looking took a while: count from now
+            q.place(t, elapsed());
+            p.next = Taps.period(t.wait, t.length());
+            send(p);
+        });
     }
 
     /** The pack was cut short: takes the taps that never happened off the count. The first one surely touched the screen. */
     private void dropUnfinished() {
         if (pack == null) return;
-        int lost = pack.taps.size() - Math.max(1, pack.doneAfter(SystemClock.uptimeMillis() - packAt));
+        int kept = Math.max(1, pack.doneAfter(SystemClock.uptimeMillis() - packAt));
+        int lost = pack.fingers(pack.taps.size()) - pack.fingers(kept);
+        if (mode == Store.MODE_SEQUENCE) count(pack, kept, -1);
         pack = null;
         taps -= lost;
         if (source instanceof Taps.Click && ((Taps.Click) source).limit > 0) ((Taps.Click) source).limit += lost;
@@ -438,6 +564,12 @@ final class Engine {
         final long now = SystemClock.uptimeMillis();
         // A few ms late? Count from when it should have started, so the speed stays exact.
         final long t0 = due > 0 && now >= due && now - due < CATCH_UP_MS ? due : now;
+        if (rehearsing) {
+            taps += count;
+            changed();
+            h.postDelayed(() -> next(id, t0, wait), durMs);
+            return;
+        }
         boolean ok;
         try {
             ok = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {

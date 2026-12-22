@@ -77,8 +77,14 @@ def got_taps():
     return [tuple(map(int, l.split('tap ')[1].split())) for l in adb('logcat', '-d', '-s', 'TapTarget').splitlines() if ' tap ' in l]
 
 
-def run(secs, **data):
-    """Starts the app with these settings, presses Start over the test app, and returns the taps it got."""
+def show_target(button=False):
+    sh('am force-stop com.mundobadipt.target')
+    sh('am start -W -n com.mundobadipt.target/.Target --ez button ' + str(button).lower())
+
+
+def run(secs, button=False, **data):
+    """Starts the app with these settings, presses Start over the test app, and returns the taps it got.
+    button: the test app shows a button that moves each time it's tapped."""
     sh('am force-stop ' + P)
     base = {'startDelay': 0, 'autoUpdate': False, 'seenIntro': True, 'showSpots': True, 'clickX': W // 2, 'clickY': H // 2,
             'panelX': 0, 'panelY': H // 5}
@@ -96,7 +102,7 @@ def run(secs, **data):
         sh('settings put secure enabled_accessibility_services %s/%s.ClickService' % (P, P))
         sh('settings put secure accessibility_enabled 1')
         if wait_for(bound, 10): break
-    sh('am start -W -n com.mundobadipt.target/.Target')
+    show_target(button)
     wait_for(lambda: 'com.mundobadipt.target' in focus())
     sh('am start -W -n %s/.MainActivity' % P)
     wait_for(lambda: P in focus())
@@ -143,6 +149,45 @@ if not os.environ.get('ONLY_MEASURE'):
     got = ''.join(str(round((t[2] - H // 3) / 100) + 1) for t in taps)
     check(got == '1223' + '221' + '1223' + '221', 'a sequence there and back, spot 3 every 2 rounds: ' + got)
     check(all((t[3] >= 120) == (g == '1') for t, g in zip(taps, got)), 'spot 1 has its own press time: %s' % [t[3] for t in taps])
+    # Sequence: a start, an end, and a spot on its own clock
+    def seen(taps): return ''.join(str(round((t[2] - H // 3) / 60) + 1) for t in taps)
+    at = lambda i, **more: dict({'x': W * 3 // 4, 'y': H // 3 + 60 * (i - 1), 'wait': 100}, **more)
+    taps, _ = run(6, mode=1, pressMs=10, seqRounds=30, spots=[at(4, when=2), at(2), at(3, when=3, clock=1), at(1, when=1)])
+    got = seen(taps); clock = [t[0] for t, g in zip(taps, got) if g == '3']
+    check(got[:1] == '1' and got[-1:] == '4' and (got.count('1'), got.count('2'), got.count('4')) == (1, 30, 1), 'a start, 30 rounds and an end: ' + got)
+    check(3 <= len(clock) <= 4 and all(900 < b - a < 1150 for a, b in zip(clock, clock[1:])), 'a spot on its own clock: %s' % [b - a for a, b in zip(clock, clock[1:])])
+    # two fingers at the same moment, then a slide
+    taps, _ = run(4, mode=1, pressMs=60, seqRounds=8, spots=[at(1), at(3, together=True), at(5, slide=True, x2=W // 2, y2=H // 4, press=200)])
+    got = seen(taps); times = {g: [t[0] for t, h in zip(taps, got) if g == h] for g in '135'}
+    check([len(times[g]) for g in '135'] == [8, 8, 8] and all(abs(a - b) <= 8 for a, b in zip(times['1'], times['3'])), 'two fingers at the same moment: ' + got)
+    ends = [t[4:6] for t, g in zip(taps, got) if g == '5']
+    check(all(abs(x - W // 2) <= 4 and abs(y - H // 4) <= 4 for x, y in ends), 'a slide ends where it should: %s' % ends[:2])
+    if int(sh('getprop ro.build.version.sdk')) >= 30:
+        # a button that moves: found by its picture, wherever it is
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '--break-system-packages', 'pillow'])
+        import io
+        from PIL import Image
+        sh('am force-stop ' + P); show_target(True)
+        wait_for(lambda: 'com.mundobadipt.target' in focus()); time.sleep(2)
+        im = Image.open(io.BytesIO(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True).stdout)).convert('RGB')
+        yellow = [(x, y) for y in range(0, H, 2) for x in range(0, W, 2) if im.getpixel((x, y))[0] > 240 and 150 < im.getpixel((x, y))[1] < 220 and im.getpixel((x, y))[2] < 90]
+        box = (min(p[0] for p in yellow), min(p[1] for p in yellow), max(p[0] for p in yellow), max(p[1] for p in yellow))
+        im.crop(box).save('button.png')
+        sh('mkdir -p %s/files/pictures' % D)
+        adb('push', 'button.png', D + '/files/pictures/button.png')
+        sh('chown -R %s %s/files; restorecon -R %s' % (sh('stat -c %u:%g ' + D).strip(), D, D))
+        pics = [{'name': 'Button', 'file': 'button.png', 'capW': W, 'capH': H, 'off': True}]
+        find = {'x': 5, 'y': 5, 'wait': 700, 'look': 1, 'pic': 'button.png'}
+        taps, _ = run(9, button=True, mode=1, pressMs=20, seqRounds=6, pics=pics, spots=[find])
+        places = [(.6, .3), (.8, .55), (.55, .7), (.8, .35), (.6, .3), (.8, .55)]
+        near = [abs(t[1] - W * x) < W / 10 and abs(t[2] - H * y) < H / 10 for t, (x, y) in zip(taps, places)]
+        check(len(taps) == 6 and all(near), 'follows a button that moves: %s' % [t[1:3] for t in taps])
+        # it isn't there: the spot is left out, and the one on its own clock goes on meanwhile
+        taps, _ = run(8, mode=1, pressMs=20, seqRounds=2, pics=pics, spots=[dict(find, lookMs=2500), at(2, when=3, clock=1), at(3)])
+        got = seen(taps)
+        check(got.count('3') == 2 and 5 <= got.count('2') <= 7, 'looks in vain while a clock goes on: ' + got)
+        taps, _ = run(4, mode=1, pressMs=20, seqRounds=3, pics=pics, spots=[at(1, look=2, pic='button.png', lookMs=0), at(2, look=3, pic='button.png', lookMs=0)])
+        check(seen(taps) == '222', 'only if it is there, only if it is not: ' + seen(taps))
     # Stopping a fast run, with presses that come from the (emulated) hardware like a real finger's
     def still_taps():
         time.sleep(1); since = uptime(); time.sleep(1.5)
