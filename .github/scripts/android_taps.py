@@ -97,6 +97,9 @@ def run(secs, button=False, **data):
     """Starts the app with these settings, presses Start over the test app, and returns the taps it got.
     button: the test app shows a button that moves each time it's tapped."""
     sh('am force-stop ' + P)
+    # Android switches the accessibility service off when it hears about the force-stop. A slow emulator can hear it
+    # seconds later, in the middle of the run.
+    sh('timeout 20 am wait-for-broadcast-idle')
     base = {'startDelay': 0, 'autoUpdate': False, 'seenIntro': True, 'showSpots': True, 'clickX': W // 2, 'clickY': H // 2,
             'panelX': 0, 'panelY': H // 5}
     base.update(data)
