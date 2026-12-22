@@ -51,6 +51,7 @@ namespace AC
         public double TimeMs;         // all of it: doing it, its waits, and waiting
         public long Found;            // its picture was found somewhere...
         public double MovedX, MovedY; // ...this far from its spot (the last time)
+        public long Jumps;            // found somewhere else than the time before
         public double LongestMs;      // the longest it waited for them
         public SeqStat Clone() { return (SeqStat)MemberwiseClone(); }
     }
@@ -453,7 +454,7 @@ namespace AC
                     if (got.HasValue)
                     {
                         off = new Size(got.Value);
-                        Note(it, s => { s.Found++; s.MovedX = got.Value.X; s.MovedY = got.Value.Y; });
+                        Note(it, s => { if (s.Found++ > 0 && Math.Abs(s.MovedX - got.Value.X) + Math.Abs(s.MovedY - got.Value.Y) > 4) s.Jumps++; s.MovedX = got.Value.X; s.MovedY = got.Value.Y; });
                     }
                     else
                     {

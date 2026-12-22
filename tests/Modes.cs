@@ -332,6 +332,8 @@ namespace AC
             var said = SeqInsight.Of(run, st, 10);
             Ok(said.Any(x => x.Row == 1 && !x.NewSpot && x.Text.Contains("(Shop)") && x.Text.Contains("twice out of 10")), "a picture it missed");
             Ok(said.Any(x => x.Row == 1 && x.NewSpot && x.Text.Contains("50 pixels")), "a button that moved");
+            st[1].Jumps = 5;
+            Ok(!SeqInsight.Of(run, st, 10).Any(x => x.NewSpot), "a button that moves all the time has no better spot");
             Ok(said.Any(x => x.Row == 3 && x.Text.Contains("stopped before")), "an end that never played");
             Ok(said.Any(x => x.Row == 2 && x.Text.Contains("85%") && x.Text.Contains("mostly waiting for its color")), "where the time goes");
             Ok(said.Any(x => x.Row == 2 && x.Text.Contains("close to its limit")), "a wait that's nearly too short");
