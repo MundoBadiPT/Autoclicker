@@ -72,6 +72,8 @@ namespace AC
             number("Speed", 40, speed, "The whole macro's speed right now: 2 = twice as fast, 0.5 = half speed");
             var say = label(knobs.Count > 0 ? "" : step < 0 ? "Pick a wait, a hold or a loop to change it live" : "Step " + (step + 1) + " has nothing to change live", false);
             add(say, 0);
+            // the window's tooltips would hold on to the number boxes of every bar there ever was
+            bar.Disposed += (s, e) => { foreach (var c in items) tips.SetToolTip(c, null); };
             bar.Layout += (s, e) =>
             {
                 float x = 4;
