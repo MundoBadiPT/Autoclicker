@@ -1,4 +1,4 @@
-name: Mac and iPhone apps
+name: Try iphone (temporary)
 
 # Builds and tests the Mac and iPhone apps on every push that touches apple/. A branch's build goes to the "Mac and iPhone test
 # build" pre-release. On main, a new version in apple/Version.xcconfig publishes a mac-vX.Y.Z release (both apps in one).
@@ -22,47 +22,6 @@ defaults:
     working-directory: apple
 
 jobs:
-  mac:
-    runs-on: macos-26-intel   # GitHub has more of these free than Apple silicon ones, and they build for both
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Checks of the logic
-        run: |
-          set -o pipefail
-          xcodebuild test -project Autoclicker.xcodeproj -scheme "Autoclicker Mac" -destination "platform=macOS" -derivedDataPath build \
-            -only-testing:Tests 2>&1 | grep -v autoShortcut | grep -E "error:|failed|Executed|\*\*" | tail -100
-
-      - name: Build for Apple silicon and Intel
-        run: |
-          xcodebuild build -project Autoclicker.xcodeproj -scheme "Autoclicker Mac" -configuration Release -derivedDataPath build \
-            -destination "generic/platform=macOS" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO -quiet
-          APP=build/Build/Products/Release/Autoclicker.app
-          lipo -archs "$APP/Contents/MacOS/Autoclicker"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          mkdir -p dmg out
-          ditto "$APP" dmg/Autoclicker.app
-          ln -s /Applications dmg/Applications
-          for i in 1 2 3; do hdiutil create -volname Autoclicker -srcfolder dmg -ov -format UDZO out/Autoclicker-Mac.dmg && break; sleep 5; done
-          ls -l out/Autoclicker-Mac.dmg
-
-      - name: The real app, with real clicks
-        run: |
-          bash ../.github/scripts/mac_allow.sh
-          xcrun swiftc -O MacDrive/main.swift -o drive
-          mkdir -p pictures
-          ./drive "$PWD/build/Build/Products/Release/Autoclicker.app" "$PWD/pictures"
-
-      - name: Pictures of the test
-        if: always()
-        run: bash ../.github/scripts/apple_pictures.sh
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mac
-          path: apple/out/Autoclicker-Mac.dmg
-
   iphone:
     runs-on: macos-26-intel   # GitHub has more of these free than Apple silicon ones, and they build for both
     timeout-minutes: 50
@@ -98,47 +57,3 @@ jobs:
           name: iphone
           path: apple/out/Autoclicker-iPhone.ipa
 
-  publish:
-    needs: [mac, iphone]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: apple/out
-          merge-multiple: true
-
-      # Branch builds go to one pre-release (replaced each time), so they can be tried.
-      - name: Publish the test build
-        if: github.ref != 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG=apple-test-build
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" --title "Mac and iPhone test build (not a release)" \
-              --notes "Test builds of the Mac and iPhone apps from branches. Not a release: use the newest \"Autoclicker for Mac and iPhone\" release instead."
-          fi
-          cp out/Autoclicker-Mac.dmg out/Autoclicker-Mac-test.dmg
-          cp out/Autoclicker-iPhone.ipa out/Autoclicker-iPhone-test.ipa
-          gh release upload "$TAG" out/Autoclicker-Mac-test.dmg out/Autoclicker-iPhone-test.ipa --clobber
-
-      # Never marked "latest", so the Windows app's update check keeps seeing the Windows release.
-      - name: Publish a release if this version is new
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VER=$(grep -oP '^MARKETING_VERSION = \K[0-9.]+' Version.xcconfig)
-          TAG="mac-v$VER"
-          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG is already released"; exit 0; fi
-          NOTES=../release-notes/$TAG.md
-          { if [ -f "$NOTES" ]; then cat "$NOTES"; else echo "Autoclicker for Mac and iPhone $VER"; fi
-            echo; echo "---"; echo
-            echo "**Check your download** (SHA-256):"; echo
-            (cd out && sha256sum Autoclicker-Mac.dmg Autoclicker-iPhone.ipa | sed 's/^\([0-9a-f]*\) *\(.*\)$/- `\2`: `\1`/'); } > /tmp/notes.md
-          gh release create "$TAG" out/Autoclicker-Mac.dmg out/Autoclicker-iPhone.ipa --target "$GITHUB_SHA" --latest=false \
-            --title "Autoclicker for Mac and iPhone $VER" --notes-file /tmp/notes.md
-          # Also put them on the latest (Windows) release, so ".../releases/latest/download/Autoclicker-Mac.dmg" serves them.
-          LATEST=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
-          if [ -n "$LATEST" ]; then gh release upload "$LATEST" out/Autoclicker-Mac.dmg out/Autoclicker-iPhone.ipa --clobber || echo "Couldn't attach them to $LATEST"; fi
