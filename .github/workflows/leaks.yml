@@ -2,23 +2,43 @@ name: Windows leaks (temporary)
 on: { push: { branches: [test/leaks-win] } }
 permissions: { contents: read }
 jobs:
-  ab:
+  catch:
     runs-on: windows-latest
     timeout-minutes: 6
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5] } }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           cd bin
           (New-Object -ComObject Shell.Application).MinimizeAll()
+          $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
           "GDI windows"
-          $end = (Get-Date).AddSeconds(160); $r = @{}; $n = 0
-          while ((Get-Date) -lt $end) {
-            foreach ($e in 'old', 'new') { foreach ($part in 'menu', 'tab') {
-              $o = & ".\$e.exe" leaks $part
-              $k = "$e $part $LASTEXITCODE"; $r[$k] = 1 + $r[$k]
-            } }
+          $end = (Get-Date).AddSeconds(130); $r = @{}; $hit = $false
+          @'
+          .symfix C:\sym
+          sxd eh
+          sxi clr
+          sxd av
+          sxe -c ".echo CALLBACKHIT; .exr -1; .ecxr; kn 70; .loadby sos clr; !clrstack; !threads; ~*kn 14; .kill; q" c000041d
+          sxe -c2 ".echo SECONDHIT; .exr -1; kn 70; .kill; q" av
+          g
+          .echo ENDEDNOW
+          kn 30
+          q
+          '@ | Set-Content s.txt
+          while ((Get-Date) -lt $end -and -not $hit) {
+            $p = Start-Process .\new.exe -ArgumentList 'leaks', 'menu' -NoNewWindow -PassThru -RedirectStandardOutput out.txt; $null = $p.Handle
+            if (${{ matrix.n }} -gt 1) {
+              while (-not $p.HasExited -and -not (Select-String -Path out.txt -Pattern 'GDI' -Quiet)) { Start-Sleep -Milliseconds 20 }
+              Remove-Item log.txt -ErrorAction SilentlyContinue
+              $q = Start-Process $cdb -ArgumentList '-p', $p.Id, '-logo', 'log.txt', '-cf', 's.txt' -PassThru -WindowStyle Hidden
+              $null = $q.WaitForExit(70000); if (-not $q.HasExited) { $q.Kill() }
+              if (Select-String -Path log.txt -Pattern '^(CALLBACKHIT|SECONDHIT)' -Quiet) { $hit = $true }
+            }
+            if (-not $p.WaitForExit(20000)) { $p.Kill(); $p.WaitForExit() }
+            $k = "$($p.ExitCode)"; $r[$k] = 1 + $r[$k]
           }
-          $r.GetEnumerator() | Sort-Object Key | ForEach-Object { "RESULT $($_.Key): $($_.Value)" }
+          $r.GetEnumerator() | ForEach-Object { "RESULT $($_.Key): $($_.Value)" }
+          if (Test-Path log.txt) { Get-Content log.txt | Where-Object { $_ -notmatch '^ModLoad' } | Select-Object -Last 220 | ForEach-Object { "L| $_" } }
           exit 0
