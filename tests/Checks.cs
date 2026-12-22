@@ -9,13 +9,13 @@ namespace AC
     /// <summary>
     /// Checks of the thinking parts of Click, Sequence and the Beta tab, run on every pull request. No window opens and
     /// nothing is clicked. Give a number and a seed to compare that many random macros between the real engine and the
-    /// ghost run, or "run" for real runs of Click and Sequence mode (they press F24, a key nothing uses).
+    /// ghost run, or "run" for real runs of Click and Sequence mode (they press F24, a key nothing uses), or "leaks" to look for leaks.
     /// </summary>
     static partial class Checks
     {
         static int bad, done;
 
-        static void Ok(bool ok, string what)
+        internal static void Ok(bool ok, string what)
         {
             done++;
             if (ok) return;
@@ -37,6 +37,7 @@ namespace AC
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length >= 1 && args[0] == "leaks") return Leaks(args.Length > 1 ? args[1] : null);
             if (args.Length == 2) return EngineAgainstGhost(int.Parse(args[0]), int.Parse(args[1]));
             if (args.Length == 1 && args[0].StartsWith("run")) return RealRuns(args[0]);
             foreach (var t in new KeyValuePair<string, Action>[]

@@ -442,6 +442,8 @@ namespace AC
                     Directory.CreateDirectory(Dir);
                     using (var copy = new Bitmap(img)) copy.Save(f, ImageFormat.Png);
                 }
+                Image old;
+                if (cache.TryGetValue(id, out old) && old != null) old.Dispose();
                 cache.Remove(id);
                 lock (looks) looks.Remove(id);
             }

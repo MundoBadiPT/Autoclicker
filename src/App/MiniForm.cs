@@ -47,6 +47,7 @@ namespace AC
             Toggle.Pressed += (s, e) => { var h = ToggleRequested; if (h != null) h(); };
             Expand.Pressed += (s, e) => { var h = ExpandRequested; if (h != null) h(); };
             var tips = new ToolTip();
+            Disposed += (s, e) => tips.Dispose();
             tips.SetToolTip(Expand, "Back to the full window");
         }
 

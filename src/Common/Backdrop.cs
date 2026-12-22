@@ -47,7 +47,13 @@ namespace AC
 
         static Bitmap For(Form f)
         {
-            var cache = caches.GetOrCreateValue(f);
+            Cache cache;
+            if (!caches.TryGetValue(f, out cache))
+            {
+                caches.Add(f, cache = new Cache());
+                var made = cache;
+                f.Disposed += (s, e) => { if (made.Bmp != null) made.Bmp.Dispose(); made.Bmp = null; };   // as big as the window: don't wait for .NET to find it
+            }
             int key = Key();
             if (cache.Bmp == null || cache.Size != f.ClientSize || cache.Key != key)
             {

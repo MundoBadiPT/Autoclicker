@@ -84,3 +84,24 @@ jobs:
           if (-not $p.Responding -or $p.MainWindowHandle -eq 0) { Write-Error "The app has no window, or it doesn't answer"; exit 1 }
           "It opened: '$($p.MainWindowTitle)', $([int]($p.WorkingSet64 / 1MB)) MB"
           Stop-Process -Id $p.Id
+
+  leaks:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tab, menu, window, run, other]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: checks
+          path: t
+      - name: The same things over and over, nothing may stay behind (memory, handles, windows)
+        shell: pwsh
+        working-directory: t
+        run: |
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          .\checks.exe leaks ${{ matrix.part }}
+          exit $LASTEXITCODE

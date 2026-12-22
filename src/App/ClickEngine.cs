@@ -306,10 +306,10 @@ namespace AC
             if (t == null) return;
             lock (statLock) { int c; findCount.TryGetValue(t.Name, out c); findCount[t.Name] = c + 1; findTick[t.Name] = Environment.TickCount; }
         }
-        /// <summary>The app's own window: matches inside it are ignored.</summary>
+        /// <summary>The app's own window: matches inside it are ignored (not in the background: there it looks at the game, not at the screen).</summary>
         public static Rectangle Exclude
         {
-            get { lock (statLock) return exclude; }
+            get { if (bgHwnd != IntPtr.Zero) return Rectangle.Empty; lock (statLock) return exclude; }
             set { lock (statLock) exclude = value; }
         }
 
@@ -420,6 +420,8 @@ namespace AC
         {
             try
             {
+                // a run in the background: the stop picture is looked for in the game window too, not on the screen in front of it
+                if (job.Mode != 0 && job.BgHwnd != IntPtr.Zero && IsWindow(job.BgHwnd)) ImageFinder.BgWindow = bgHwnd = job.BgHwnd;
                 using (var f = new ImageFinder())
                 {
                     while (running && worker == mine)
@@ -434,6 +436,7 @@ namespace AC
                 }
             }
             catch (Exception ex) { Log.Error(ex, "stop-picture watcher"); }
+            finally { bgHwnd = IntPtr.Zero; ImageFinder.LeaveWindow(); }
         }
 
         static volatile bool stopGameClosed;
@@ -1944,7 +1947,7 @@ namespace AC
             // let go of any button still held
             foreach (var b in new[] { 1, 2, 0x10 }) if ((bgButtons & b) != 0) BgButton(b == 1 ? 0x202u : b == 2 ? 0x205u : 0x208u, b, false, 0);
             bgHwnd = IntPtr.Zero;
-            ImageFinder.BgWindow = IntPtr.Zero;
+            ImageFinder.LeaveWindow();
         }
 
         /// <summary>The deepest visible child of the game window under a screen point, and the point in its own pixels.</summary>

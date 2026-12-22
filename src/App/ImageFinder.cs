@@ -464,6 +464,14 @@ namespace AC
         // covered by other windows (not minimized). Zero: from the screen, as usual. Set per run thread.
         [ThreadStatic] public static IntPtr BgWindow;
         [ThreadStatic] static Bitmap winBuf;
+
+        /// <summary>From now on this thread sees the screen again, and lets go of the picture of the window (as big as the window).</summary>
+        public static void LeaveWindow()
+        {
+            BgWindow = IntPtr.Zero;
+            if (winBuf != null) { winBuf.Dispose(); winBuf = null; }
+        }
+
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out WinRect r);
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
