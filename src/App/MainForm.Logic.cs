@@ -325,7 +325,7 @@ namespace AC
             var cap = new ToolStripMenuItem("Capture a new picture...");
             cap.Click += (s, e) => BeginInvoke(new Action(() => { string name = CaptureTarget(true); if (name != null) picked(name); }));
             m.Items.Add(cap);
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(anchor, at);
         }
 
@@ -341,7 +341,7 @@ namespace AC
 
         void ShowLMenu(ContextMenuStrip m, StepRow row, float x = 116)
         {
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(row, new Point(Theme.S(x), row.Height - Theme.S(4)));
         }
 
@@ -702,7 +702,7 @@ namespace AC
             m.Items.Add(LItem("When idle  (run when you're away)", () => WrapInBlock(pick, BlockType.Idle)));
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add(LItem("Old style: Repeat step (go back)", () => WrapInRepeat(pick)));
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(anchor, at);
         }
 

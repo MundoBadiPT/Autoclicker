@@ -511,7 +511,7 @@ namespace AC
 
         void ShowFlowMenu(ContextMenuStrip m, Control anchor, Point screen)
         {
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             DressSubmenus(m.Items, m.Renderer);
             m.Show(anchor, anchor.PointToClient(screen));
         }
@@ -653,7 +653,7 @@ namespace AC
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add(LItem("Save as picture...", () => FlowSavePicture(v)));
             m.Items.Add(LItem("Copy picture", () => FlowCopyPicture(v)));
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             // opens upward from the button (it sits on the bottom edge)
             var local = v.Canvas.PointToClient(at);
             m.Show(v.Canvas, local, ToolStripDropDownDirection.AboveRight);

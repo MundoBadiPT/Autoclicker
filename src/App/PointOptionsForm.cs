@@ -283,7 +283,7 @@ namespace AC
                 using (var f = new KeyAskForm("It stays down while the group plays."))
                     if (f.ShowDialog(this) == DialogResult.OK && f.Vk > 0) { P.Vk = f.Vk; P.Mods = f.Mods; ShowHold(); }
             }))) { Padding = new Padding(Theme.S(6), Theme.S(5), Theme.S(6), Theme.S(5)) });
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
+            m.Closed += (s, e) => DropGuard.Later(this, m.Dispose);
             m.Show(holdKey, new Point(0, holdKey.Height));
         }
 

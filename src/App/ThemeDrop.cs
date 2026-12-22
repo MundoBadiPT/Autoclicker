@@ -67,6 +67,17 @@ namespace AC
         static Control openFor, closedBy;
         static int closedAt;
 
+        /// <summary>
+        /// Does something right after this, like freeing a menu that just closed. A menu can still be open while its window closes:
+        /// then the window can't pass it on anymore, and the thread itself does.
+        /// </summary>
+        public static void Later(Control c, Action what)
+        {
+            if (c.IsHandleCreated && !c.IsDisposed) { try { c.BeginInvoke(what); return; } catch (InvalidOperationException) { } }
+            var thread = System.Threading.SynchronizationContext.Current;
+            if (thread != null) thread.Post(_ => what(), null);
+        }
+
         /// <summary>Tracks a list shown under a button.</summary>
         public static void Watch(ToolStripDropDown dd, Control anchor)
         {
@@ -315,7 +326,7 @@ namespace AC
             dd.Items.Add(host);
             table.Picked += k => dd.Close();
             table.Footer += () => dd.Close();
-            dd.Closed += (s, e) => anchor.BeginInvoke(new Action(dd.Dispose));
+            dd.Closed += (s, e) => DropGuard.Later(anchor, dd.Dispose);
             DropGuard.Watch(dd, anchor);
             dd.Show(anchor, new Point(0, anchor.Height + Theme.S(4)));
             table.Focus();

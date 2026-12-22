@@ -343,7 +343,7 @@ namespace AC
             dd.Items.Add(host);
             p.Picked += k => dd.Close();
             p.PickedBlock += k => dd.Close();
-            dd.Closed += (s, e) => anchor.BeginInvoke(new Action(dd.Dispose));
+            dd.Closed += (s, e) => DropGuard.Later(anchor, dd.Dispose);
             dd.Show(anchor, at);
             p.Focus();
             return dd;
