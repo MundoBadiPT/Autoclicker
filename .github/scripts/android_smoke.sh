@@ -28,6 +28,7 @@ echo "No crash."
 
 # Real taps, counted and timed by a small test app.
 adb install -r TapTarget.apk
+python3 -m pip install -q --break-system-packages pillow
 python3 "$(dirname "$0")/android_taps.py" || exit 1
 
 # Reactions (Android 11+): a macro that only waits, with one reaction. Its picture is cut out of the home screen, so the
@@ -39,7 +40,6 @@ D=/data/data/$P
 adb shell am force-stop $P
 adb shell input keyevent KEYCODE_HOME; sleep 4
 adb exec-out screencap -p > home.png
-python3 -m pip install -q --break-system-packages pillow
 python3 - <<'PY'
 import json
 from PIL import Image
