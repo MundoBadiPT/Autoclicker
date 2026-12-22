@@ -119,6 +119,16 @@ namespace AC
                 ShowThemeMenu(); Checks.Pump(300); LeakShot("theme-menu", this);
                 return;
             }
+            if (part == "extra")
+            {
+                StartTour(TourMacro); Checks.Pump(900); LeakShot("tour", this);
+                foreach (Form x in Application.OpenForms.Cast<Form>().ToList()) Console.WriteLine("open " + x.GetType().Name + " " + x.Bounds + " " + x.Visible);
+                if (Tour.Current != null) Tour.Current.End(false);
+                Checks.Pump(300);
+                EnterMini(); Checks.Pump(600); foreach (Form x in Application.OpenForms.Cast<Form>().ToList()) if (x.Visible) LeakShot("mini-" + x.GetType().Name, x);
+                ExitMini(); Checks.Pump(500); LeakShot("after-mini", this);
+                return;
+            }
             if (part == "site") { LooksSite(); return; }
             for (int i = 0; i < pages.Length; i++) { tabs.SelectedIndex = i; Checks.Pump(600); LeakShot((part == "big" ? "big-" : "page-") + i, this); }
         }
