@@ -36,7 +36,7 @@ final class AppModel: ObservableObject {
     private let hands = Hands()
     private let hotkeys = Hotkeys()
     private let recorder = Recorder()
-    private let picker = Picker()
+    private let picker = PlacePicker()
     private let markers = Markers()
     private var saving: DispatchWorkItem?
     private var watch: Timer?
@@ -206,7 +206,7 @@ final class AppModel: ObservableObject {
 
     // MARK: Picking places
 
-    private func pick(_ what: Picker.What, _ then: @escaping (Area) -> Void) {
+    private func pick(_ what: PlacePicker.What, _ then: @escaping (Area) -> Void) {
         guard runner.isIdle, !recording else { return }
         setMarkers(false)
         window?.orderOut(nil)
@@ -287,7 +287,7 @@ final class Frames {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return true }
         let me = ProcessInfo.processInfo.processIdentifier
         for w in list {   // front to back
-            guard let box = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: box), r.contains(p),
+            guard let box = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: box as CFDictionary), r.contains(p),
                   (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.01, let owner = w[kCGWindowOwnerPID as String] as? Int32 else { continue }
             if owner == me { return w[kCGWindowName as String] as? String != PracticeWindow.name }
             if (w[kCGWindowLayer as String] as? Int ?? 0) > 20 { continue }   // see-through layers of the system

@@ -21,7 +21,7 @@ private final class Cover: NSPanel {
 }
 
 /// Lets you show a spot, an area or a line on the screen. Esc closes it.
-final class Picker {
+final class PlacePicker {
     enum What { case spot, area, line }
 
     private var covers: [Cover] = []
@@ -50,10 +50,12 @@ final class Picker {
 }
 
 private final class PickView: NSView {
-    private let what: Picker.What, color, color2: NSColor, picked: (Area?) -> Void
+    private let what: PlacePicker.What
+    private let color, color2: NSColor
+    private let picked: (Area?) -> Void
     private var mouse: NSPoint?, from: NSPoint?
 
-    init(_ what: Picker.What, _ color: NSColor, _ color2: NSColor, _ picked: @escaping (Area?) -> Void) {
+    init(_ what: PlacePicker.What, _ color: NSColor, _ color2: NSColor, _ picked: @escaping (Area?) -> Void) {
         self.what = what; self.color = color; self.color2 = color2; self.picked = picked
         super.init(frame: .zero)
         setAccessibilityIdentifier("picker")
@@ -63,6 +65,7 @@ private final class PickView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func updateTrackingAreas() {
+        super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self))
     }

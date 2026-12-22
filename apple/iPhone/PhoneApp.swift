@@ -193,7 +193,7 @@ private struct Panel: View {
     private var line: String {
         if !runner.isIdle { return runner.status.isEmpty ? "Tapping" : runner.status }
         if !model.message.isEmpty { return model.message }
-        return model.set.mode == .click ? Summary.click({ var c = model.set.click; c.place = .spot; return c }(), touch: true) : Summary.sequence(model.sequence)
+        return model.set.mode == .click ? Summary.click(model.set.click, touch: true) : Summary.sequence(model.sequence)
     }
 }
 

@@ -5,7 +5,7 @@ struct PhoneSettings: Codable, Equatable {
     enum Mode: Int, Codable { case click, sequence }
 
     var mode = Mode.click
-    var click = { var c = ClickSettings(); c.place = .spot; return c }()
+    var click: ClickSettings = { var c = ClickSettings(); c.place = .spot; return c }()
     var sequences = [Sequence()]
     var sequence = 0
     var theme = 0
