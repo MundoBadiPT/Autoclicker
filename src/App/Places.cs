@@ -194,17 +194,8 @@ namespace AC
 
         static string RenameIn(string cond, string from, string to)
         {
-            Cond c; string err;
-            if ((cond ?? "").IndexOf("at", StringComparison.OrdinalIgnoreCase) < 0 || !Logic.TryParseCond(cond, out c, out err)) return cond;
-            bool hit = false;
-            Action<Cond> walk = null;
-            walk = x =>
-            {
-                foreach (var k in x.Kids) walk(k);
-                if (x.Kind == Cond.Op.Check && x.What == Cond.K.At && Same(x.Name, from)) { x.Name = to; hit = true; }
-            };
-            walk(c);
-            return hit ? Logic.CondText(c) : cond;
+            if ((cond ?? "").IndexOf("at", StringComparison.OrdinalIgnoreCase) < 0) return cond;
+            return Logic.EditCond(cond, x => { if (x.What != Cond.K.At || !Same(x.Name, from)) return false; x.Name = to; return true; });
         }
 
         /// <summary>The rows of a place's block and of every way that starts or ends there.</summary>
@@ -332,8 +323,9 @@ namespace AC
         /// <param name="shots">The screen now, a few times (the same area).</param>
         /// <param name="avoid">Spots to stay away from (the mouse: buttons light up under it).</param>
         /// <param name="others">What the other places looked like.</param>
+        /// <param name="skip">A part of the screen to stay out of (Autoclicker's own strip).</param>
         /// <param name="same">The first of the others it can't be told from, or -1.</param>
-        public static string FindLook(IList<Shot> shots, IList<Point> avoid, IList<Shot> others, out int same, out string problem)
+        public static string FindLook(IList<Shot> shots, IList<Point> avoid, IList<Shot> others, out int same, out string problem, Rectangle skip = default(Rectangle))
         {
             same = -1; problem = null;
             var now = shots[0];
@@ -348,6 +340,7 @@ namespace AC
                     int x = (int)((c + (r % 2 == 0 ? 0.3 : 0.8)) * w / Cols), y = (int)((r + 0.5) * h / Rows);
                     if (x < 4 || y < 4 || x >= w - 4 || y >= h - 4) continue;
                     if (avoid != null && avoid.Any(a => Math.Abs(a.X - now.Area.X - x) < w / 14 + 30 && Math.Abs(a.Y - now.Area.Y - y) < h / 14 + 30)) continue;
+                    if (skip.Contains(now.Area.X + x, now.Area.Y + y)) continue;
                     int col = now.At(x, y);
                     if (shots.Any(s => s.Area.Size == now.Area.Size && Apart(s.At(x, y), col) > 10)) continue;
                     if (Apart(now.At(x - 2, y), col) > 20 || Apart(now.At(x + 2, y), col) > 20 || Apart(now.At(x, y - 2), col) > 20 || Apart(now.At(x, y + 2), col) > 20) continue;
@@ -576,7 +569,7 @@ namespace AC
                 var here = Enumerable.Range(0, n).Where(i => depth[i] == c).ToList();
                 for (int k = 0; k < here.Count; k++)
                     at[here[k]] = new PointF(cols == 1 ? 0.5f : 0.02f + 0.96f * c / (cols - 1),
-                                             (k + 1f) / (here.Count + 1) + (here.Count == 1 && cols > 2 ? (c % 2 == 0 ? -0.16f : 0.16f) : 0));
+                                             here.Count > 2 ? k / (here.Count - 1f) : here.Count == 2 ? 0.2f + 0.6f * k : cols > 2 ? (c % 2 == 0 ? 0.36f : 0.64f) : 0.5f);
             }
             for (int i = 0; i < n; i++)
             {

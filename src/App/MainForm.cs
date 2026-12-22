@@ -2736,22 +2736,25 @@ namespace AC
             btnFind = card.Add(new PillButton { Icon = "search" }, 160, 4, 34, 26);
             btnFind.Pressed += (s, e) => OpenFind();
             tips.SetToolTip(btnFind, "Find steps by key, note, picture or kind (Ctrl+F)");
-            btnTextView = card.Add(new PillButton { Text = "Text", Icon = "pencil" }, 198, 4, 60, 26);
+            btnTextView = card.Add(new PillButton { Icon = "pencil" }, 194, 4, 34, 26);
             btnTextView.Pressed += (s, e) => ShowTextView();
             tips.SetToolTip(btnTextView, "Edit the macro as text, one step per line (Ctrl+T)");
-            btnDebug = card.Add(new PillButton { Icon = "eye" }, 258, 4, 34, 26);
+            btnDebug = card.Add(new PillButton { Icon = "eye" }, 228, 4, 34, 26);
             btnDebug.Pressed += (s, e) => StartDebug();
             tips.SetToolTip(btnDebug, "Debug: play it step by step. Next runs one step and shows what it did and your variables");
-            btnTiming = card.Add(new PillButton { Icon = "chart" }, 292, 4, 34, 26);
+            btnTiming = card.Add(new PillButton { Icon = "chart" }, 262, 4, 34, 26);
             btnTiming.Pressed += (s, e) => ShowHealth();
             tips.SetToolTip(btnTiming, "Health: how often its runs go clean, the steps that fail most, waits that can be shorter, and step timing");
-            btnVars = card.Add(new PillButton { Text = "Vars", Icon = "list" }, 326, 4, 70, 26);
+            btnPlaces = card.Add(new PillButton { Text = "Map", Icon = "map" }, 296, 4, 58, 26);
+            btnPlaces.Pressed += (s, e) => ShowPlaces();
+            tips.SetToolTip(btnPlaces, "Places: a map of your game's screens. The macro sees where it is and finds its own way.");
+            btnVars = card.Add(new PillButton { Text = "Vars" }, 354, 4, 42, 26);
             btnVars.Pressed += (s, e) => ShowVars();
             tips.SetToolTip(btnVars, "Variables: start values, live values while it plays, built-in values and the last decisions");
             btnShare = card.Add(new PillButton { Text = "Share", Icon = "share" }, 396, 4, 60, 26);
             btnShare.Pressed += (s, e) => ShowShareMenu();
             tips.SetToolTip(btnShare, "Copy this macro as a code, or paste one from a friend");
-            foreach (var b in new[] { btnUndo, btnRedo, btnFind, btnTextView, btnDebug, btnTiming, btnVars, btnShare }) b.FontPx = 11f;
+            foreach (var b in new[] { btnUndo, btnRedo, btnFind, btnTextView, btnDebug, btnTiming, btnPlaces, btnVars, btnShare }) b.FontPx = 11f;
 
             slotPicker = card.Add(new MacroPicker(), 16, 34, 298, 42);
             slotPicker.Pressed += (s, e) => ShowSlotPicker();
@@ -5209,7 +5212,7 @@ namespace AC
             recPoints = points;
             rec = new List<MacroRecorder.Ev>();
             ClearRecLooks();
-            if (cfg.RecordMouse || points)
+            if (cfg.RecordMouse || points || teach != null)
             {
                 mhook = new MouseHook();
                 mhook.Button += (b, down, x, y) =>
@@ -5242,13 +5245,14 @@ namespace AC
         void RecKey(int vk, bool down, int t, bool ours)
         {
             if (!recording) return;
-            if (vk == 0x1B || vk == cfg.HkStart || (vk == cfg.HkRecord && cfg.HkRecord != 0))
+            if (TeachKeyDown(vk, down, t)) return;
+            if ((vk == 0x1B && teach == null) || vk == cfg.HkStart || (vk == cfg.HkRecord && cfg.HkRecord != 0))
             {
                 if (down) StopRecording();
                 return;
             }
             if (ours) return;   // keys typed into Autoclicker itself aren't part of the macro
-            if ((vk == 0x05 || vk == 0x06) && !cfg.RecordMouse) return;   // mouse side buttons count as mouse
+            if ((vk == 0x05 || vk == 0x06) && !cfg.RecordMouse && teach == null) return;   // mouse side buttons count as mouse
             if (rec.Count >= 4000) { StopRecording(); return; }
             rec.Add(new MacroRecorder.Ev { Vk = vk, Down = down, T = t });
         }
@@ -5279,6 +5283,7 @@ namespace AC
             recording = false;
             if (mhook != null) { mhook.Dispose(); mhook = null; }
             if (recPoints) { recPoints = false; FinishPointRecording(); return; }
+            if (teach != null) { FinishTeach(); return; }
             btnRecord.Text = "Record";
             btnRecord.Icon = "record";
             btnRecord.Danger = false;
@@ -5535,6 +5540,8 @@ namespace AC
             debugPending = false;
             int startStep = startStepOverride;
             var testStep = testStepOverride;
+            string goTo = goOverride;   // the map's "Take me there"
+            goOverride = null;
             int slot = testStep != null ? -1 : slotOverride;
             startStepOverride = -1;
             testStepOverride = null;
@@ -5546,6 +5553,11 @@ namespace AC
             bool macro = cfg.Mode == 4 || slot >= 0;
             if (macro && slot < 0) slot = cfg.CurSlot;
             var macroSteps = testStep != null ? new List<MacroStep> { testStep } : macro ? cfg.Slots[slot] : cfg.Steps;
+            if (goTo != null && macro && testStep == null)
+            {
+                startStep = macroSteps.Count;   // after the macro, so its own steps keep their numbers
+                macroSteps = macroSteps.Concat(new[] { new MacroStep { Kind = StepKind.Call, X = Places.GoCall, Text = goTo, Ms = Places.GoLimit }, new MacroStep { Kind = StepKind.Jump, Button = (int)JumpType.Stop } }).ToList();
+            }
             if (macro || testStep != null)
             {
                 RefreshTargets();
@@ -5701,7 +5713,7 @@ namespace AC
                 MacroGapMs = (int)cfg.MacroGapMs,
                 MacroSpeed = cfg.MacroSpeed,
                 StartStep = Math.Max(0, startStep),
-                TimeSteps = testStep == null,
+                TimeSteps = testStep == null && goTo == null,
                 Debug = debug && macro && testStep == null,
                 StepImages = stepImages,
                 StartVars = macro && slot >= 0 ? Logic.ParseVars(cfg.SlotVars[slot]) : null,
@@ -5757,8 +5769,8 @@ namespace AC
             StartTouchWatch((job.PauseOnTouch && job.Mode != 0) || job.UsesIdle);   // When idle blocks need to see you use the mouse
             runMacro = job.Mode == 4;
             runStarted = DateTime.Now;
-            runIsTest = testStep != null;
-            runWhat = testStep != null ? "Test step" : macro ? cfg.SlotNames[slot] : AreaMode ? "Area"
+            runIsTest = testStep != null || goTo != null;
+            runWhat = testStep != null ? "Test step" : goTo != null ? "Go to " + goTo : macro ? cfg.SlotNames[slot] : AreaMode ? "Area"
                     : new[] { "Follow mouse", "Fixed spot", "Sequence", "Find image", "Macro" }[Math.Max(0, Math.Min(4, cfg.Mode))];
             runSlot = testStep != null ? cfg.CurSlot : macro ? slot : -1;
             if (macro && testStep == null) KeepVersions(slot);

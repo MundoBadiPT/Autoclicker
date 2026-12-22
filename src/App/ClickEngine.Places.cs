@@ -162,11 +162,21 @@ namespace AC
             finally { snap = old; }
         }
 
+        static readonly uint ownPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+
+        /// <summary>One of Autoclicker's windows is over this spot (the main window, the map).</summary>
+        static bool OwnAt(Point p)
+        {
+            uint pid;
+            IntPtr h = WindowFromPoint(p);
+            return h != IntPtr.Zero && GetWindowThreadProcessId(h, out pid) != 0 && pid == ownPid;
+        }
+
         /// <summary>A screen spot's color: -1 when it can't be read, Places.Covered when Autoclicker's own window is over it.</summary>
         static int SpotColor(int x, int y)
         {
             var p = Follow(x, y);
-            if (bgHwnd == IntPtr.Zero && Exclude.Contains(p)) return Places.Covered;
+            if (bgHwnd == IntPtr.Zero && OwnAt(p)) return Places.Covered;
             var s = snap;
             if (s != null && s.Area.Contains(p)) return s.At(p.X - s.Area.X, p.Y - s.Area.Y);
             return ReadPixel(p.X, p.Y);

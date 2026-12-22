@@ -223,25 +223,27 @@ namespace AC
 
         /// <summary>Checks a condition once, right now, on this thread (the condition editor's Test button).
         /// Variables start at the given values. Returns null and a reason when it can't be read.</summary>
-        public static bool? TestNow(string text, Dictionary<string, Template> images, int level, IDictionary<string, double> start, out string error)
+        public static bool? TestNow(string text, Dictionary<string, Template> images, int level, IDictionary<string, double> start, out string error, MacroStep[] steps = null)
         {
             Cond c;
             if (!Logic.TryParseCond(text, out c, out error)) return null;
-            var oldVars = vars; var oldFinder = stepFinder;
+            var oldVars = vars; var oldFinder = stepFinder; var oldEnv = env; var oldSteps = placeSteps; var oldMaps = maps;
+            placeSteps = steps; maps = null;
             vars = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             if (start != null) foreach (var kv in start) vars[kv.Key] = kv.Value;
-            bool pics = Logic.Pictures(c).Any();
+            bool pics = Logic.Pictures(c).Any() || (steps != null && steps.Any(s => Places.IsPlace(s) && s.UsesPictures) && Logic.CondPlaces(text).Any());
             try
             {
                 if (pics) stepFinder = new ImageFinder();
                 var e = new Env { Job = new ClickJob { StepImages = images, StepArea = System.Windows.Forms.SystemInformation.VirtualScreen, MatchLevel = level } };
+                env = e;
                 return Logic.Eval(c, e);
             }
             catch (Exception ex) { error = ex.Message; return null; }
             finally
             {
                 if (pics && stepFinder != null) stepFinder.Dispose();
-                stepFinder = oldFinder; vars = oldVars;
+                stepFinder = oldFinder; vars = oldVars; env = oldEnv; placeSteps = oldSteps; maps = oldMaps;
             }
         }
 

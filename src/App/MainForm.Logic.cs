@@ -106,6 +106,7 @@ namespace AC
         {
             if (ClickEngine.IsRunning || recording) return;
             at = Math.Max(0, Math.Min(cfg.Steps.Count, at));
+            if (code >= StepPalette.PlaceCode && code <= StepPalette.HereCode) { InsertPlaceStep(at, code); return; }
             List<MacroStep> add;
             if (code >= 200) add = new List<MacroStep> { new MacroStep { Kind = StepKind.Jump, Button = code - 200 } };
             else if (code == 100) add = new List<MacroStep> { new MacroStep { Kind = StepKind.Call, Text = ActionNames().FirstOrDefault() ?? "" } };
@@ -199,6 +200,7 @@ namespace AC
         {
             int i = row.Index;
             var s = row.S;
+            if (EditPlaceText(row)) return;
             if (Logic.HasCond(s)) { EditLogicCond(i); return; }
             if (s.Kind == StepKind.Call) { ShowCallMenu(row); return; }
             if (s.Kind == StepKind.Branch)
@@ -286,6 +288,7 @@ namespace AC
                     return r;
                 });
                 f.Tester = TestCondition;
+                f.PlaceNames = cfg.Steps.Where(x => Places.IsPlace(x) && !string.IsNullOrWhiteSpace(x.Text)).Select(x => x.Text.Trim()).ToList();
                 f.VarNames = Logic.VarUses(cfg.Steps).Keys.Concat(Logic.ParseVars(cfg.Vars0).Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 return f.ShowDialog(this) == DialogResult.OK ? f.Result : null;
             }
@@ -299,7 +302,7 @@ namespace AC
             var start = Logic.ParseVars(cfg.Vars0);
             foreach (var kv in ClickEngine.VarsNow) start[kv.Key] = kv.Value;
             string err;
-            var r = ClickEngine.TestNow(text, imgs, cfg.ImgLevel, start, out err);
+            var r = ClickEngine.TestNow(text, imgs, cfg.ImgLevel, start, out err, ResolvedCopy(cfg.Steps));
             if (r == null) return "Can't check it: " + err;
             return r.Value ? "TRUE right now" : "FALSE right now";
         }
@@ -490,6 +493,7 @@ namespace AC
         void EditLimit(int i)
         {
             var s = cfg.Steps[i];
+            if (Places.IsAny(s) || Places.IsGo(s) || Places.IsHere(s)) { EditPlaceLimit(i); return; }
             var t = Logic.BT(s);
             var cc = CultureInfo.CurrentCulture;
             if (t == BlockType.Whenever)
@@ -723,7 +727,9 @@ namespace AC
                     var b2 = bt;
                     to.DropDownItems.Add(LItem(Logic.BlockNames[(int)bt], () => ChangeBlock(i, b2), bt != t && CanBecome(i, bt), bt == t));
                 }
-                m.Items.Add(to);
+                if (!Places.IsAny(s)) m.Items.Add(to);
+                else if (Places.IsPlace(s)) m.Items.Add(LItem("Name, look and ways...", () => EditPlaceText(row), true, true));
+                else m.Items.Add(LItem("Open the map", ShowPlaces, true, true));
                 m.Items.Add(LItem(s.Y2 == 1 ? "Show the steps inside" : "Fold (hide the steps inside)", () => ToggleFold(i)));
                 m.Items.Add(LItem("Fold all blocks", () => FoldAll(true)));
                 m.Items.Add(LItem("Show all blocks", () => FoldAll(false)));
@@ -796,6 +802,8 @@ namespace AC
                         m.Items.Add(LItem(nm + ":  " + Logic.JumpSubs[j], () => { s.Button = jj; LogicChanged(i); }, true, s.Button == j));
                     }
                 }
+                else if (Places.IsGo(s)) AddGoItems(m, s, i);
+                else if (Places.IsHere(s)) m.Items.Add(LItem("Open the map", ShowPlaces, true, true));
                 else
                 {
                     foreach (var n in ActionNames())
@@ -896,6 +904,7 @@ namespace AC
         void RefreshVarsWindow()
         {
             if (varsForm != null && !varsForm.IsDisposed && varsForm.Visible) varsForm.Rebuild();
+            if (placesForm != null && !placesForm.IsDisposed && placesForm.Visible) RefreshPlaces();
         }
 
         /// <summary>A Set step from dropdowns. True when it changed.</summary>

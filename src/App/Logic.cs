@@ -796,25 +796,31 @@ namespace AC
             return l.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
+        /// <summary>Changes the checks inside a condition's text. The text stays as it is when nothing changed.</summary>
+        public static string EditCond(string text, Func<Cond, bool> change)
+        {
+            Cond c; string err;
+            if (string.IsNullOrWhiteSpace(text) || !TryParseCond(text, out c, out err)) return text;
+            bool any = false;
+            Action<Cond> walk = null;
+            walk = x => { foreach (var k in x.Kids) walk(k); if (x.Kind == Cond.Op.Check) any |= change(x); };
+            walk(c);
+            return any ? CondText(c) : text;
+        }
+
         /// <summary>Moves the spots a condition looks at (the game's window moved, or the screens changed).</summary>
         public static string MoveSpots(string text, Func<int, int, Point> f)
         {
-            Cond c; string err;
-            if (string.IsNullOrWhiteSpace(text) || text.IndexOf(',') < 0 || !TryParseCond(text, out c, out err)) return text;
-            bool any = false;
-            Action<Cond> walk = null;
-            walk = x =>
+            if ((text ?? "").IndexOf(',') < 0) return text;
+            return EditCond(text, x =>
             {
-                foreach (var k in x.Kids) walk(k);
-                if (x.Kind != Cond.Op.Check) return;
-                bool area = x.What == Cond.K.Number || x.What == Cond.K.Mouse;
+                bool any = false, area = x.What == Cond.K.Number || x.What == Cond.K.Mouse;
                 if (area || x.What == Cond.K.Color) { var p = f(x.X, x.Y); any |= p.X != x.X || p.Y != x.Y; x.X = p.X; x.Y = p.Y; }
                 if (area) { var p = f(x.X2, x.Y2); any |= p.X != x.X2 || p.Y != x.Y2; x.X2 = p.X; x.Y2 = p.Y; }
                 if (x.What == Cond.K.Look)
                     for (int k = 0; k + 2 < x.Pts.Length; k += 3) { var p = f(x.Pts[k], x.Pts[k + 1]); any |= p.X != x.Pts[k] || p.Y != x.Pts[k + 1]; x.Pts[k] = p.X; x.Pts[k + 1] = p.Y; }
-            };
-            walk(c);
-            return any ? CondText(c) : text;
+                return any;
+            });
         }
 
         /// <summary>Every variable a condition or a math text uses (lower case).</summary>
@@ -1002,7 +1008,7 @@ namespace AC
             var list = new List<LogicProblem>(sh.Problems);
             int n = st.Count;
             var actions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < n; i++) if (st[i].Kind == StepKind.Block && BT(st[i]) == BlockType.Action && !string.IsNullOrWhiteSpace(st[i].Text)) actions.Add(st[i].Text.Trim());
+            for (int i = 0; i < n; i++) if (st[i].Kind == StepKind.Block && BT(st[i]) == BlockType.Action && !Places.IsAny(st[i]) && !string.IsNullOrWhiteSpace(st[i].Text)) actions.Add(st[i].Text.Trim());
             for (int i = 0; i < n; i++)
             {
                 var s = st[i];
