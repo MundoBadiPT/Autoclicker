@@ -6,7 +6,7 @@ cat > film.py <<'PY'
 import time, base64, io, subprocess, threading
 from PIL import Image
 NOSTART=False
-src=open('.github/scripts/android_taps.py').read().split("print('== taps")[0].replace("    since = uptime()\n    sh('input","    if NOSTART: return [], 0\n    since = uptime()\n    sh('input"); exec(src)
+src=open('.github/scripts/android_taps.py').read().split("print('== taps")[0].replace("    # The Start button.","    if NOSTART: return [], 0\n    # The Start button."); exec(src)
 def out(n,b):
     t=base64.b64encode(b).decode()
     for i in range(0,len(t),30000): print('D:%s:%s'%(n,t[i:i+30000]))
