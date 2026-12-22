@@ -742,7 +742,7 @@ namespace AC
             onBeat = on;
             Beat.Visible = on; Timeline.Visible = !on;
             caps[3].Text = on ? "" : "TIMES"; caps[4].Text = on ? "ON THE BEAT" : "WAIT (MS)";
-            hint.Text = on ? "Click a box to play there, drag right to hold it. Right-drag wipes, Shift + drag paints." : MapHint;
+            hint.Text = on ? "Click: play. Drag right: hold. Right-drag: wipe. Shift + drag: paint." : MapHint;
             LayoutAll();
         }
 
