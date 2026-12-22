@@ -249,6 +249,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
             tellUi();
             return;
         }
+        if (!engine.running) { updatePanel(); tellUi(); return; }   // over before it began (nowhere to tap): no spots to show
         moveClearOfSpots();
         showSpots(true);
         buzz();

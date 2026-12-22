@@ -9,6 +9,7 @@
 - **Changing spots with the floating panel** while the app was open left old spots in the list. Deleting one could crash the app.
 - **Taps Android refused** are sent again instead of being counted as done.
 - Picking a spot while a run was counting down let the run tap on the picker.
+- The spots of a run that ended at once stayed on the screen until the next run.
 - The panel shows the right mode after you change tabs in the app.
 - Starting from the panel with no area picked says so, instead of tapping the middle of the screen.
 
