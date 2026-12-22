@@ -1,19 +1,23 @@
 #!/bin/bash
 # Run by android-smoke.yml inside the emulator runner.
-P=com.mundobadipt.autoclicker
+export APP=${APP:-com.mundobadipt.autoclicker}   # the Google Play version has another id
+P=$APP
+C=com.mundobadipt.autoclicker
 adb install -r Autoclicker-Android.apk
 adb logcat -c
-adb shell am start -W -n $P/.MainActivity
+adb shell am start -W -n $P/$C.MainActivity
 sleep 6
 echo "== pid after start: $(adb shell pidof $P)"
+# the Google Play version first asks about Accessibility: Back is a no
+[ $P = $C ] || { adb shell input keyevent BACK; sleep 2; }
 # open every tab (tabs sit in a row at the bottom)
 W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); SW=${W%x*}; SH=${W#*x}
 for i in 0 1 2 3 4; do adb shell input tap $((SW * (2 * i + 1) / 10)) $((SH - SH / 20)); sleep 2; done
 echo "== pid after tabs: $(adb shell pidof $P)"
-adb shell settings put secure enabled_accessibility_services $P/$P.ClickService
+adb shell settings put secure enabled_accessibility_services $P/$C.ClickService
 adb shell settings put secure accessibility_enabled 1
 sleep 4
-adb shell am start -W -n $P/.MainActivity
+adb shell am start -W -n $P/$C.MainActivity
 sleep 6
 echo "== pid with service on: $(adb shell pidof $P)"
 adb shell screencap -p /sdcard/s.png && adb pull /sdcard/s.png screen.png >/dev/null
@@ -51,7 +55,7 @@ best = max(((x, y) for y in range(H * 2 // 3, H * 92 // 100 - B, step) for x in 
            key=lambda p: len(set(im.crop((p[0], p[1], p[0] + B, p[1] + B)).resize((32, 32)).getdata())))
 im.crop((*best, best[0] + B, best[1] + B)).save('pic.png')
 print('picture at', best, 'of', (W, H))
-data = {'mode': 2, 'startDelay': 0, 'autoUpdate': False, 'seenIntro': True, 'totalTaps': 0,
+data = {'mode': 2, 'startDelay': 0, 'autoUpdate': False, 'seenIntro': True, 'consent': True, 'totalTaps': 0,
         'pics': [{'name': 'Icon', 'file': 'pic.png', 'capW': W, 'capH': H, 'off': True}],
         'macros': [{'name': 'Smoke', 'repeat': 1, 'steps': [{'k': 4, 'ms': 10000, 't': 1}], 'watch': 500,
                     'whens': [{'pic': 'pic.png', 'act': 0, 'rest': 500}]}]}
@@ -63,10 +67,10 @@ adb shell mkdir -p $D/files/pictures $D/shared_prefs
 adb push pic.png $D/files/pictures/pic.png; adb push prefs.xml $D/shared_prefs/autoclicker.xml
 adb shell "chown -R $O $D/files $D/shared_prefs; restorecon -R $D"
 adb shell settings put secure enabled_accessibility_services '""'; sleep 1
-adb shell settings put secure enabled_accessibility_services $P/$P.ClickService
+adb shell settings put secure enabled_accessibility_services $P/$C.ClickService
 adb shell settings put secure accessibility_enabled 1
 sleep 4
-adb shell am start -W -n $P/.MainActivity; sleep 5
+adb shell am start -W -n $P/$C.MainActivity; sleep 5
 DPI=$(adb shell wm density | grep -o '[0-9]*' | tail -1)
 adb shell input tap $((SW / 2)) $((SH - 120 * DPI / 160))   # the Start button
 sleep 16

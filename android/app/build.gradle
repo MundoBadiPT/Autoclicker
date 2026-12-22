@@ -8,14 +8,35 @@ file('../version.properties').withInputStream { props.load(it) }
 
 android {
     namespace 'com.mundobadipt.autoclicker'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'com.mundobadipt.autoclicker'
         minSdk 24
-        targetSdk 35
+        targetSdk 36
         versionCode props['versionCode'].toInteger()
         versionName props['versionName']
+    }
+
+    // Two versions of the same app:
+    // github: the APK on the Releases page. Updates itself from GitHub and has the Gallery.
+    // play:   the bundle for Google Play (GOOGLE_PLAY.md). Google forbids self-updating, so that and everything else that
+    //         goes online is left out, and it asks for consent before Accessibility. It has its own id, because Google
+    //         signs it with another key: with the same id it couldn't be installed on a phone that has the GitHub APK.
+    flavorDimensions = ['from']
+    productFlavors {
+        github {
+            dimension 'from'
+            buildConfigField 'boolean', 'PLAY', 'false'
+        }
+        play {
+            dimension 'from'
+            applicationId 'com.mundobadi.autoclicker'
+            buildConfigField 'boolean', 'PLAY', 'true'
+        }
+    }
+    buildFeatures {
+        buildConfig true
     }
 
     // Release builds are signed with the key in android/keys (or the ANDROID_KEYSTORE_* environment values when set),
@@ -35,7 +56,8 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
+            // -Punsigned: the bundle for Google Play is signed with the private upload key instead (GOOGLE_PLAY.md)
+            signingConfig project.hasProperty('unsigned') ? null : signingConfigs.release
         }
     }
 

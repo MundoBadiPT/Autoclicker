@@ -36,6 +36,8 @@ public final class MainActivity extends Activity implements Engine.Listener {
     private static final String[] TAB_NAMES = { "Click", "Sequence", "Macro", "Picture", "Settings" };
     private static final String[] TAB_ICONS = { "●", "⋯", "≡", "▣", "⚙" };
 
+    private static final String PRIVACY = "https://github.com/MundoBadiPT/Autoclicker/blob/main/PRIVACY.md";
+
     private Store s;
     private int tab = TAB_CLICK;
     private final int[] scrollY = new int[TAB_NAMES.length];
@@ -71,6 +73,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         showPage();
         refreshStart();
         checkForUpdate(false);
+        if (needsConsent() && !consentAsked) showConsent(false);
     }
 
     @Override protected void onPause() {
@@ -229,6 +232,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
             return;
         }
         if (svc.engine.running) { svc.stopRun(); refreshStart(); return; }
+        if (needsConsent()) { showConsent(false); return; }
         String err = check(s.mode);
         if (err != null) { Toast.makeText(this, err, Toast.LENGTH_LONG).show(); return; }
         s.save(this);
@@ -262,10 +266,10 @@ public final class MainActivity extends Activity implements Engine.Listener {
         c.setBackground(Ui.shape(Ui.alpha(Ui.pal.accent(), 0.16f), Ui.pal.accent(), 18));
         c.addView(Ui.hint(this, "Android only lets an app tap for you through Accessibility. It taps and swipes for you, and only looks at the screen in Picture mode and for macro reactions (screenshots never leave your phone)."));
         c.addView(step("1", "Tap Open Accessibility, find Autoclicker (often under \"Downloaded apps\" or \"Installed apps\") and turn it on."));
-        c.addView(step("2", "If Android says \"Restricted setting\": tap Open app info, then ⋮ at the top right, then \"Allow restricted settings\". Then do step 1 again."));
-        LinearLayout r = Ui.buttonRow(this, Ui.accentButton(this, "Open Accessibility", v -> openAccessibility()),
-                Ui.button(this, "Open app info", v -> openAppInfo()));
-        c.addView(r, Ui.gapTop(12));
+        if (!BuildConfig.PLAY) c.addView(step("2", "If Android says \"Restricted setting\": tap Open app info, then ⋮ at the top right, then \"Allow restricted settings\". Then do step 1 again."));
+        // Android only restricts apps that didn't come from a store, so the Google Play version doesn't need the app info page.
+        View open = Ui.accentButton(this, "Open Accessibility", v -> openAccessibility());
+        c.addView(BuildConfig.PLAY ? Ui.buttonRow(this, open) : Ui.buttonRow(this, open, Ui.button(this, "Open app info", v -> openAppInfo())), Ui.gapTop(12));
         return c;
     }
 
@@ -283,7 +287,58 @@ public final class MainActivity extends Activity implements Engine.Listener {
         return r;
     }
 
+    // ---------- consent (Google Play version) ----------
+
+    private boolean consentAsked;        // once each time the app is opened; after "No thanks" only when it's needed
+    private Dialog consentDialog;
+
+    private boolean needsConsent() { return BuildConfig.PLAY && !s.consent; }
+
+    /**
+     * Google Play wants an app that uses Accessibility to say what for, on its own screen, and to get a clear yes before
+     * it's turned on. Leaving the screen any other way than "I agree" is a no. Keep the text true: Google checks it.
+     */
+    private void showConsent(final boolean thenOpen) {
+        consentAsked = true;
+        if (consentDialog != null && consentDialog.isShowing()) return;
+        LinearLayout c = Ui.cardBox(this, "How Autoclicker uses Accessibility");
+        c.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 18));
+        LinearLayout text = Ui.column(this);
+        text.addView(Ui.text(this, "Autoclicker uses Android's AccessibilityService API. It's the only way Android lets an app tap in other apps for you. With it, Autoclicker:", 15, Ui.pal.text, false));
+        text.addView(point("Taps and swipes", "on the screen, only at the places and times you set up, and only after you press Start."));
+        text.addView(point("Shows its panel", "with the Start and Stop buttons over other apps. While you pick a spot or record, it notes where you touch."));
+        text.addView(point("Takes screenshots", "only while you capture a picture, or while a run looks for one of your pictures. They are compared on this phone and then thrown away. Only the small picture you cut out yourself is kept."));
+        text.addView(point("Notices the Volume Down button", "so that it can stop a run. It doesn't read what you type."));
+        TextView end = Ui.text(this, "Nothing it sees through Accessibility is collected or shared. This app has no internet access.\n\nYou can turn it off at any time in Android's Accessibility settings.", 15, Ui.pal.text, false);
+        end.setPadding(0, Ui.dp(12), 0, 0);
+        text.addView(end);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(text);
+        c.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        final Dialog d = dialog(c);
+        d.setCanceledOnTouchOutside(false);
+        c.addView(Ui.buttonRow(this, Ui.button(this, "No thanks", v -> d.dismiss()), Ui.accentButton(this, "I agree", v -> {
+            s.consent = true;
+            s.save(this);
+            d.dismiss();
+            if (thenOpen) openAccessibility();
+        })), Ui.gapTop(14));
+        if (d.getWindow() != null) d.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.94f), (int) (getResources().getDisplayMetrics().heightPixels * 0.86f));
+        consentDialog = d;
+        d.show();
+    }
+
+    private View point(String title, String text) {
+        android.text.SpannableString t = new android.text.SpannableString("•  " + title + " " + text);
+        t.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 3, 3 + title.length(), 0);
+        TextView v = Ui.text(this, "", 15, Ui.pal.text, false);
+        v.setText(t);
+        v.setPadding(0, Ui.dp(10), 0, 0);
+        return v;
+    }
+
     private void openAccessibility() {
+        if (needsConsent()) { showConsent(true); return; }
         try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
         catch (Exception e) { Toast.makeText(this, "Open Settings > Accessibility yourself.", Toast.LENGTH_LONG).show(); }
     }
@@ -295,6 +350,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
     /** Hides the app so you can pick spots over your game. */
     private boolean goPick() {
+        if (needsConsent()) { showConsent(!serviceOn()); return false; }
         if (!serviceOn()) {
             Toast.makeText(this, "Turn on Autoclicker in Accessibility first.", Toast.LENGTH_LONG).show();
             return false;
@@ -377,7 +433,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         }), Ui.gapTop(10));
         b.addView(Ui.caption(this, "Random spread"));
         b.addView(new Ui.NumField(this, s.spread, 0, 500, 1, "px", v -> s.spread = v));
-        b.addView(Ui.hint(this, "Each tap lands up to this far from the spot, so it looks more human. Also used by Sequence."));
+        b.addView(Ui.hint(this, "Each tap lands up to this far from the spot, so they are not all on the same pixel. Also used by Sequence."));
     }
 
     private String areaText() {
@@ -832,9 +888,10 @@ public final class MainActivity extends Activity implements Engine.Listener {
         rep.addView(new Ui.NumField(this, m.gap, 0, 3600000, 10, "ms", v -> m.gap = v));
         add(rep);
 
-        LinearLayout share = Ui.cardBox(this, "Gallery and sharing");
-        share.addView(Ui.hint(this, "Get macros other people shared from their phones, or share yours. Spots are moved to fit your screen."));
-        share.addView(Ui.buttonRow(this, Ui.accentButton(this, "⇩  Browse Gallery", v -> showGallery()), Ui.button(this, "Share to Gallery", v -> shareToGallery(m))), Ui.gapTop(10));
+        LinearLayout share = Ui.cardBox(this, BuildConfig.PLAY ? "Sharing" : "Gallery and sharing");
+        if (BuildConfig.PLAY) share.addView(Ui.hint(this, "Copy a macro as text to send it to someone, or paste one you got. Spots are moved to fit your screen."));
+        else share.addView(Ui.hint(this, "Get macros other people shared from their phones, or share yours. Spots are moved to fit your screen."));
+        if (!BuildConfig.PLAY) share.addView(Ui.buttonRow(this, Ui.accentButton(this, "⇩  Browse Gallery", v -> showGallery()), Ui.button(this, "Share to Gallery", v -> shareToGallery(m))), Ui.gapTop(10));
         share.addView(Ui.buttonRow(this, Ui.button(this, "Copy as text", v -> copyMacro(m)), Ui.button(this, "Paste macro", v -> pasteMacro())), Ui.gapTop(8));
         add(share);
     }
@@ -1287,6 +1344,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         pan.addView(Ui.caption(this, "Size"));
         pan.addView(Ui.seg(this, new String[] { "Small", "Normal", "Big" }, s.panelSize, v -> { s.panelSize = v; s.save(this); }));
         pan.addView(Ui.accentButton(this, "Show the panel", v -> {
+            if (needsConsent()) { showConsent(!serviceOn()); return; }
             if (!serviceOn()) { Toast.makeText(this, "Turn on Autoclicker in Accessibility first.", Toast.LENGTH_LONG).show(); return; }
             s.save(this);
             ClickService.instance.showPanel();
@@ -1294,24 +1352,14 @@ public final class MainActivity extends Activity implements Engine.Listener {
         }), Ui.gapTop(12));
         add(pan);
 
-        LinearLayout up = Ui.cardBox(this, "Updates");
-        up.addView(Ui.switchRow(this, "Check for updates", "Looks for a new version on GitHub about twice a day when you open the app, and asks before installing.", s.autoUpdate, v -> s.autoUpdate = v));
-        updateStatus = Ui.hint(this, updateMsg.isEmpty() ? "You have version " + version() + "." : updateMsg);
-        up.addView(updateStatus);
-        up.addView(Ui.button(this, "Check now", v -> {
-            updateStatus.setText("Checking…");
-            checkForUpdate(true);
-        }), Ui.gapTop(8));
-        add(up);
+        if (!BuildConfig.PLAY) add(updatesCard());
 
         LinearLayout about = Ui.cardBox(this, "About");
         about.addView(Ui.hint(this, "Autoclicker for Android " + version() + ". Taps so far: " + s.totalTaps + "."));
-        about.addView(Ui.hint(this, "No ads. It only goes online to check GitHub for updates (you can turn that off above) and when you open the Gallery. Your spots, macros and pictures stay on this phone."));
+        about.addView(Ui.hint(this, BuildConfig.PLAY ? "No ads, no tracking and no internet access. Your spots, macros and pictures stay on this phone." : "No ads. It only goes online to check GitHub for updates (you can turn that off above) and when you open the Gallery. Your spots, macros and pictures stay on this phone."));
         about.addView(Ui.buttonRow(this,
                 Ui.button(this, "Accessibility", v -> openAccessibility()),
-                Ui.button(this, "GitHub page", v -> {
-                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/MundoBadiPT/Autoclicker"))); } catch (Exception ignored) { }
-                })), Ui.gapTop(10));
+                BuildConfig.PLAY ? Ui.button(this, "Privacy", v -> openUrl(PRIVACY)) : Ui.button(this, "GitHub page", v -> openUrl(Gallery.REPO))), Ui.gapTop(10));
         add(about);
     }
 
@@ -1322,8 +1370,21 @@ public final class MainActivity extends Activity implements Engine.Listener {
     private String updateMsg = "";
     private TextView updateStatus, updateBtn;
 
+    private View updatesCard() {
+        LinearLayout up = Ui.cardBox(this, "Updates");
+        up.addView(Ui.switchRow(this, "Check for updates", "Looks for a new version on GitHub about twice a day when you open the app, and asks before installing.", s.autoUpdate, v -> s.autoUpdate = v));
+        updateStatus = Ui.hint(this, updateMsg.isEmpty() ? "You have version " + version() + "." : updateMsg);
+        up.addView(updateStatus);
+        up.addView(Ui.button(this, "Check now", v -> {
+            updateStatus.setText("Checking…");
+            checkForUpdate(true);
+        }), Ui.gapTop(8));
+        return up;
+    }
+
     /** Looks for a newer version: on its own at most every 12 hours, or right away from "Check now". */
     private void checkForUpdate(boolean now) {
+        if (BuildConfig.PLAY) return;   // Google Play updates it
         long t = System.currentTimeMillis();
         if (updateChecking) return;
         if (!now && (!s.autoUpdate || Math.abs(t - s.lastUpdateCheck) < Updater.CHECK_EVERY_MS)) return;
