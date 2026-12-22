@@ -33,20 +33,3 @@ jobs:
           $code = $LASTEXITCODE
           Get-ChildItem shots\*.png | ForEach-Object { $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)); for ($i = 0; $i -lt $b.Length; $i += 30000) { "D:$($_.BaseName)_${{ matrix.light }}:" + $b.Substring($i, [Math]::Min(30000, $b.Length - $i)) } }
           exit $code
-  compare:
-    needs: build
-    runs-on: windows-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: t, path: t }
-      - shell: pwsh
-        run: |
-          cd t
-          New-Item -ItemType Directory "Autoclicker Data" | Out-Null; Set-Content "Autoclicker Data\settings.ini" "tutorialSeen=1`ninviteSeen=1`ntours=255"
-          foreach ($i in 1..6) { foreach ($n in 'Autoclicker.exe', 'Autoclicker-Lite.exe') {
-            $w = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process ".\$n" -PassThru
-            while ($p.MainWindowHandle -eq 0 -and $w.ElapsedMilliseconds -lt 20000) { Start-Sleep -Milliseconds 5; $p.Refresh() }
-            $null = $p.WaitForInputIdle(10000); $ms = $w.ElapsedMilliseconds; Start-Sleep 4; $p.Refresh()
-            "{0,-22} run {1}: {2} ms, {3:0.0} MB in use, {4:0.0} MB private, {5} threads" -f $n, $i, $ms, ($p.WorkingSet64/1MB), ($p.PrivateMemorySize64/1MB), $p.Threads.Count
-            Stop-Process -Id $p.Id; Start-Sleep 1 } }
