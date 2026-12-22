@@ -232,6 +232,7 @@ if not os.environ.get('ONLY_MEASURE'):
 
     # Nothing may stay behind: many runs and turned screens, then the memory again
     def held():
+        volume_down()   # a tap that a slow phone missed would leave a run (and its spots) on
         sh('kill -10 $(pidof %s)' % P); time.sleep(2)   # has Android clean up the app's memory
         m = sh('dumpsys meminfo ' + P)
         num = lambda what: int((re.search(what + r':?\s+(\d+)', m) or [0, 0])[1])
@@ -247,10 +248,11 @@ if not os.environ.get('ONLY_MEASURE'):
         sh('settings put system accelerometer_rotation 0; am start -W -n %s/.MainActivity' % P)
         for i in range(n): sh('settings put system user_rotation %d; sleep 1' % (1 - i % 2))
         sh('settings put system user_rotation 0; input keyevent KEYCODE_HOME; sleep 1')
-    volume_down(); rounds(8); turns(4)
-    a = held(); rounds(30); turns(10); b = held()
+    volume_down(); rounds(8); volume_down(); turns(4)
+    a = held(); rounds(30); volume_down(); turns(10); b = held()   # a run left on would tap the app's own buttons while it's open
     print('     before 30 runs and 10 turns: %s\n     after: %s' % (a, b))
     check(b['MB'] - a['MB'] < 12, 'memory stays the same: %+.1f MB' % (b['MB'] - a['MB']))
+    if b['windows'] > a['windows']: print('     taps still going: %d\n%s' % (still_taps(), sh("dumpsys window windows | grep -A5 'Window{.*%s'" % P)))
     check(b['windows'] <= a['windows'] and b['screens'] <= max(1, a['screens']), 'no windows or screens stay behind')
 crash = adb('logcat', '-d', '-b', 'crash')
 if 'Process: ' + P in crash: print(crash); failed.append('crash')
