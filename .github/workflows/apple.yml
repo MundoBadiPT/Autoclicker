@@ -23,7 +23,7 @@ defaults:
 
 jobs:
   mac:
-    runs-on: macos-26-intel   # GitHub has more of these free than Apple silicon ones, and they build for both
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
