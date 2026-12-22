@@ -2,26 +2,28 @@ name: Windows leaks (temporary)
 on: { push: { branches: [test/leaks-win] } }
 permissions: { contents: read }
 jobs:
-  debug:
+  t:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 8
     strategy:
       fail-fast: false
-      matrix: { n: [1, 2, 3, 4, 5, 6] }
+      matrix: { part: [pages, big, themes, zoom, run] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           cd bin
+          mkdir shots | Out-Null
           (New-Object -ComObject Shell.Application).MinimizeAll()
-          $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
-          $sym = "srv*C:\sym*https://msdl.microsoft.com/download/symbols"
-          $end = (Get-Date).AddMinutes(4); $hit = $false; $runs = 0
-          while ((Get-Date) -lt $end -and -not $hit) {
-            $runs++
-            $o = & $cdb -y $sym -g -G -c "sxe -c `".echo MANAGED; .loadby sos clr; !pe; !clrstack; gn`" clr; sxd eh; sxe -c `".echo FIRST; .exr -1; kn 60; .loadby sos clr; !clrstack; gn`" av; sxe -c `".echo CALLBACK; .exr -1; kn 60; !clrstack; ~*kn 30; q`" c000041d; g; .echo ENDED; q" .\checks.exe leaks menu
-            $t = $o -join "`n"
-            if ($t -match '(?m)^(CALLBACK|FIRST)\s*$') { $hit = $true; $t.Substring($t.IndexOf('menu: tray')) }
+          .\checks.exe looks ${{ matrix.part }}
+          "exit code $LASTEXITCODE"
+          Get-ChildItem "Autoclicker Data\Logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 12 }
+          Add-Type -AssemblyName System.Drawing
+          $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+          $p = New-Object System.Drawing.Imaging.EncoderParameters 1
+          $p.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]88)
+          Get-ChildItem shots\*.png | ForEach-Object {
+            $b = [System.Drawing.Image]::FromFile($_.FullName); $m = New-Object System.IO.MemoryStream; $b.Save($m, $enc, $p); $b.Dispose()
+            "PICTURE " + $_.BaseName
+            $t = [Convert]::ToBase64String($m.ToArray()); for ($i = 0; $i -lt $t.Length; $i += 3000) { "P|" + $t.Substring($i, [Math]::Min(3000, $t.Length - $i)) }
           }
-          "RESULT $runs runs, hit $hit"
-          if (-not $hit) { $o | Select-Object -Last 15 }
