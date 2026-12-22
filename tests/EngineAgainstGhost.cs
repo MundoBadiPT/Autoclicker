@@ -32,7 +32,7 @@ namespace AC
                     case 4:
                         if (!withPlaces || dice.Next(3) == 0) s.AppendLine("call Foo");
                         else if (action) s.AppendLine("if at " + "ABC"[dice.Next(3)] + "\nset e++\nend");   // Go to inside a place could go round for good
-                        else s.AppendLine(dice.Next(3) == 0 ? "playplace" : dice.Next(8) == 0 ? "set p = 3" : "goto " + "ABC"[dice.Next(3)]);
+                        else s.AppendLine(dice.Next(3) == 0 ? (dice.Next(2) == 0 ? "playplace" : "playmap limit 300ms") : dice.Next(8) == 0 ? "set p = 3" : "goto " + "ABC"[dice.Next(3)]);
                         break;
                     case 5: s.AppendLine(Pick(6, "(off) ") + "loop " + dice.Next(1, 4)); Body(s, depth + 1, true, action, ref budget); s.AppendLine("end"); break;
                     case 6: s.AppendLine("loop i" + depth + " from " + dice.Next(0, 3) + " to " + dice.Next(0, 4)); Body(s, depth + 1, true, action, ref budget); s.AppendLine("end"); break;

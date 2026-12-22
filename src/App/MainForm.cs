@@ -434,6 +434,8 @@ namespace AC
             tray.ToggleRequested += () => { if (ClickEngine.IsRunning) ClickEngine.Stop(); else StartClicking(0); };
             tray.ExitRequested += ExitApp;
             tray.SessionRequested += si => LoadSession(si, Visible);
+            ClickEngine.LoadWays(WaysFile);
+            ClickEngine.MetScreen = KeepMet;
             tray.Macros = () => Enumerable.Range(0, Settings.SlotCount).Where(k => cfg.Slots[k].Count > 0)
                 .OrderByDescending(k => cfg.SlotFavs[k]).ThenBy(k => k)
                 .Select(k => Tuple.Create(k, cfg.SlotNames[k], cfg.SlotKeys[k] > 0 ? Settings.KeyName(cfg.SlotKeys[k]) : "")).ToList();
@@ -4033,7 +4035,7 @@ namespace AC
                 foreach (var st in slot)
                 {
                     if (Logic.HasCond(st)) st.Text = Logic.MoveSpots(st.Text, m);   // the spots its check looks at
-                    if (Places.IsPlace(st)) st.Goto = Logic.MoveSpots(st.Goto, m);
+                    if (Places.HasLook(st)) st.Goto = Logic.MoveSpots(st.Goto, m);
                     if (!st.At) continue;
                     var q = m(st.X, st.Y); st.X = q.X; st.Y = q.Y;
                     if (st.Kind == StepKind.Drag || st.Kind == StepKind.ReadNumber) { q = m(st.X2, st.Y2); st.X2 = q.X; st.Y2 = q.Y; }
@@ -5556,7 +5558,7 @@ namespace AC
             if (goTo != null && macro && testStep == null)
             {
                 startStep = macroSteps.Count;   // after the macro, so its own steps keep their numbers
-                macroSteps = macroSteps.Concat(new[] { new MacroStep { Kind = StepKind.Call, X = Places.GoCall, Text = goTo, Ms = Places.GoLimit }, new MacroStep { Kind = StepKind.Jump, Button = (int)JumpType.Stop } }).ToList();
+                macroSteps = macroSteps.Concat(new[] { goTo == TestTheMap ? new MacroStep { Kind = StepKind.Call, X = Places.TestCall } : new MacroStep { Kind = StepKind.Call, X = Places.GoCall, Text = goTo, Ms = Places.GoLimit }, new MacroStep { Kind = StepKind.Jump, Button = (int)JumpType.Stop } }).ToList();
             }
             if (macro || testStep != null)
             {
@@ -5770,7 +5772,7 @@ namespace AC
             runMacro = job.Mode == 4;
             runStarted = DateTime.Now;
             runIsTest = testStep != null || goTo != null;
-            runWhat = testStep != null ? "Test step" : goTo != null ? "Go to " + goTo : macro ? cfg.SlotNames[slot] : AreaMode ? "Area"
+            runWhat = testStep != null ? "Test step" : goTo == TestTheMap ? "Test the ways" : goTo != null ? "Go to " + goTo : macro ? cfg.SlotNames[slot] : AreaMode ? "Area"
                     : new[] { "Follow mouse", "Fixed spot", "Sequence", "Find image", "Macro" }[Math.Max(0, Math.Min(4, cfg.Mode))];
             runSlot = testStep != null ? cfg.CurSlot : macro ? slot : -1;
             if (macro && testStep == null) KeepVersions(slot);
@@ -6037,6 +6039,7 @@ namespace AC
                 if (lastEnd == EndReason.GameClosed) Log.Info("Stopped: the game window closed");
                 if (lastEnd == EndReason.Picture) Log.Info("Stopped: the stop picture appeared");
                 if (lastEnd == EndReason.Frozen) Log.Info("Stopped by the crash guard: the window stopped responding for 5 s while the run went on");
+                PlacesRunEnded();
                 Log.Info("Run ended: " + lastEnd + ", " + n + " actions, " + Dur((int)Math.Min(int.MaxValue, ClickEngine.RunMs)));
                 if (rehearsing) { rehearsing = false; ShowRehearsing(); Flash("Rehearsal over. Nothing was clicked."); }
                 if (runIsTest && ClickEngine.VarsText.Length > 0) Flash("Test: " + ClickEngine.VarsText);

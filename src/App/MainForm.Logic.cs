@@ -57,7 +57,7 @@ namespace AC
                             break;
                     }
                     if (r.AddBranches.Count == 0) r.Sentence = Logic.IsGroup(st[o]) ? "end of group " + Logic.GroupName(st[o])
-                                                               : "end of " + (Places.IsPlace(st[o]) ? "place" : Places.IsWay(st[o]) ? "way" : Places.IsLost(st[o]) ? "Lost" : Logic.BlockNames[(int)t]) + (t == BlockType.Action && !Places.IsLost(st[o]) ? " " + Logic.RowText(st[o]) : "");
+                                                               : "end of " + (Places.IsPlace(st[o]) ? "place" : Places.IsWay(st[o]) ? "way" : Places.IsPop(st[o]) ? "pop-up" : Places.IsLost(st[o]) ? "Lost" : Logic.BlockNames[(int)t]) + (t == BlockType.Action && !Places.IsLost(st[o]) ? " " + Logic.RowText(st[o]) : "");
                 }
                 if (s.Kind == StepKind.Branch && Logic.RT(s) == BranchType.Option && o >= 0)
                 {
@@ -106,7 +106,7 @@ namespace AC
         {
             if (ClickEngine.IsRunning || recording) return;
             at = Math.Max(0, Math.Min(cfg.Steps.Count, at));
-            if (code >= StepPalette.PlaceCode && code <= StepPalette.HereCode) { InsertPlaceStep(at, code); return; }
+            if (code >= StepPalette.PlaceCode && code <= StepPalette.PopCode) { InsertPlaceStep(at, code); return; }
             List<MacroStep> add;
             if (code >= 200) add = new List<MacroStep> { new MacroStep { Kind = StepKind.Jump, Button = code - 200 } };
             else if (code == 100) add = new List<MacroStep> { new MacroStep { Kind = StepKind.Call, Text = ActionNames().FirstOrDefault() ?? "" } };
@@ -493,7 +493,7 @@ namespace AC
         void EditLimit(int i)
         {
             var s = cfg.Steps[i];
-            if (Places.IsAny(s) || Places.IsGo(s) || Places.IsHere(s)) { EditPlaceLimit(i); return; }
+            if (Places.IsAny(s) || Places.IsMove(s)) { EditPlaceLimit(i); return; }
             var t = Logic.BT(s);
             var cc = CultureInfo.CurrentCulture;
             if (t == BlockType.Whenever)
@@ -728,7 +728,7 @@ namespace AC
                     to.DropDownItems.Add(LItem(Logic.BlockNames[(int)bt], () => ChangeBlock(i, b2), bt != t && CanBecome(i, bt), bt == t));
                 }
                 if (!Places.IsAny(s)) m.Items.Add(to);
-                else if (Places.IsPlace(s)) m.Items.Add(LItem("Name, look and ways...", () => EditPlaceText(row), true, true));
+                else if (Places.HasLook(s)) m.Items.Add(LItem(Places.IsPop(s) ? "Name and look..." : "Name, look and ways...", () => EditPlaceText(row), true, true));
                 else m.Items.Add(LItem("Open the map", ShowPlaces, true, true));
                 m.Items.Add(LItem(s.Y2 == 1 ? "Show the steps inside" : "Fold (hide the steps inside)", () => ToggleFold(i)));
                 m.Items.Add(LItem("Fold all blocks", () => FoldAll(true)));
@@ -803,7 +803,7 @@ namespace AC
                     }
                 }
                 else if (Places.IsGo(s)) AddGoItems(m, s, i);
-                else if (Places.IsHere(s)) m.Items.Add(LItem("Open the map", ShowPlaces, true, true));
+                else if (Places.IsHere(s) || Places.IsMap(s)) m.Items.Add(LItem("Open the map", ShowPlaces, true, true));
                 else
                 {
                     foreach (var n in ActionNames())

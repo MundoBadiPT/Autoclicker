@@ -17,11 +17,17 @@ namespace AC
         public Places.Map Map = new Places.Map();
         public PointF[] At = new PointF[0];
         public Dictionary<string, Bitmap> Pictures = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
-        /// <summary>By place: how many steps it does there.</summary>
-        public int[] Jobs = new int[0];
         public ClickEngine.PlaceState Now = new ClickEngine.PlaceState();
         public bool Running;
         public string EmptyTitle = "", EmptyText = "";
+        /// <summary>By place: a few words for its corner ("3 steps, every 5 min").</summary>
+        public string[] Notes = new string[0];
+        /// <summary>What's in the row under the map: pop-ups, and screens it met that aren't on the map.</summary>
+        public List<string> Chips = new List<string>();
+        public int HotChip = -1;      // the one that wants attention
+        public event Action<int, Point> ChipClicked;
+        readonly List<RectangleF> chipAt = new List<RectangleF>();
+        int hovChip = -1;
 
         /// <summary>A place was clicked (its number, where to open a menu).</summary>
         public event Action<int, Point> PlaceClicked;
@@ -57,12 +63,15 @@ namespace AC
         }
         SizeF NodeSize { get { return new SizeF(Theme.SF(148 * Fit), Theme.SF(104 * Fit)); } }
 
+        /// <summary>The height of the row of chips under the map.</summary>
+        float Foot { get { return Chips.Count > 0 ? Theme.SF(38) : 0; } }
+
         RectangleF Node(int i)
         {
             var s = NodeSize;
             float m = Theme.SF(14);
             var p = i < At.Length ? At[i] : new PointF(0.5f, 0.5f);
-            return new RectangleF(m + p.X * Math.Max(1, Width - s.Width - 2 * m), m + p.Y * Math.Max(1, Height - s.Height - 2 * m), s.Width, s.Height);
+            return new RectangleF(m + p.X * Math.Max(1, Width - s.Width - 2 * m), m + p.Y * Math.Max(1, Height - Foot - s.Height - 2 * m), s.Width, s.Height);
         }
 
         PointF Dot(int i) { var r = Node(i); return new PointF(r.Right, r.Y + r.Height / 2); }
@@ -98,7 +107,7 @@ namespace AC
                 for (int t = 1; t < 12 && clear; t++)
                 {
                     var q = On(c, t / 12f);
-                    clear = q.X > 4 && q.Y > 4 && q.X < Width - 4 && q.Y < Height - 4;
+                    clear = q.X > 4 && q.Y > 4 && q.X < Width - 4 && q.Y < Height - Foot - 4;
                     for (int i = 0; i < Map.Places.Count && clear; i++) clear = i == w.From || i == w.To || !Node(i).Contains(q);
                 }
                 if (clear) return c;
@@ -139,6 +148,7 @@ namespace AC
         {
             base.OnMouseDown(e);
             down = e.Location; dragging = false;
+            if (ChipHit(e.Location) >= 0) { downPlace = downWay = -1; downDot = false; return; }
             int dot = e.Button == MouseButtons.Left ? DotAt(e.Location) : -1;
             downDot = dot >= 0;
             downPlace = downDot ? dot : PlaceAt(e.Location);
@@ -158,15 +168,17 @@ namespace AC
                     if (!downDot)
                     {
                         var s = NodeSize; float m = Theme.SF(14);
-                        At[downPlace] = new PointF(Clamp((e.X - grab.X - m) / Math.Max(1, Width - s.Width - 2 * m)), Clamp((e.Y - grab.Y - m) / Math.Max(1, Height - s.Height - 2 * m)));
+                        At[downPlace] = new PointF(Clamp((e.X - grab.X - m) / Math.Max(1, Width - s.Width - 2 * m)), Clamp((e.Y - grab.Y - m) / Math.Max(1, Height - Foot - s.Height - 2 * m)));
                     }
                     Invalidate();
                     return;
                 }
             }
-            int dot = DotAt(e.Location);
-            int hp = dot >= 0 ? dot : PlaceAt(e.Location), hw = hp < 0 ? WayAt(e.Location) : -1;
-            Cursor = dot >= 0 && !Running ? Cursors.Cross : hp >= 0 || hw >= 0 ? Cursors.Hand : Cursors.Default;
+            int ch = ChipHit(e.Location);
+            if (ch != hovChip) { hovChip = ch; Invalidate(); }
+            int dot = ch >= 0 ? -1 : DotAt(e.Location);
+            int hp = ch >= 0 ? -1 : dot >= 0 ? dot : PlaceAt(e.Location), hw = hp < 0 && ch < 0 ? WayAt(e.Location) : -1;
+            Cursor = dot >= 0 && !Running ? Cursors.Cross : ch >= 0 || hp >= 0 || hw >= 0 ? Cursors.Hand : Cursors.Default;
             if (hp != hovPlace || hw != hovWay) { hovPlace = hp; hovWay = hw; Invalidate(); }
         }
 
@@ -179,6 +191,8 @@ namespace AC
             bool drag = dragging, dot = downDot;
             downPlace = downWay = -1; dragging = downDot = false;
             Invalidate();
+            int chip = !drag && p < 0 && w < 0 ? ChipHit(e.Location) : -1;
+            if (chip >= 0) { if (ChipHit(down) == chip && ChipClicked != null) ChipClicked(chip, e.Location); return; }
             if (drag && p >= 0 && p < Map.Places.Count)
             {
                 if (dot)
@@ -193,7 +207,7 @@ namespace AC
             else if (w >= 0 && w < Map.Ways.Count && WayClicked != null) WayClicked(w, e.Location);
         }
 
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hovPlace >= 0 || hovWay >= 0) { hovPlace = hovWay = -1; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hovPlace >= 0 || hovWay >= 0 || hovChip >= 0) { hovPlace = hovWay = hovChip = -1; Invalidate(); } }
 
         /// <summary>Moves the dots along the way it's on.</summary>
         public void Step() { if (Now.Way.Length > 0) { dash = (dash + 0.02f) % 1f; Invalidate(); } }
@@ -213,6 +227,7 @@ namespace AC
             using (var b = new SolidBrush(Theme.Fade(Theme.Faint, 0.22f)))
                 for (float y = Theme.SF(20); y < Height - 4; y += Theme.SF(24))
                     for (float x = Theme.SF(20); x < Width - 4; x += Theme.SF(24)) g.FillRectangle(b, x, y, Theme.SF(1.4f), Theme.SF(1.4f));
+            DrawChips(g);
             if (Map.Places.Count == 0) { DrawEmpty(g); return; }
             for (int i = 0; i < Map.Ways.Count; i++) if (i != hovWay) DrawWay(g, i);
             if (hovWay >= 0 && hovWay < Map.Ways.Count) DrawWay(g, hovWay);
@@ -220,6 +235,34 @@ namespace AC
                 using (var pen = new Pen(Theme.Accent2, Theme.SF(2.4f)) { DashStyle = DashStyle.Dash, EndCap = LineCap.ArrowAnchor }) g.DrawLine(pen, Dot(downPlace), mouse);
             for (int i = 0; i < Map.Places.Count; i++) if (i != downPlace) DrawPlace(g, i);
             if (downPlace >= 0 && downPlace < Map.Places.Count) DrawPlace(g, downPlace);
+        }
+
+        int ChipHit(Point p) { return chipAt.FindIndex(r => r.Contains(p)); }
+
+        void DrawChips(Graphics g)
+        {
+            chipAt.Clear();
+            if (Chips.Count == 0) return;
+            var f = Theme.F(11.5f, true);
+            float x = Theme.SF(14), y = Height - Theme.SF(36), h = Theme.SF(26);
+            for (int i = 0; i < Chips.Count; i++)
+            {
+                bool hot = i == HotChip;
+                string t = Chips[i];
+                float w = g.MeasureString(t, f).Width + Theme.SF(32);
+                if (x + w > Width - Theme.SF(14) && i > 0) break;   // the others are in the ... menu
+                w = Math.Min(w, Width - Theme.SF(28));
+                var r = new RectangleF(x, y, w, h);
+                chipAt.Add(r);
+                using (var path = Theme.Round(r, Theme.SF(9)))
+                {
+                    using (var b = new SolidBrush(i == hovChip ? Theme.Mix(Theme.Card, Theme.Text, 0.1f) : Theme.Card)) g.FillPath(b, path);
+                    using (var pen = new Pen(hot ? Theme.Accent2 : i == hovChip ? Theme.Accent1 : Theme.CardBorder, Theme.SF(hot ? 1.6f : 1.2f))) g.DrawPath(pen, path);
+                }
+                Glyphs.Draw(g, hot ? "eye" : "window", r.X + Theme.SF(14), r.Y + h / 2, Theme.SF(11), hot ? Theme.Accent2 : Theme.Muted);
+                Theme.DrawText(g, t, f, hot ? Theme.Text : Theme.Muted, new RectangleF(r.X + Theme.SF(22), r.Y, r.Width - Theme.SF(26), h));
+                x += w + Theme.SF(8);
+            }
         }
 
         void DrawEmpty(Graphics g)
@@ -322,8 +365,8 @@ namespace AC
                 using (var pen = new Pen(edge, Theme.SF(here || goal || target ? 2.2f : 1.3f))) g.DrawPath(pen, path);
             }
             Theme.DrawText(g, p.Name, Theme.F(12f * Math.Max(0.85f, Fit), true), Theme.Text, new RectangleF(r.X + Theme.SF(6), r.Bottom - bar, r.Width - Theme.SF(12), bar));
-            int jobs = i < Jobs.Length ? Jobs[i] : 0;
-            if (jobs > 0 && !here && !goal) Badge(g, r, jobs + (jobs == 1 ? " step" : " steps"), Theme.Mix(Theme.Card, Theme.Text, 0.15f), Theme.Text);
+            string note = i < Notes.Length ? Notes[i] : "";
+            if (note.Length > 0 && !here && !goal) Badge(g, r, note, Theme.Mix(Theme.Card, Theme.Text, 0.15f), Theme.Text);
             if (here) Badge(g, r, "You're here", Theme.Good, Color.FromArgb(10, 30, 20));
             else if (goal) Badge(g, r, "Going here", Theme.Accent2, Color.FromArgb(8, 24, 34));
             if ((i == hovPlace || (dragging && downDot && i == downPlace)) && !Running)
@@ -349,8 +392,10 @@ namespace AC
     class PlacesForm : Form
     {
         public readonly PlacesCanvas Canvas;
-        public readonly PillButton BtnTeach, BtnAdd, BtnLost, BtnPlay;
-        public Action Teach, AddScreen, Lost, Play;
+        public readonly PillButton BtnTeach, BtnAdd, BtnLost, BtnPlay, BtnTest, BtnMore;
+        public Action Teach, AddScreen, Lost, Play, TestWays;
+        /// <summary>The ... button: opens a menu under it.</summary>
+        public Action<Control> More;
         /// <summary>Called every half second while the window is open.</summary>
         public Action Look;
         readonly TextLabel title, state;
@@ -373,10 +418,12 @@ namespace AC
             int w = (int)(W * k), h = (int)(H * k);
             ClientSize = new Size(Theme.S(w), Theme.S(h));
 
-            title = Put(new TextLabel { TextFont = Theme.F(14.5f, true), Text = "Places", Align = StringAlignment.Near }, 20, 14, w - 90, 26);
-            state = Put(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near }, 20, 40, w - 90, 22);
+            title = Put(new TextLabel { TextFont = Theme.F(14.5f, true), Text = "Places", Align = StringAlignment.Near }, 20, 14, w - 138, 26);
+            state = Put(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near }, 20, 40, w - 138, 22);
             var close = Put(new PillButton { Icon = "x" }, w - 20 - 40, 14, 40, 32);
             close.Pressed += (s, e) => Hide();
+            BtnMore = Put(new PillButton { Text = "\u00B7\u00B7\u00B7", FontPx = 13f }, w - 20 - 40 - 48, 14, 40, 32);
+            BtnMore.Pressed += (s, e) => { if (More != null) More(BtnMore); };
             Canvas = Put(new PlacesCanvas(), 20, 70, w - 40, h - 70 - 66);
             Canvas.EmptyTitle = "Show it your game once";
             Canvas.EmptyText = "A place is a screen of your game: the menu, the shop, the fight. Press Teach, play for a minute, and press one key on each new screen. "
@@ -385,6 +432,8 @@ namespace AC
             BtnTeach = Put(new PillButton { Text = "Teach by playing", Icon = "record", Primary = true, FontPx = 13f }, 20, h - 54, 176, 38);
             BtnAdd = Put(new PillButton { Text = "Add this screen", Icon = "plus", FontPx = 13f }, 204, h - 54, 158, 38);
             BtnLost = Put(new PillButton { Text = "When it's lost", Icon = "search", FontPx = 13f }, 370, h - 54, 150, 38);
+            BtnTest = Put(new PillButton { Text = "Test ways", Icon = "route", FontPx = 13f }, 528, h - 54, 124, 38);
+            BtnTest.Pressed += (s, e) => Call(TestWays);
             BtnPlay = Put(new PillButton { Text = "Play", Icon = "play", FontPx = 13f }, w - 20 - 100, h - 54, 100, 38);
             BtnTeach.Pressed += (s, e) => Call(Teach);
             BtnAdd.Pressed += (s, e) => Call(AddScreen);
@@ -395,6 +444,8 @@ namespace AC
             tips.SetToolTip(BtnAdd, "Adds the screen your game shows now as a place");
             tips.SetToolTip(BtnLost, "The steps to do when it doesn't know the screen, like pressing Esc to close a pop-up");
             tips.SetToolTip(BtnPlay, "Plays the macro");
+            tips.SetToolTip(BtnTest, "Takes every way once in your game, so you know which ones work and how long they take. It really clicks.");
+            tips.SetToolTip(BtnMore, "Pop-ups, copying the map to another macro, and more");
             look.Tick += (s, e) => Call(Look);
             move.Tick += (s, e) => Canvas.Step();
         }
@@ -435,6 +486,200 @@ namespace AC
             base.OnFormClosing(e);
         }
 
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) Native.DragWindow(Handle); base.OnMouseDown(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Theme.Hi(e.Graphics);
+            using (var pen = new Pen(Theme.CardBorder, 1f)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        }
+    }
+
+    /// <summary>A screen the macro met and didn't know: what it looked like, packed small.</summary>
+    class MetScreen
+    {
+        public string Macro = "";     // which macro met it
+        public Rectangle Area;
+        public Point Mouse;
+        public List<byte[]> Png = new List<byte[]>();
+        public int[] Sample;          // 400 colors spread over it, to know it again
+        public int Times = 1;
+
+        public List<Places.Shot> Shots()
+        {
+            var l = new List<Places.Shot>();
+            foreach (var p in Png) using (var ms = new System.IO.MemoryStream(p)) using (var b = new Bitmap(ms)) l.Add(Places.Shot.Of(b, Area));
+            return l;
+        }
+
+        public static MetScreen Of(List<Places.Shot> shots, Point mouse)
+        {
+            var m = new MetScreen { Area = shots[0].Area, Mouse = mouse, Sample = SampleOf(shots[0]) };
+            foreach (var s in shots.Take(2)) using (var ms = new System.IO.MemoryStream()) using (var b = s.ToBitmap()) { b.Save(ms, System.Drawing.Imaging.ImageFormat.Png); m.Png.Add(ms.ToArray()); }
+            return m;
+        }
+
+        public static int[] SampleOf(Places.Shot s) { return Enumerable.Range(0, 400).Select(k => s.Part((k % 20 + 0.5) / 20, (k / 20 + 0.5) / 20)).ToArray(); }
+
+        /// <summary>One color nearly everywhere: a loading screen, nothing to learn from.</summary>
+        public static bool Blank(int[] sample) { return sample.Count(c => Logic.ColorNear(c, sample[0], 24)) > 380; }
+
+        public static bool Alike(int[] a, int[] b) { int far = 0; for (int i = 0; i < a.Length; i++) if (!Logic.ColorNear(a[i], b[i], 24)) far++; return far < 40; }
+    }
+
+    /// <summary>
+    /// Shows a screen the macro didn't know and asks what it is: a new place, or a pop-up. For a pop-up you drag a box around it
+    /// and click what closes it, right on the picture.
+    /// </summary>
+    class MetForm : Form
+    {
+        readonly List<MetScreen> all;
+        readonly bool popOnly;
+        readonly TextLabel title, hint;
+        readonly PillButton place, pop, drop, esc, next;
+        readonly Panel view;
+        Bitmap pic;
+        RectangleF at;           // where the picture is drawn
+        int cur;
+        bool boxing, down;
+        Point a, b;
+        Rectangle box;           // on the picture, in its own pixels
+        /// <summary>It's a place. True when it was added.</summary>
+        public Func<MetScreen, bool> Place;
+        /// <summary>It's a pop-up: the box around it, and the spot that closes it (null: Esc does). Gives what's wrong, or null.</summary>
+        public Func<MetScreen, Rectangle, Point?, string> Pop;
+        const int W = 860, H = 640;
+
+        public MetForm(List<MetScreen> screens, bool popOnly)
+        {
+            all = screens; this.popOnly = popOnly;
+            Text = "New screen";
+            Icon = Theme.AppIcon();
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.None;
+            ShowInTaskbar = false;
+            BackColor = Theme.Bg;
+            DoubleBuffered = true;
+            KeyPreview = true;
+            var wa = Screen.PrimaryScreen.WorkingArea;
+            float k = Math.Min(1f, Math.Min((wa.Width - 20f) / Theme.S(W), (wa.Height - 20f) / Theme.S(H)));
+            int w = (int)(W * k), h = (int)(H * k);
+            ClientSize = new Size(Theme.S(w), Theme.S(h));
+            title = Put(new TextLabel { TextFont = Theme.F(14.5f, true), Align = StringAlignment.Near }, 20, 14, w - 90, 26);
+            hint = Put(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near }, 20, 40, w - 90, 22);
+            var close = Put(new PillButton { Icon = "x" }, w - 60, 14, 40, 32);
+            close.Pressed += (s, e) => Close();
+            view = Put(new Canvas(), 20, 70, w - 40, h - 70 - 66);
+            view.Paint += (s, e) => Draw(e.Graphics);
+            view.MouseDown += (s, e) => { if (boxing && e.Button == MouseButtons.Left) { down = true; a = b = e.Location; view.Invalidate(); } };
+            view.MouseMove += (s, e) => { if (down) { b = e.Location; view.Invalidate(); } };
+            view.MouseUp += (s, e) => { if (down) { down = false; b = e.Location; Drop(); } };
+            place = Put(new PillButton { Text = "It's a new place", Icon = "map", Primary = true, FontPx = 13f }, 20, h - 54, 170, 38);
+            pop = Put(new PillButton { Text = "It's a pop-up", Icon = "window", FontPx = 13f }, 198, h - 54, 150, 38);
+            drop = Put(new PillButton { Text = "Throw away", Icon = "trash", FontPx = 13f }, 356, h - 54, 140, 38);
+            esc = Put(new PillButton { Text = "Esc closes it", Icon = "keyboard", Primary = true, FontPx = 13f }, 20, h - 54, 160, 38);
+            next = Put(new PillButton { Text = "Next", Icon = "right", FontPx = 13f }, w - 120, h - 54, 100, 38);
+            place.Pressed += (s, e) => { if (Place(all[cur])) Done(); };
+            pop.Pressed += (s, e) => { boxing = true; box = Rectangle.Empty; Say(); };
+            drop.Pressed += (s, e) => { if (boxing && !this.popOnly) { boxing = false; box = Rectangle.Empty; Say(); } else if (this.popOnly) Close(); else Done(); };
+            esc.Pressed += (s, e) => Finish(null);
+            next.Pressed += (s, e) => { cur = (cur + 1) % all.Count; Load_(); };
+            boxing = popOnly;
+            Load_();
+        }
+
+        class Canvas : Panel { public Canvas() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); } }
+
+        T Put<T>(T c, int x, int y, int w, int h) where T : Control
+        {
+            c.Bounds = new Rectangle(Theme.S(x), Theme.S(y), Theme.S(w), Theme.S(h));
+            c.BackColor = Theme.Bg;
+            Controls.Add(c);
+            return c;
+        }
+
+        void Load_()
+        {
+            if (pic != null) pic.Dispose();
+            using (var ms = new System.IO.MemoryStream(all[cur].Png[0])) using (var x = new Bitmap(ms)) pic = new Bitmap(x);
+            float k = Math.Min((float)view.Width / pic.Width, (float)view.Height / pic.Height);
+            at = new RectangleF((view.Width - pic.Width * k) / 2, (view.Height - pic.Height * k) / 2, pic.Width * k, pic.Height * k);
+            boxing = popOnly; box = Rectangle.Empty;
+            Say();
+        }
+
+        void Say(string wrong = null)
+        {
+            var m = all[cur];
+            title.Text = popOnly ? "Close a pop-up" : "A screen it didn't know" + (all.Count > 1 ? " (" + (cur + 1) + " of " + all.Count + ")" : "") + (m.Times > 1 ? ", seen " + m.Times + " times" : "");
+            hint.Text = wrong ?? (!boxing ? "What is it?" : box.IsEmpty ? "1. Drag a box around the pop-up" : "2. Click what closes it on the picture, or press \"Esc closes it\"");
+            hint.Color = wrong != null ? Theme.Danger2 : boxing ? Theme.Accent2 : Theme.Muted;
+            place.Visible = pop.Visible = !boxing;
+            esc.Visible = boxing; esc.Locked = box.IsEmpty;
+            drop.Text = popOnly ? "Cancel" : boxing ? "Back" : "Throw away";
+            drop.Icon = popOnly ? "x" : boxing ? "undo" : "trash";
+            next.Visible = !boxing && all.Count > 1;
+            view.Cursor = boxing ? (box.IsEmpty ? Cursors.Cross : Cursors.Hand) : Cursors.Default;
+            foreach (Control c in new Control[] { title, hint, drop, esc, view }) c.Invalidate();
+        }
+
+        Point OnPic(Point p)
+        {
+            float k = at.Width / pic.Width;
+            return new Point(Math.Max(0, Math.Min(pic.Width - 1, (int)((p.X - at.X) / k))), Math.Max(0, Math.Min(pic.Height - 1, (int)((p.Y - at.Y) / k))));
+        }
+
+        void Drop()
+        {
+            Point p = OnPic(a), q = OnPic(b);
+            var r = Rectangle.FromLTRB(Math.Min(p.X, q.X), Math.Min(p.Y, q.Y), Math.Max(p.X, q.X), Math.Max(p.Y, q.Y));
+            if (r.Width > 12 && r.Height > 12)
+            {
+                if (r.Width < 60 || r.Height < 60) { Say("That box is too small. Drag one around the whole pop-up."); return; }
+                box = r; Say(); return;
+            }
+            if (!box.IsEmpty && at.Contains(b)) Finish(q);
+            else Say();
+        }
+
+        void Finish(Point? click)
+        {
+            if (box.IsEmpty) return;
+            var m = all[cur];
+            var r = new Rectangle(m.Area.X + box.X, m.Area.Y + box.Y, box.Width, box.Height);
+            string wrong = Pop(m, r, click == null ? (Point?)null : new Point(m.Area.X + click.Value.X, m.Area.Y + click.Value.Y));
+            if (wrong == null) Done();
+            else { box = Rectangle.Empty; Say(wrong); }
+        }
+
+        void Done()
+        {
+            all.RemoveAt(cur);
+            if (all.Count == 0) { Close(); return; }
+            cur %= all.Count;
+            Load_();
+        }
+
+        void Draw(Graphics g)
+        {
+            Theme.Hi(g);
+            if (pic == null) return;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(pic, at);
+            var r = down ? RectangleF.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y))
+                  : box.IsEmpty ? RectangleF.Empty : new RectangleF(at.X + box.X * at.Width / pic.Width, at.Y + box.Y * at.Height / pic.Height, box.Width * at.Width / pic.Width, box.Height * at.Height / pic.Height);
+            if (r.Width > 3 && r.Height > 3)
+            {
+                using (var dark = new SolidBrush(Color.FromArgb(120, 0, 0, 0)))
+                using (var outside = new Region(at)) { outside.Exclude(r); g.FillRegion(dark, outside); }
+                using (var pen = new Pen(Theme.Accent2, Theme.SF(2))) g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+            }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; return; } base.OnKeyDown(e); }
+        protected override void Dispose(bool disposing) { if (disposing && pic != null) { pic.Dispose(); pic = null; } base.Dispose(disposing); }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle); }
         protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) Native.DragWindow(Handle); base.OnMouseDown(e); }
 

@@ -354,6 +354,8 @@ namespace AC
                 {
                     if (Places.IsGo(s)) return RunGo(steps, i, bs, job, rel, press);
                     if (Places.IsHere(s)) return RunHere(steps, sh, i, bs, job, rel, press);
+                    if (Places.IsMap(s)) return RunMap(steps, i, bs, job, rel, press);
+                    if (Places.IsTest(s)) return RunTest(steps, i, bs, job, rel, press);
                     string name = (s.Text ?? "").Trim();
                     int at = -1;
                     for (int k = 0; k < n && at < 0; k++)
@@ -704,6 +706,12 @@ namespace AC
             for (int k = bs.Count - 1; k >= 0; k--)
             {
                 var f = bs[k];
+                if (Places.IsPop(steps[f.Op]))   // closing a pop-up failed: that's not the fault of what it interrupted
+                {
+                    CutFrom(bs, k);
+                    NavBack(f, false);
+                    return f.Return;
+                }
                 if (f.Nav != null)
                 {
                     // a step of a way failed: the rest of it makes no sense, the Go to looks where it is now
@@ -724,7 +732,7 @@ namespace AC
         /// <summary>Whenever blocks: the first one that's due and true (gives its first step), or -1.</summary>
         static int WatcherDue(MacroStep[] steps, Shape sh, List<BFrame> bs, int idx, ClickJob job)
         {
-            if (bs.Any(f => f.Type == BlockType.Whenever)) return -1;   // one at a time
+            if (bs.Any(f => f.Type == BlockType.Whenever || Places.IsPop(steps[f.Op]))) return -1;   // one at a time
             if (watchTick == null) watchTick = new Dictionary<int, long>();
             long now = runSw.ElapsedMilliseconds;
             for (int w = 0; w < sh.N; w++)
@@ -738,14 +746,10 @@ namespace AC
                 if (!Test(steps[w].Text, job)) continue;
                 bs.Add(new BFrame { Op = w, Type = BlockType.Whenever, Return = idx });
                 Decide(w, "Whenever " + Short(Logic.RowText(steps[w])) + ": true, ran it");
-                string old;
-                lock (liveLock) liveChips.TryGetValue(w, out old);
-                int times = 0;   // the chip reads "ran 3×": count on from it
-                if (old != null && old.StartsWith("ran ", StringComparison.Ordinal)) int.TryParse(old.Substring(4).TrimEnd('×', ' '), out times);
-                Chip(w, "ran " + (times + 1) + "×");
+                CountChip(w);
                 return w + 1;
             }
-            return -1;
+            return PopDue(steps, bs, idx, job, null, false);
         }
     }
 }

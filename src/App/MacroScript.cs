@@ -81,7 +81,9 @@ namespace AC
             "PLACES (your game's screens, see the Map button)\r\n" +
             "place \"Menu\" when image \"Play\"       goto \"Shop\" limit 60s\r\n" +
             "way \"Menu\" to \"Shop\" limit 8s        playplace\r\n" +
-            "lost after 4s\r\n" +
+            "lost after 4s                        playmap limit 60s\r\n" +
+            "place \"Shop\" every 5m when image \"Shop sign\"\r\n" +
+            "popup \"Gift\" when image \"Claim\"\r\n" +
             "\r\n" +
             "CHECKS (for if, elseif, while, until, waituntil, whenever)\r\n" +
             "image \"Boss\"   color 400,300 #FF8800   window \"Roblox\"\r\n" +
@@ -201,7 +203,8 @@ namespace AC
                         case BlockType.Try: return "try";
                         case BlockType.Action:
                             string from, to;
-                            if (Places.IsPlace(st)) return "place " + Q(c) + ((st.Goto ?? "").Trim().Length > 0 ? " when " + st.Goto.Trim() : "");
+                            if (Places.IsPlace(st)) return "place " + Q(c) + (st.Count == 1 ? " never" : st.Ms > 0 ? " every " + Ms(st.Ms) : "") + ((st.Goto ?? "").Trim().Length > 0 ? " when " + st.Goto.Trim() : "");
+                            if (Places.IsPop(st)) return "popup " + Q(c) + ((st.Goto ?? "").Trim().Length > 0 ? " when " + st.Goto.Trim() : "");
                             if (Places.IsWay(st)) { Places.Ends(st, out from, out to); return "way " + Q(from) + " to " + Q(to) + Limit(st.Ms); }
                             if (Places.IsLost(st)) return "lost" + (st.Ms > 0 ? " after " + Ms(st.Ms) : "");
                             return "action " + Name(c);
@@ -224,6 +227,7 @@ namespace AC
                 case StepKind.End: return "end";
                 case StepKind.Jump: return new[] { "break", "next", "stop", "restart", "return" }[(int)Logic.JT(st)];
                 case StepKind.Call: if (Places.IsGo(st)) return "goto " + Q((st.Text ?? "").Trim()) + Limit(st.Ms);
+                                    if (Places.IsMap(st)) return "playmap" + Limit(st.Ms);
                                     if (Places.IsHere(st)) return "playplace" + Limit(st.Ms);
                                     return "call " + Name((st.Text ?? "").Trim());
             }
@@ -745,10 +749,12 @@ namespace AC
                     }
                     break;
                 }
-                case "place":
-                    st.Kind = StepKind.Block; st.Button = (int)BlockType.Action; st.Vk = Places.PlaceMark;
+                case "place": case "popup":
+                    st.Kind = StepKind.Block; st.Button = (int)BlockType.Action; st.Vk = cmd == "place" ? Places.PlaceMark : Places.PopMark;
                     st.Text = Places.Clean(r.StartsQuote ? r.Quoted() : r.Word());
                     if (st.Text.Length == 0) throw new Bad("Name the place, like  place \"Shop\" when image \"Shop sign\"");
+                    if (cmd == "place" && r.Is("never")) st.Count = 1;
+                    else if (cmd == "place" && r.Is("every")) { int ms; ParseLongTime(r.Word(), out ms); st.Ms = ms; }
                     if (!r.End)
                     {
                         int none;
@@ -779,8 +785,8 @@ namespace AC
                     st.Ms = LimitOpt(r);
                     Done(r);
                     break;
-                case "playplace":
-                    st.Kind = StepKind.Call; st.X = Places.HereCall;
+                case "playplace": case "playmap":
+                    st.Kind = StepKind.Call; st.X = cmd == "playmap" ? Places.MapCall : Places.HereCall;
                     st.Ms = LimitOpt(r);
                     Done(r);
                     break;

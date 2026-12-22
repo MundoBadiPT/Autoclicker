@@ -14,13 +14,16 @@ namespace AC
             public double StartMs, WayMs;
             public Places.Way Way;
             public readonly Dictionary<int, int> Fails = new Dictionary<int, int>();
-            public int Ways, Losts;
+            public int Ways, Losts, Goal = -1;
         }
 
         readonly Dictionary<MacroStep, Nav> navs = new Dictionary<MacroStep, Nav>();
         readonly Dictionary<MacroStep[], Places.Map> maps = new Dictionary<MacroStep[], Places.Map>();
         readonly Dictionary<Places.Way, Places.Stat> wayStats = new Dictionary<Places.Way, Places.Stat>();   // it learns which ways work, like the engine
         string simAt;      // the pretend place
+        readonly Dictionary<MacroStep, double> placeLast = new Dictionary<MacroStep, double>();   // Play the map: when each place was visited
+        readonly Dictionary<MacroStep, double> popNext = new Dictionary<MacroStep, double>();
+        readonly Dictionary<MacroStep, int> popRuns = new Dictionary<MacroStep, int>();
         int atDepth;
 
         Places.Stat StatOf(Places.Map m, Places.Way w)
@@ -122,14 +125,23 @@ namespace AC
         int Go(int i)
         {
             var s = c.St[i];
-            var m = MapOf(c.St);
-            int goal = m.Find(s.Text);
+            int goal = MapOf(c.St).Find(s.Text);
             if (goal < 0) { failed = true; return i + 1; }
-            var v = NavOf(s);
+            bool there;
+            return Trip(i, NavOf(s), goal, out there);
+        }
+
+        int Trip(int i, Nav v, int goal, out bool there)
+        {
+            var s = c.St[i];
+            var m = MapOf(c.St);
+            there = false;
             double stop = s.Ms > 0 ? v.StartMs + s.Ms : double.MaxValue;
             for (;;)
             {
                 int here = Where(m, v.Way != null ? v.Way.To : goal, goal);
+                int pop = PopDue(i, v, here < 0);
+                if (pop >= 0) return pop;
                 if (here != goal && Now >= stop) return NavFail(i);
                 if (v.Way != null)
                 {
@@ -149,7 +161,7 @@ namespace AC
                         v.Fails[w.Row] = f + 1;
                     }
                 }
-                if (here == goal) { Now += 40; Note(i, "arrived"); return i + 1; }
+                if (here == goal) { Now += 40; Note(i, "arrived"); there = true; return i + 1; }
                 if (here < 0)
                 {
                     int l = LostStep(i, m, v);
@@ -172,6 +184,56 @@ namespace AC
             }
         }
 
+        /// <summary>A pop-up that's there: the first step that closes it, or -1.</summary>
+        int PopDue(int back, Nav v, bool now)
+        {
+            var m = MapOf(c.St);
+            if (m.Pops.Count == 0 || c.Blocks.Any(f => Places.IsPop(c.St[f.Op])) || c.Blocks.Count(f => f.Return >= 0) >= 30) return -1;
+            foreach (var p in m.Pops)
+            {
+                var s = c.St[p.Row];
+                double next; int runs;
+                popRuns.TryGetValue(s, out runs);
+                if (popNext.TryGetValue(s, out next) && Now < next && !(now && runs == 0 && Now >= next - 550)) continue;
+                var k = CondOf(p.Check);
+                bool there = k != null && Eval(k, 2);
+                popRuns[s] = runs = there ? runs + 1 : 0;
+                popNext[s] = Now + (runs < 2 ? 700 : Math.Min(30000, 700 << Math.Min(6, runs - 1)));
+                if (!there) continue;
+                c.Blocks.Add(new Block { Op = p.Row, Type = BlockType.Action, Return = back, Nav = v });
+                Note(p.Row, "ran it");
+                if (v != null) v.Way = null;
+                return p.Row + 1;
+            }
+            return -1;
+        }
+
+        void HadTurn(MacroStep place) { placeLast[place] = placeLast.Count == 0 ? Now : Math.Max(Now, placeLast.Values.Max() + 1); }
+
+        int PlayMap(int i)
+        {
+            var s = c.St[i];
+            var m = MapOf(c.St);
+            if (!m.Places.Any(p => p.Auto)) { failed = true; return i + 1; }
+            var v = NavOf(s);
+            while (v.Goal < 0)
+            {
+                double wait, t;
+                v.Goal = Places.NextUp(m, p => placeLast.TryGetValue(c.St[p.Row], out t) ? t : -1, Now, out wait);
+                if (v.Goal < 0) Now += Math.Max(1, wait);
+                v.StartMs = Now;
+            }
+            var to = m.Places[v.Goal];
+            bool there;
+            int next = Trip(i, v, v.Goal, out there);
+            if (there || failed) HadTurn(c.St[to.Row]);
+            if (!there) return next;
+            Note(i, to.Name);
+            if (c.Blocks.Count(f => f.Return >= 0) >= 30) return i + 1;
+            c.Blocks.Add(new Block { Op = to.Row, Type = BlockType.Action, Return = i + 1 });
+            return to.Row + 1;
+        }
+
         int Here(int i)
         {
             var s = c.St[i];
@@ -182,6 +244,8 @@ namespace AC
             // what its steps did may have led somewhere else, or the game moved on
             if (!sure && simAt != null && m.Places.Count > 1 && rng.Next(100) < 30) simAt = m.Places[rng.Next(m.Places.Count)].Name;
             int here = Where(m, -1, -1);
+            int pop = PopDue(i, v, here < 0);
+            if (pop >= 0) return pop;
             if (here < 0)
             {
                 if (s.Ms > 0 && Now - v.StartMs >= s.Ms) return NavFail(i);
@@ -195,6 +259,7 @@ namespace AC
             Note(i, p.Name);
             if (Logic.Inside(c.St, c.Sh, p.Row) == 0 || c.Blocks.Count(f => f.Return >= 0) >= 30) { Now += 100; return i + 1; }
             Now += 40;
+            HadTurn(c.St[p.Row]);
             c.Blocks.Add(new Block { Op = p.Row, Type = BlockType.Action, Return = i + 1 });
             return p.Row + 1;
         }

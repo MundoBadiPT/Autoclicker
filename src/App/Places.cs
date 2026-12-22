@@ -19,13 +19,17 @@ namespace AC
     //   Place: Block / Action, Vk = PlaceMark, Text = its name, Goto = the check that recognizes it, Ms2 / Target = its spot on the
     //          map when you put it there (1 to 1001: 0 to 1000 thousandths, plus 1).
     //   Way:   Block / Action, Vk = WayMark, Text = "Menu > Shop", Ms = how long it may take to arrive after its steps (0 = 8 s).
+    //          Ms = how often Play the map goes there (0 = every time it's its turn), Count 1 = only when a step sends it.
+    //   Pop-up: Block / Action, Vk = PopMark, Text = its name, Goto = the check that recognizes it, inside: what closes it. It can
+    //          show up over any place, so it's looked for all the time and isn't on the map's ways.
     //   Lost:  Block / Action, Vk = LostMark: what to do when no place is recognized, Ms = after how long (0 = 4 s).
     //   Go to: Call, X = GoCall, Text = the place, Ms = time limit (0 = none).
     //   Play the place I'm at: Call, X = HereCall, Ms = how long it looks for a place it knows (0 = no limit).
+    //   Play the map: Call, X = MapCall: goes to the place whose turn it is and does its steps, Ms = time limit of the trip.
     static class Places
     {
-        public const int PlaceMark = 8, WayMark = 9, LostMark = 10;
-        public const int GoCall = 1, HereCall = 2;
+        public const int PlaceMark = 8, WayMark = 9, LostMark = 10, PopMark = 11;
+        public const int GoCall = 1, HereCall = 2, MapCall = 3, TestCall = 9;   // TestCall: only the map's "Test the ways", never in a macro
         public const int ArriveMs = 8000, LostMs = 4000, GoLimit = 60000, HereLimit = 30000, NameMax = 30;
         public const int LostMax = 10, WayTries = 3, WaysMax = 60, NoWayMs = 10000;   // when Go to gives up
 
@@ -33,11 +37,18 @@ namespace AC
         public static bool IsPlace(MacroStep s) { return Marked(s, PlaceMark); }
         public static bool IsWay(MacroStep s) { return Marked(s, WayMark); }
         public static bool IsLost(MacroStep s) { return Marked(s, LostMark); }
-        public static bool IsAny(MacroStep s) { return IsPlace(s) || IsWay(s) || IsLost(s); }
+        public static bool IsPop(MacroStep s) { return Marked(s, PopMark); }
+        /// <summary>It's recognized by a check in its Goto.</summary>
+        public static bool HasLook(MacroStep s) { return IsPlace(s) || IsPop(s); }
+        public static bool IsAny(MacroStep s) { return IsPlace(s) || IsWay(s) || IsLost(s) || IsPop(s); }
         public static bool IsGo(MacroStep s) { return s != null && s.Kind == StepKind.Call && s.X == GoCall; }
         public static bool IsHere(MacroStep s) { return s != null && s.Kind == StepKind.Call && s.X == HereCall; }
-        /// <summary>A Call that runs an Action by its name (not Go to or Play this place).</summary>
-        public static bool IsPlainCall(MacroStep s) { return s.Kind == StepKind.Call && !IsGo(s) && !IsHere(s); }
+        public static bool IsMap(MacroStep s) { return s != null && s.Kind == StepKind.Call && s.X == MapCall; }
+        public static bool IsTest(MacroStep s) { return s != null && s.Kind == StepKind.Call && s.X == TestCall; }
+        /// <summary>A step that looks where it is and goes on from there.</summary>
+        public static bool IsMove(MacroStep s) { return IsGo(s) || IsHere(s) || IsMap(s); }
+        /// <summary>A Call that runs an Action by its name (not Go to, Play this place or Play the map).</summary>
+        public static bool IsPlainCall(MacroStep s) { return s.Kind == StepKind.Call && !IsMove(s) && !IsTest(s); }
 
         public static bool Same(string a, string b) { return string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.OrdinalIgnoreCase); }
 
@@ -82,15 +93,58 @@ namespace AC
             return l;
         }
 
+        public static List<MacroStep> NewPop(string name, string check, IEnumerable<MacroStep> steps)
+        {
+            var l = Logic.NewBlock(BlockType.Action);
+            l[0].Vk = PopMark; l[0].Text = Clean(name); l[0].Goto = check ?? "";
+            if (steps != null) l.InsertRange(1, steps);
+            return l;
+        }
+
+        /// <summary>
+        /// Adds the places, ways, pop-ups and Lost of one macro to another that doesn't have them yet. What's done on a place stays
+        /// behind. Gives how many were added, or -1 when they don't fit.
+        /// </summary>
+        public static int CopyMap(IList<MacroStep> from, List<MacroStep> to, int max)
+        {
+            var sh = Logic.Build(from);
+            var add = new List<MacroStep>();
+            int n = 0;
+            for (int i = 0; i < from.Count; i++)
+            {
+                var s = from[i];
+                if (!IsAny(s) || s.Off) continue;
+                string a, b, c, d;
+                bool have = IsLost(s) ? to.Any(IsLost) : IsPlace(s) ? to.Any(x => IsPlace(x) && Same(x.Text, s.Text)) : IsPop(s) ? to.Any(x => IsPop(x) && x.Goto == s.Goto)
+                          : !Ends(s, out a, out b) || to.Any(x => IsWay(x) && Ends(x, out c, out d) && Same(a, c) && Same(b, d));
+                if (have) continue;
+                int e = Math.Min(from.Count - 1, sh.End[i]);
+                if (from[e].Kind != StepKind.End) continue;
+                n++;
+                add.Add(s.Clone());
+                if (!IsPlace(s)) for (int k = i + 1; k < e; k++) add.Add(from[k].Clone());
+                add.Add(from[e].Clone());
+            }
+            if (to.Count + add.Count > max) return -1;
+            to.AddRange(add);
+            return n;
+        }
+
         // ---------------- the map ----------------
 
-        public class Place { public int Row; public string Name = "", Check = ""; }
+        public class Place
+        {
+            public int Row; public string Name = "", Check = "";
+            public int Every;      // ms between visits of Play the map, 0 = whenever it's its turn
+            public bool Auto;      // Play the map goes there: it has steps, and isn't only for when a step sends it
+        }
         public class Way { public int Row, From, To; public double GuessMs; public bool ByItself; }
 
         public class Map
         {
             public List<Place> Places = new List<Place>();
             public List<Way> Ways = new List<Way>();   // From / To: positions in Places
+            public List<Place> Pops = new List<Place>();   // pop-ups
             public int Lost = -1;                      // the Lost block's row, -1 = none
             public int Find(string name) { return Places.FindIndex(p => Same(p.Name, name)); }
 
@@ -107,10 +161,16 @@ namespace AC
                 if (IsPlace(st[i]) && !st[i].Off && !string.IsNullOrWhiteSpace(st[i].Text) && m.Find(st[i].Text) < 0)
                     m.Places.Add(new Place { Row = i, Name = st[i].Text.Trim(), Check = st[i].Goto ?? "" });
             if (sh == null) sh = Logic.Build(st);
+            foreach (var p in m.Places)
+            {
+                p.Every = Math.Max(0, st[p.Row].Ms);
+                p.Auto = st[p.Row].Count != 1 && Logic.Inside(st, sh, p.Row) > 0;
+            }
             for (int i = 0; i < st.Count; i++)
             {
                 if (st[i].Off) continue;
                 if (IsLost(st[i]) && m.Lost < 0) m.Lost = i;
+                if (IsPop(st[i]) && !string.IsNullOrWhiteSpace(st[i].Goto)) m.Pops.Add(new Place { Row = i, Name = (st[i].Text ?? "").Trim(), Check = st[i].Goto });
                 string a, b;
                 if (!IsWay(st[i]) || !Ends(st[i], out a, out b)) continue;
                 int f = m.Find(a), t = m.Find(b);
@@ -157,6 +217,31 @@ namespace AC
             return path;
         }
 
+        /// <summary>How often Play the map goes to a place, in short.</summary>
+        public static string Often(MacroStep place) { return place.Count == 1 ? "by hand" : place.Ms > 0 ? "every " + Logic.TimeText(place.Ms) : "in turn"; }
+
+        /// <summary>
+        /// Whose turn it is on Play the map: the timed place that's waiting the longest, else the place without a timer that
+        /// was visited the longest ago. -1 when there's none, or none yet: <paramref name="wait"/> says how long (ms) until the next one.
+        /// </summary>
+        /// <param name="last">When a place was visited (ms), below 0 = never.</param>
+        public static int NextUp(Map m, Func<Place, double> last, double now, out double wait)
+        {
+            int best = -1; double old = 0;
+            wait = -1;
+            for (int timed = 1; timed >= 0 && best < 0; timed--)
+                for (int i = 0; i < m.Places.Count; i++)
+                {
+                    var p = m.Places[i];
+                    if (!p.Auto || (p.Every > 0) != (timed == 1)) continue;
+                    double t = last(p);
+                    if (timed == 1 && t >= 0 && now - t < p.Every) { double w = p.Every - (now - t); if (wait < 0 || w < wait) wait = w; continue; }
+                    if (best < 0 || t < old) { best = i; old = t; }
+                }
+            if (best >= 0) wait = 0;
+            return best;
+        }
+
         /// <summary>What a way showed so far: how often it arrived, how often it didn't, and how long it takes.</summary>
         public class Stat
         {
@@ -195,7 +280,7 @@ namespace AC
             foreach (var s in st)
             {
                 string a, b;
-                if (IsPlace(s)) s.Goto = RenameIn(s.Goto, from, to);
+                if (HasLook(s)) s.Goto = RenameIn(s.Goto, from, to);
                 if ((IsPlace(s) || IsGo(s)) && Same(s.Text, from)) { s.Text = to; n++; }
                 else if (IsWay(s) && Ends(s, out a, out b) && (Same(a, from) || Same(b, from))) { s.Text = WayText(Same(a, from) ? to : a, Same(b, from) ? to : b); n++; }
                 else if (Logic.HasCond(s)) { string t = RenameIn(s.Text, from, to); if (t != s.Text) { s.Text = t; n++; } }
@@ -226,7 +311,7 @@ namespace AC
         /// <summary>What's wrong with the places of a macro.</summary>
         public static void Check(IList<MacroStep> st, Shape sh, List<LogicProblem> list)
         {
-            if (!st.Any(s => IsAny(s) || IsGo(s) || IsHere(s) || Logic.HasCond(s))) return;
+            if (!st.Any(s => IsAny(s) || IsMove(s) || Logic.HasCond(s))) return;
             var m = Read(st, sh);
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var ways = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -242,6 +327,13 @@ namespace AC
                     else if (!names.Add(s.Text.Trim())) list.Add(new LogicProblem { Step = i, Error = true, Text = at + ": there's already a place called \"" + s.Text.Trim() + "\"" });
                     if (string.IsNullOrWhiteSpace(s.Goto)) list.Add(new LogicProblem { Step = i, Error = true, Text = at + ": nothing says how to recognize \"" + s.Text + "\"" });
                     else if (!Logic.TryParseCond(s.Goto, out c, out err)) list.Add(new LogicProblem { Step = i, Error = true, Text = at + " (Place): " + err });
+                }
+                else if (IsPop(s))
+                {
+                    Cond c; string err;
+                    if (string.IsNullOrWhiteSpace(s.Goto)) list.Add(new LogicProblem { Step = i, Error = true, Text = at + ": nothing says how to recognize the pop-up \"" + s.Text + "\"" });
+                    else if (!Logic.TryParseCond(s.Goto, out c, out err)) list.Add(new LogicProblem { Step = i, Error = true, Text = at + " (Pop-up): " + err });
+                    else if (Logic.Inside(st, sh, i) == 0) list.Add(new LogicProblem { Step = i, Text = at + ": put what closes the pop-up \"" + s.Text + "\" inside it" });
                 }
                 else if (IsWay(s))
                 {
@@ -266,9 +358,19 @@ namespace AC
                             list.Add(new LogicProblem { Step = i, Text = at + ": no way leads to \"" + m.Places[to].Name + "\" from " + string.Join(", ", cut.Take(3)) + (cut.Count > 3 ? " and " + (cut.Count - 3) + " more" : "") + ". Teach it on the map." });
                     }
                 }
-                else if (IsHere(s) && m.Places.Count == 0) list.Add(new LogicProblem { Step = i, Error = true, Text = at + ": there are no places yet. Add them on the map." });
-                if (Logic.HasCond(s) || IsPlace(s))
-                    foreach (var x in Logic.CondPlaces(IsPlace(s) ? s.Goto : s.Text).Where(x => !st.Any(p => IsPlace(p) && Same(p.Text, x))))
+                else if ((IsHere(s) || IsMap(s)) && m.Places.Count == 0) list.Add(new LogicProblem { Step = i, Error = true, Text = at + ": there are no places yet. Add them on the map." });
+                else if (IsMap(s))
+                {
+                    if (!m.Places.Any(p => p.Auto)) list.Add(new LogicProblem { Step = i, Error = true, Text = at + ": no place has steps yet, so there's nothing to play. Put what to do there inside a place." });
+                    else
+                    {
+                        var stops = Enumerable.Range(0, m.Places.Count).Where(k => m.Places[k].Auto).ToList();
+                        int cut = stops.FindIndex(k => stops.Any(j => j != k && Route(m, j, k) == null));
+                        if (cut >= 0) list.Add(new LogicProblem { Step = i, Text = at + ": \"" + m.Places[stops[cut]].Name + "\" can't be reached from every other place. Teach the way on the map." });
+                    }
+                }
+                if (Logic.HasCond(s) || HasLook(s))
+                    foreach (var x in Logic.CondPlaces(HasLook(s) ? s.Goto : s.Text).Where(x => !st.Any(p => IsPlace(p) && Same(p.Text, x))))
                         list.Add(new LogicProblem { Step = i, Error = true, Text = at + ": there's no place called \"" + x + "\"" });
             }
         }
@@ -300,6 +402,15 @@ namespace AC
                 var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
                 try { for (int y = 0; y < b.Height; y++) Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), s.Px, y * b.Width, b.Width); }
                 finally { b.UnlockBits(d); }
+                return s;
+            }
+
+            /// <summary>A part of it (screen spots). Null when it's not all inside.</summary>
+            public Shot Crop(Rectangle r)
+            {
+                if (r.Width < 1 || r.Height < 1 || !Area.Contains(r)) return null;
+                var s = new Shot { Area = r, Px = new int[r.Width * r.Height] };
+                for (int y = 0; y < r.Height; y++) Array.Copy(Px, (r.Y - Area.Y + y) * Area.Width + r.X - Area.X, s.Px, y * r.Width, r.Width);
                 return s;
             }
 
@@ -554,7 +665,7 @@ namespace AC
 
         /// <summary>
         /// Puts what was learned in the macro: new ways at the end, known ones with the new steps, and what you did on a place in
-        /// its block when that's still empty. An empty macro also gets "Play this place", so Start does something. Gives a line about it.
+        /// its block when that's still empty. An empty macro also gets "Play the map", so Start does it all. Gives a line about it.
         /// </summary>
         public static string Merge(List<MacroStep> st, Learned l, int max)
         {
@@ -591,7 +702,7 @@ namespace AC
                 added++;
             }
             if (st.Count > 0 && st.Count < max && st.Any(IsPlace) && Logic.Build(st).OnlyActions)
-                st.Insert(0, new MacroStep { Kind = StepKind.Call, X = HereCall, Ms = HereLimit });
+                st.Insert(0, Read(st).Places.Any(p => p.Auto) ? new MacroStep { Kind = StepKind.Call, X = MapCall, Ms = GoLimit } : new MacroStep { Kind = StepKind.Call, X = HereCall, Ms = HereLimit });
             var parts = new List<string>();
             if (added > 0) parts.Add(added + (added == 1 ? " new way" : " new ways"));
             if (changed > 0) parts.Add(changed + (changed == 1 ? " way updated" : " ways updated"));

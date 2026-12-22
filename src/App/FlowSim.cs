@@ -523,6 +523,7 @@ namespace AC
                 {
                     if (Places.IsGo(s)) return Go(i);
                     if (Places.IsHere(s)) return Here(i);
+                    if (Places.IsMap(s)) return PlayMap(i);
                     string name = (s.Text ?? "").Trim();
                     for (int k = 0; k < n; k++)
                         if (sh.IsOpener(k) && Logic.BT(c.St[k]) == BlockType.Action && !Places.IsAny(c.St[k]) && string.Equals((c.St[k].Text ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
@@ -716,6 +717,7 @@ namespace AC
             for (int k = c.Blocks.Count - 1; k >= 0; k--)
             {
                 var f = c.Blocks[k];
+                if (Places.IsPop(c.St[f.Op])) { CutFrom(k); NavBack(f, false); return f.Return; }   // closing a pop-up failed: on with what it interrupted
                 if (f.Nav != null) { CutFrom(k); NavBack(f, true); return f.Return; }   // a step of a way failed: look again
                 if (f.Type != BlockType.Try) continue;
                 CutFrom(k);
@@ -728,7 +730,7 @@ namespace AC
 
         int Watcher()
         {
-            if (c.Blocks.Any(f => f.Type == BlockType.Whenever)) return -1;
+            if (c.Blocks.Any(f => f.Type == BlockType.Whenever || Places.IsPop(c.St[f.Op]))) return -1;
             for (int w = 0; w < c.St.Length; w++)
             {
                 if (!c.Sh.IsOpener(w) || c.St[w].Off || Logic.BT(c.St[w]) != BlockType.Whenever) continue;
@@ -742,7 +744,7 @@ namespace AC
                 Note(w, "ran it");
                 return w + 1;
             }
-            return -1;
+            return PopDue(c.Idx, null, false);
         }
     }
 
