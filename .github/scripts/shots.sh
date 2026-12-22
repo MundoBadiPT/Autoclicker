@@ -11,7 +11,7 @@ def out(n,b):
     t=base64.b64encode(b).decode()
     for i in range(0,len(t),30000): print('D:%s:%s'%(n,t[i:i+30000]))
 def cap(): return Image.open(io.BytesIO(subprocess.run(['adb','exec-out','screencap','-p'],capture_output=True).stdout)).convert('RGB')
-def shot(n): im=cap().resize((720,1520),Image.LANCZOS); b=io.BytesIO(); im.save(b,'JPEG',quality=88); out(n,b.getvalue())
+def shot(n): im=cap().resize((720,1280),Image.LANCZOS); b=io.BytesIO(); im.save(b,'JPEG',quality=88); out(n,b.getvalue())
 def swipe(k=5): sh('input swipe %d %d %d %d 600'%(W//2,H*70//100,W//2,H*(70-k*10)//100)); time.sleep(1.2)
 def tap(x,y,s=1.2): sh('input tap %d %d'%(x,y)); time.sleep(s)
 def dump():
@@ -39,16 +39,18 @@ S=dict(mode=1,seqStop=2,seqSecs=60,seqOrder=0,pressMs=30,pics=pics,seqs=[{'name'
 NOSTART=True
 run(1,**S); shot('s1'); swipe(); shot('s2'); swipe(); swipe(); shot('s3')
 run(1,**S); hit('The chest'); swipe(5); shot('s4'); swipe(5); shot('s5'); 
-run(1,**S); hit('Skill'); swipe(5); shot('s6')
-run(1,**S); hit('Ready-made'); shot('s7'); hit('Clicker game',2); shot('s8'); tap(W//2,H//2); hit('Done',2); shot('s9'); tap(W//3,H*7//10); tap(W*2//3,H*7//10); shot('s10'); hit('Done',4); shot('s11')
+run(1,**S); swipe(6); hit('Skill'); swipe(5); shot('s6'); swipe(5); shot('s6b')
+DONE=(900,281)
+run(1,**S); tap(285,805); shot('s7'); tap(W//2,H*36//100,2); shot('s8'); tap(W//2,H//2); tap(*DONE,s=2); shot('s9'); tap(W//3,H*7//10); tap(W*2//3,H*7//10); shot('s10'); tap(*DONE,s=4); shot('s11'); swipe(5); shot('s12')
 # rehearse
-since=uptime(); hit('Rehearse',2.2); shot('r1'); time.sleep(1); shot('r2'); time.sleep(1)
+run(1,**S); since=uptime(); tap(795,805,2.0)
+t=threading.Thread(target=lambda: sh('screenrecord --time-limit 5 --bit-rate 4000000 --size 720x1280 /sdcard/r.mp4')); t.start(); time.sleep(1); shot('r1'); time.sleep(.4); shot('r2'); t.join(); adb('pull','/sdcard/r.mp4','r.mp4'); out('a_vclick',open('r.mp4','rb').read())
 n=len([t for t in got_taps() if t[0]>since]); print(('ok   ' if n==0 else 'FAIL ')+'a rehearsal taps nothing: %d'%n)
 print('ok   prefs '+re.sub(r'&quot;','"',sh('cat %s/shared_prefs/autoclicker.xml'%D))[:1500])
 NOSTART=False
 t=threading.Thread(target=lambda: run(7,button=True,**S)); t.start()
 time.sleep(9); wait_for(lambda: 'com.mundobadipt.target' in focus(),20)
-sh('screenrecord --time-limit 7 --bit-rate 4000000 --size 720x1520 /sdcard/v.mp4'); t.join(); adb('pull','/sdcard/v.mp4','v.mp4'); out('a_vseq',open('v.mp4','rb').read()); shot('film_end')
+sh('screenrecord --time-limit 7 --bit-rate 4000000 --size 720x1280 /sdcard/v.mp4'); t.join(); adb('pull','/sdcard/v.mp4','v.mp4'); out('a_vseq',open('v.mp4','rb').read()); shot('film_end')
 sh('input keyevent 25'); time.sleep(1); sh('am start -W -n %s/.MainActivity'%P); time.sleep(2); swipe(5); shot('after')
 c=adb('logcat','-d','-b','crash'); print('FAIL crash '+c[:3000] if 'Process: '+P in c else 'ok   no crash')
 PY
