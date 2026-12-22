@@ -7,25 +7,46 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { part: ["try none.", "try film.", "try chart.", "try screen.", "try chart+screen.", "try film+chart.", "try film+screen.", "try playonly", "try noplay"] }
+      matrix: { part: ["pictures of a run", "start and stop from", "rewind with"] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           cd bin
-          mkdir shots | Out-Null
           (New-Object -ComObject Shell.Application).MinimizeAll()
-          .\checks.exe leaks "circuit: ${{ matrix.part }}"
-          $c = $LASTEXITCODE
-          "exit code $c"
-          Get-ChildItem "Autoclicker Data\Logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 25 }
-          Add-Type -AssemblyName System.Drawing
-          $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
-          $p = New-Object System.Drawing.Imaging.EncoderParameters 1
-          $p.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]82)
-          Get-ChildItem shots\*.png | ForEach-Object {
-            $b = [System.Drawing.Image]::FromFile($_.FullName); $m = New-Object System.IO.MemoryStream; $b.Save($m, $enc, $p); $b.Dispose()
-            "PICTURE " + $_.BaseName
-            $t = [Convert]::ToBase64String($m.ToArray()); for ($i = 0; $i -lt $t.Length; $i += 3000) { "P|" + $t.Substring($i, [Math]::Min(3000, $t.Length - $i)) }
+          .\checks.exe leaks "${{ matrix.part }}"
+          "exit code $LASTEXITCODE"
+          exit $LASTEXITCODE
+  close:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: { part: [tab, menu, tab, menu], n: [1, 2, 3] }
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          cd bin
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          $k = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\checks.exe"
+          New-Item $k -Force | Out-Null
+          New-ItemProperty $k -Name DumpFolder -Value C:\dumps -PropertyType ExpandString | Out-Null
+          New-ItemProperty $k -Name DumpType -Value 2 -PropertyType DWord | Out-Null
+          mkdir C:\dumps -Force | Out-Null
+          $end = (Get-Date).AddMinutes(6); $bad = 0; $runs = 0
+          while ((Get-Date) -lt $end -and $bad -eq 0) {
+            $o = .\checks.exe leaks ${{ matrix.part }}; $c = $LASTEXITCODE; $runs++
+            if ($c -ne 0) { $bad++; "FAILED: exit code $c after $runs"; $o | Select-Object -Last 4 }
           }
-          exit $c
+          "$runs runs, $bad bad"
+          if ($bad) {
+            Start-Sleep 5
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2 } -MaxEvents 6 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'checks' } | ForEach-Object { "EVENT " + $_.ProviderName; $_.Message }
+            $d = Get-ChildItem C:\dumps\*.dmp | Select-Object -First 1
+            "dump: $d"
+            $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x86\cdb.exe", "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" | Where-Object { Test-Path $_ } | Select-Object -First 1
+            "cdb: $cdb"
+            if ($d -and $cdb) { & $cdb -z $d.FullName -y "srv*C:\sym*https://msdl.microsoft.com/download/symbols" -c ".loadby sos clr; .ecxr; kb 40; !clrstack; ~*kb 25; !threads; q" | Select-Object -Last 260 }
+            exit 1
+          }
