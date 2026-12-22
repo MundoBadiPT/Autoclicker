@@ -733,12 +733,14 @@ namespace AC
         /// <summary>2.0 comes in Royal. Whoever picked a theme keeps it, only the old standard one makes place (it's still in the list).</summary>
         void NewLook()
         {
-            if (Look >= 2) return;
-            Look = 2;
-            if (ThemeIdx != 0 || Accent != 0) return;
+            if (Look >= 3) return;
+            // a test version of 2.0 kept the icon purple by itself: it follows the theme again
+            if (Look == 2 && IconPick == 0) IconPick = IconMatch;
+            bool seen = Look == 2;
+            Look = 3;
+            if (seen || ThemeIdx != 0 || Accent != 0) return;
             ThemeIdx = SavedLook.Standard;
             Accent = Theme.Get(ThemeIdx).Accent;
-            if (IconPick == IconMatch) IconPick = 0;   // the icon on your desktop and taskbar stays the one you know
         }
 
         static bool HasContent(string path)

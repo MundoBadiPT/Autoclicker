@@ -69,7 +69,7 @@ namespace AC
         {
             Theme.UseTheme(Standard);
             Theme.UseAccent(Theme.Get(Standard).Accent);
-            Theme.IconColors = IconColors(0, Color.Empty, Color.Empty);
+            Theme.IconColors = null;   // the icon follows the theme
             string ini;
             try
             {

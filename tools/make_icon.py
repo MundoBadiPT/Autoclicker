@@ -1,4 +1,4 @@
-"""Draws the Autoclicker app icon and writes app.ico (BMP frames + PNG 256) and app.png."""
+"""Draws the Autoclicker app icon and writes app.ico (BMP frames, PNG from 64 up) and app.png."""
 import io
 import struct
 import sys
@@ -13,7 +13,8 @@ def lerp(a, b, t):
 
 
 def make_master():
-    c1, c2 = (124, 92, 255), (34, 193, 238)
+    c1, c2 = (202, 138, 4), (250, 214, 110)  # Royal's gold, like Theme.Accents
+    ink = (46, 18, 78)
     # diagonal gradient
     grad = Image.new("RGB", (N, N))
     px = grad.load()
@@ -33,15 +34,15 @@ def make_master():
     arrow = [(tx + x * k, ty + y * k) for x, y in grid]
 
     shadow = Image.new("RGBA", (N, N), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).polygon([(x + 18, y + 26) for x, y in arrow], fill=(20, 10, 60, 110))
+    ImageDraw.Draw(shadow).polygon([(x + 18, y + 26) for x, y in arrow], fill=(255, 255, 255, 90))
     shadow = shadow.filter(ImageFilter.GaussianBlur(22))
     img = Image.alpha_composite(img, shadow)
 
     d = ImageDraw.Draw(img)
     # click ripples around the tip
     for r, w, a in ((120, 30, 235), (196, 30, 150)):
-        d.arc((tx - r, ty - r, tx + r, ty + r), start=185, end=265, fill=(255, 255, 255, a), width=w)
-    d.polygon(arrow, fill=(255, 255, 255, 255))
+        d.arc((tx - r, ty - r, tx + r, ty + r), start=185, end=265, fill=(*ink, a), width=w)
+    d.polygon(arrow, fill=(*ink, 255))
     return img
 
 
@@ -64,9 +65,9 @@ def write_ico(master, path):
     frames = []
     for s in sizes:
         im = master.resize((s, s), Image.LANCZOS)
-        if s == 256:
+        if s >= 64:
             buf = io.BytesIO()
-            im.save(buf, "PNG")
+            im.save(buf, "PNG", optimize=True)
             frames.append((s, buf.getvalue()))
         else:
             frames.append((s, bmp_frame(im)))

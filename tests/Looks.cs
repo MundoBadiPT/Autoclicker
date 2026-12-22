@@ -16,7 +16,7 @@ namespace AC
             string data = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), AppInfo.PortableFolder);
             if (Directory.Exists(data)) Directory.Delete(data, true);
             Directory.CreateDirectory(data);
-            File.WriteAllText(Path.Combine(data, "settings.ini"), "mode=0\nopenTab=0\ntours=255\ntutorialSeen=1\nupdateEvery=3\n" + (part == "big" ? "winW=1000\nwinH=720\n" : ""));
+            File.WriteAllText(Path.Combine(data, "settings.ini"), "mode=0\nopenTab=0\ntours=255\ntutorialSeen=1\nupdateEvery=3\n" + (part == "big" ? "winW=1000\nwinH=720\n" : part == "run" ? "look=2\ntheme=13\naccent=13\niconPick=0\n" : part == "kept" ? "theme=2\naccent=3\niconPick=5\n" : ""));
             AppInfo.DetectPortable(Application.ExecutablePath);
             if (AppInfo.PortableDir == null) return 1;
             using (var g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Dpi = Theme.Scale = Math.Max(1f, g.DpiX / 96f);
@@ -101,10 +101,12 @@ namespace AC
         {
             if (part == "themes")
             {
+                Console.WriteLine("theme " + cfg.ThemeIdx + ", accent " + cfg.Accent + ", icon " + cfg.IconPick);
                 SelectTab(TabClick);
                 for (int i = 0; i < Theme.Themes.Length; i++) { ApplyTheme(i); Checks.Pump(150); LeakShot("theme-" + Theme.Get(i).Name, this); }
                 return;
             }
+            if (part == "kept") { Console.WriteLine("theme " + cfg.ThemeIdx + ", accent " + cfg.Accent + ", icon " + cfg.IconPick); LeakShot("kept", this); return; }
             if (part == "zoom") { SetZoom(80); Checks.Pump(500); LeakShot("zoom-80", this); SetZoom(125); Checks.Pump(500); LeakShot("zoom-125", this); return; }
             if (part == "run")
             {
@@ -117,6 +119,22 @@ namespace AC
                 for (int i = 0; i < 5; i++) m.Items.Add(LItem("Something to pick " + i, () => { }));
                 m.Show(this, new Point(300, 100)); m.Items[2].Select(); Checks.Pump(200); LeakShot("menu", this); m.Close(); m.Dispose();
                 ShowThemeMenu(); Checks.Pump(300); LeakShot("theme-menu", this);
+                return;
+            }
+            if (part == "icons")
+            {
+                var a = Theme.Accents;
+                using (var b = new Bitmap(a.Length * 140, 230))
+                using (var g = Graphics.FromImage(b))
+                {
+                    g.Clear(Color.FromArgb(32, 32, 36));
+                    for (int i = 0; i < a.Length; i++)
+                    {
+                        int y = 8;
+                        foreach (int size in new[] { 120, 48, 32, 16 }) using (var l = Theme.Logo(size, a[i].A, a[i].B)) { g.DrawImage(l, 10 + i * 140, y, size, size); y += size + 4; }
+                    }
+                    b.Save(Path.Combine("shots", "icons.png"));
+                }
                 return;
             }
             if (part == "extra")

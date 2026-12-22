@@ -231,11 +231,16 @@ namespace AC
             var a = Accents[Math.Max(0, Math.Min(Accents.Length - 1, i))];
             Accent1 = a.A;
             Accent2 = a.B;
-            // white is hard to read on a light accent like Gold: dark words there
-            var m = Mix(a.A, a.B, 0.5f);
+            OnAccent = InkOn(a.A, a.B);
+        }
+
+        /// <summary>White, or a dark brown on light colors like Gold, where white is hard to see.</summary>
+        public static Color InkOn(Color a, Color b)
+        {
+            var m = Mix(a, b, 0.5f);
             Func<int, double> lin = v => { double x = v / 255.0; return x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); };
             double light = 0.2126 * lin(m.R) + 0.7152 * lin(m.G) + 0.0722 * lin(m.B);
-            OnAccent = 1.05 / (light + 0.05) < 2.15 ? Color.FromArgb(38, 22, 4) : Color.White;
+            return 1.05 / (light + 0.05) < 2.15 ? Color.FromArgb(38, 22, 4) : Color.White;
         }
 
         /// <summary>The color of words and icons on the accent colors.</summary>
