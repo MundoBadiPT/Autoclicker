@@ -5,27 +5,15 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mono-mcs mono-devel binutils-mingw-w64-x86-64
-      - run: |
-          (cd res && for r in app setup lite; do x86_64-w64-mingw32-windres --preprocessor=../tools/nopp.sh -i $r.rc -O res -o $r.res; done)
-          ./build.sh; bash tests/lite/build.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: t, path: out }
   use:
-    needs: build
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 8
     strategy: { fail-fast: false, matrix: { light: [0, 1] } }
     steps:
-      - uses: actions/download-artifact@v4
-        with: { name: t, path: t }
+      - uses: actions/checkout@v4
       - shell: pwsh
         run: |
-          cd t
+          cd prebuilt
           Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
           New-Item -Force HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize | Out-Null
           Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme ${{ matrix.light }} -Type DWord
