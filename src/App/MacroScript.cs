@@ -78,11 +78,16 @@ namespace AC
             "whenidle 60s   (runs once you leave the mouse and keyboard alone that long, starts over if you come back)\r\n" +
             "break     next     stop     restart\r\n" +
             "\r\n" +
+            "PLACES (your game's screens, see the Map button)\r\n" +
+            "place \"Menu\" when image \"Play\"       goto \"Shop\" limit 60s\r\n" +
+            "way \"Menu\" to \"Shop\" limit 8s        playplace\r\n" +
+            "lost after 4s\r\n" +
+            "\r\n" +
             "CHECKS (for if, elseif, while, until, waituntil, whenever)\r\n" +
             "image \"Boss\"   color 400,300 #FF8800   window \"Roblox\"\r\n" +
             "front \"Roblox\"   key Shift   mouse in 0,0 200,200\r\n" +
             "number 10,20 110,60 < 30   chance 30   every 5\r\n" +
-            "clock 18:00-22:00   hp < 30   seconds > 600   lap = 3\r\n" +
+            "clock 18:00-22:00   hp < 30   seconds > 600   lap = 3   at \"Shop\"\r\n" +
             "Join them: not, and, or, ( ). Like: image \"Boss\" and not key Shift\r\n";
 
         // ---------------- steps -> text ----------------

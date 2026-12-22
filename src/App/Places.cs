@@ -408,7 +408,7 @@ namespace AC
 
         public class Learned
         {
-            public class Trip { public string From, To; public List<MacroStep> Steps = new List<MacroStep>(); }
+            public class Trip { public string From, To; public List<MacroStep> Steps = new List<MacroStep>(); public bool Again; }
             public List<Trip> Ways = new List<Trip>();
             /// <summary>What was done on a place before leaving it, by its name.</summary>
             public Dictionary<string, List<MacroStep>> Jobs = new Dictionary<string, List<MacroStep>>(StringComparer.OrdinalIgnoreCase);
@@ -459,10 +459,24 @@ namespace AC
                         // keys held together with the one that left (Ctrl, Shift) belong to it
                         for (int k = 0; k < leave; k++) if (evs[k].Down && !used[k] && !evs[k].Mouse && UpOf(evs, k) > leave) { leave = k; break; }
                         trip.Steps = MacroRecorder.Compile(Take(evs, used, leave, next));
+                        // the same click or key a few times before it: it takes more than one, so the way is "again until it's there"
+                        int gap, first = Repeats(evs, used, leave, from, out gap);
+                        if (first < leave && trip.Steps.Count == 1 && (trip.Steps[0].Kind == StepKind.Click || trip.Steps[0].Kind == StepKind.Press))
+                        {
+                            int took = evs[leave].T - evs[first].T;
+                            Take(evs, used, first, evs[leave].T);   // they belong to the way, not to what you do there
+                            trip.Steps = UntilAt(trip.To, trip.Steps[0], gap, took);
+                            trip.Again = true;
+                            leave = first;
+                        }
                     }
                     var was = res.Ways.FirstOrDefault(x => Same(x.From, trip.From) && Same(x.To, trip.To));
                     if (was == null) res.Ways.Add(trip);
-                    else if (trip.Steps.Count > 0 && (was.Steps.Count == 0 || trip.Steps.Count < was.Steps.Count)) was.Steps = trip.Steps;   // the shortest time you did it
+                    else if (trip.Again ? !was.Again : trip.Steps.Count > 0 && !was.Again && (was.Steps.Count == 0 || trip.Steps.Count < was.Steps.Count))
+                    {
+                        was.Steps = trip.Steps;   // the shortest time you did it, but one that goes on until it's there always works
+                        was.Again = trip.Again;
+                    }
                     if (leave < 0) leave = evs.FindIndex(e => e.T > next);
                     if (leave < 0) leave = evs.Count;
                 }
@@ -470,6 +484,37 @@ namespace AC
                 if (job.Count > 0) res.Jobs[names[v]] = job;
             }
             return res;
+        }
+
+        /// <summary>Where the same click or key as this one began, over and over with nothing else in between. gap: the usual time between them.</summary>
+        static int Repeats(List<MacroRecorder.Ev> evs, bool[] used, int last, int from, out int gap)
+        {
+            var e = evs[last];
+            int first = last;
+            var gaps = new List<int>();
+            for (int k = last - 1; k >= 0 && evs[k].T >= from; k--)
+            {
+                var o = evs[k];
+                if (o.Wheel == 0 && !o.Down) continue;
+                bool same = !used[k] && e.Wheel == 0 && o.Matches(e) && (!e.Mouse || Math.Abs(o.X - e.X) + Math.Abs(o.Y - e.Y) <= 24);
+                if (!same || evs[first].T - o.T > 3000) break;
+                gaps.Add(evs[first].T - o.T);
+                first = k;
+            }
+            gaps.Sort();
+            gap = gaps.Count == 0 ? 0 : gaps[gaps.Count / 2];
+            return first;
+        }
+
+        /// <summary>One step again and again until a place is on the screen.</summary>
+        static List<MacroStep> UntilAt(string place, MacroStep step, int gap, int took)
+        {
+            var l = Logic.NewBlock(BlockType.Until);
+            l[0].Text = "at \"" + place + "\"";
+            l[0].Ms = Math.Max(10000, Math.Min(600000, (took / 1000 + 1) * 3000));
+            l.Insert(1, step);
+            l.Insert(2, new MacroStep { Kind = StepKind.Wait, Ms = Math.Max(50, gap) });
+            return l;
         }
 
         static int UpOf(List<MacroRecorder.Ev> evs, int down)

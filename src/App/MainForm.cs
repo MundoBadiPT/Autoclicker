@@ -5311,7 +5311,7 @@ namespace AC
                                      + (buttons > 0 ? ". " + buttons + (buttons == 1 ? " click finds its button" : " clicks find their button") + ", so they still work if it moves" : ""));
             Log.Info("Recorded " + steps.Count + " macro steps");
             AfterRecording(recFrom, cfg.Steps.Count - recFrom);
-            if (!Visible) ShowFromTray();
+            if (!Visible) { ShowFromTray(); UpdateMacroOverlays(); }
         }
 
         // ----- which window is in front

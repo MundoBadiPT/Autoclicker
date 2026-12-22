@@ -440,8 +440,8 @@ namespace AC
             RebuildSteps();
             cfg.Save();
             if (any) StepsCommitted();
-            UpdateMacroOverlays();
             ShowFromTray();
+            UpdateMacroOverlays();   // after the window is back: panels in a hidden window don't know that they show
             ShowPlaces();
             string text = t.Added > 0 ? t.Added + (t.Added == 1 ? " new place" : " new places") + (said.Length > 0 ? ", " : "") : "";
             Log.Info("Teaching places ended: " + text + said + " (" + buttons + " buttons)");
