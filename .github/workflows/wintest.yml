@@ -1,0 +1,21 @@
+name: Windows everywhere (temporary)
+on: { push: { branches: [test/everywhere-win] } }
+permissions: { contents: read }
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ['deskt old app\old\Autoclicker.exe 0', 'deskt new app\new\Autoclicker.exe 0', 'deskt new app\new\Autoclicker.exe 1', 'deskt new app\new\Autoclicker.exe 2', 'deskt new app\new\Autoclicker.exe 4', 'deskt optin app\new\Autoclicker.exe 0', 'checks', 'checks run', 'checks 25 11', 'checks 25 222']
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          cd wintest\bin
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          foreach ($v in 'old','new') { New-Item -ItemType Directory "app\$v" | Out-Null; Copy-Item "$v.exe" "app\$v\Autoclicker.exe" }
+          $c = '${{ matrix.run }}'.Split(' ')
+          & ".\$($c[0]).exe" @($c | Select-Object -Skip 1)
+          exit $LASTEXITCODE
