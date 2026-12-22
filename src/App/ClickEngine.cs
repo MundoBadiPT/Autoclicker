@@ -23,6 +23,7 @@ namespace AC
         public List<SeqBlock> Seq;    // mode 2: the sequence (groups and points), see ClickEngine.Seq.cs
         public int SeqOrder;          // mode 2: 0 in order, 1 shuffle, 2 ping-pong, 3 reverse
         public double SeqSpeed = 1;   // mode 2: 2 = every wait halved
+        public SeqMore SeqMore = new SeqMore();   // mode 2: on the beat grid, and smart waits
         public int SeqStart = -1;     // mode 2: the first round starts at this point (its index in the list)
         public bool SeqTest;          // mode 2: testing points: every N rounds and chance don't apply
         public bool Rehearse;         // mode 2: goes through the motions on time, without touching the mouse or keyboard
@@ -380,6 +381,8 @@ namespace AC
             Interlocked.Exchange(ref clicks, 0);
             Interlocked.Exchange(ref rounds, 0);
             Interlocked.Exchange(ref finds, 0);
+            Interlocked.Exchange(ref savedMs, 0);
+            comboNext = null; comboNow = null; beatNow = null; beatSheet = null; beatLive = false;
             lock (spotLock) spots.Clear();
             missShots = job.MissShots;
             debugOn = job.Debug && job.Mode == 4;

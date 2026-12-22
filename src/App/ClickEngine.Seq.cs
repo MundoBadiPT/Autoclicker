@@ -21,6 +21,9 @@ namespace AC
         public Template Look;         // its picture, when it looks for it
         public bool LookTried;
         public Point? Seen;           // where its picture was last, from its usual spot
+        public SeqMore More;          // Kind 6: that sequence plays on the beat
+        public bool Playing;          // Kind 6 on the beat grid: it's still at it
+        public int PaceMiss;          // smart waits: how often in a row its button never showed up
     }
 
     /// <summary>
@@ -53,6 +56,8 @@ namespace AC
         public double MovedX, MovedY; // ...this far from its spot (the last time)
         public long Jumps;            // found somewhere else than the time before
         public double LongestMs;      // the longest it waited for them
+        public double SavedMs;        // smart waits: how much of the wait before it wasn't needed
+        public long Late;             // on the beat grid: steps left out because something before them took too long
         public SeqStat Clone() { return (SeqStat)MemberwiseClone(); }
     }
 
@@ -76,7 +81,7 @@ namespace AC
             sideRows = new int[0];
             var p = new SeqPlayer(job);
             try { p.Run(); }
-            finally { if (Mine) sideRows = new int[0]; }
+            finally { if (Mine) { sideRows = new int[0]; beatNow = null; beatSheet = null; comboNow = null; comboNext = null; } }
         }
 
         /// <summary>One line of play: the rounds, or a part that plays alongside them.</summary>
@@ -88,6 +93,10 @@ namespace AC
             public int Row = -1;                // the row it plays now
             public bool Did;                    // the part that just ended did something
             public bool LeaveRound;             // a color didn't show up: leave out the rest of this round
+            public bool Owes;                   // smart waits: the wait after the last point is still to come (until Next)
+            public bool OnGrid;                 // plays the beat grid: it keeps its beat, whatever holds it up
+            public SeqTrack Combo;              // it's part of this combo
+            public double Paused;               // time it stood still for a combo
         }
 
         /// <summary>
@@ -97,11 +106,11 @@ namespace AC
         /// but one line's waits (and waiting for a color) never hold up another.
         /// Timing: each action gets its time slot (the Click tab's speed plus the point's wait), divided by the speed.
         /// </summary>
-        sealed class SeqPlayer
+        sealed partial class SeqPlayer
         {
             readonly ClickJob job;
             readonly double interval, speed;
-            readonly int settle, hold;
+            int settle, hold, keyHold = 40;               // smaller on a fast beat grid
             readonly Stopwatch sw = Stopwatch.StartNew();
             double lag;                                   // time spent paused: waits go on where they were
             readonly List<SeqTrack> tracks = new List<SeqTrack>();
@@ -129,18 +138,25 @@ namespace AC
                 if (starts.Count + main.Count + ends.Count == 0) return;
                 var first = job.Seq.SelectMany(b => b.Items).FirstOrDefault(i => i.Index >= from);
                 if (!job.Rehearse && first != null && (first.P.Kind == 1 || first.P.Kind == 5)) FocusForKeys(job);
-                macroRelease = () => { for (int i = held.Count - 1; i >= 0; i--) HoldKey(held[i], true); };
-                macroPress = () => { foreach (var g in held) HoldKey(g, false); };
+                if (job.SeqMore.Beat && main.All(b => b.When != 0)) { sides.InsertRange(0, main); main.Clear(); }   // nothing has a place on the grid
+                macroRelease = () =>
+                {
+                    LiftWhere(d => d.Mouse);   // you may move the mouse meanwhile: that press is over
+                    foreach (var d in down) Lift(d);
+                    for (int i = held.Count - 1; i >= 0; i--) HoldKey(held[i], true);
+                };
+                macroPress = () => { foreach (var g in held) HoldKey(g, false); foreach (var d in down) Push(d); };
                 var t = Add(true, x => MainSteps(x));
                 bool ending = false;
                 try
                 {
                     while (running && tracks.Contains(t))
                     {
-                        // whoever is due first (the rounds go first when it's a tie)
-                        var go = t;
-                        foreach (var x in tracks) if (x.Next < go.Next) go = x;
-                        WaitUntil(sw, go.Next + lag);
+                        if (comboNext != null) TakeCombo();
+                        // whoever is due first (the rounds go first when it's a tie). While a combo plays, only the combo
+                        var go = combo ?? t;
+                        foreach (var x in tracks) if (x.Combo == combo && x.Next < go.Next) go = x;
+                        if (!WaitTurn(go.Next + lag)) continue;   // a combo was asked for
                         double was = sw.Elapsed.TotalMilliseconds;
                         if (PauseGate()) { lag += sw.Elapsed.TotalMilliseconds - was; continue; }
                         if (!running) break;
@@ -150,7 +166,9 @@ namespace AC
                             if (!running || ending || ends.Count == 0 || job.SeqTest) break;
                             hasRunFor = hasStopAt = false;
                             UpdateDeadline();
+                            closing = true;
                             foreach (var x in tracks.ToList()) Drop(x);
+                            closing = false;
                             ending = true;
                             t = Add(true, x => EndSteps(x));
                             t.Next = Now;
@@ -162,6 +180,7 @@ namespace AC
                 }
                 finally
                 {
+                    closing = true;
                     foreach (var x in tracks.ToList()) Drop(x);   // this lets go of held keys
                     macroRelease = null;
                     macroPress = null;
@@ -169,9 +188,23 @@ namespace AC
                 }
             }
 
-            SeqTrack Add(bool isMain, Func<SeqTrack, IEnumerable<double>> steps)
+            /// <summary>Waits for a moment on the stopwatch. False if a combo wants to start before it.</summary>
+            bool WaitTurn(double due)
             {
-                var t = new SeqTrack { Main = isMain, Next = isMain ? 0 : Now };
+                while (running && !TimeUp() && !Held())
+                {
+                    if (comboNext != null) return false;
+                    double left = due - sw.Elapsed.TotalMilliseconds;
+                    if (left <= 0) break;
+                    Nap.Toward(left);
+                }
+                return true;
+            }
+
+            /// <summary>by: the line that starts it (what a combo starts is part of the combo).</summary>
+            SeqTrack Add(bool isMain, Func<SeqTrack, IEnumerable<double>> steps, SeqTrack by = null)
+            {
+                var t = new SeqTrack { Main = isMain, Next = isMain ? 0 : Now, Combo = by == null ? null : by.Combo };
                 t.Steps = steps(t).GetEnumerator();
                 tracks.Add(t);
                 return t;
@@ -181,10 +214,14 @@ namespace AC
             {
                 if (!tracks.Remove(t)) return;
                 t.Steps.Dispose();
+                if (t == combo) ComboDone();
                 ShowSides();
             }
 
             void ShowSides() { if (Mine) sideRows = tracks.Where(x => !x.Main && x.Row >= 0).Select(x => x.Row).ToArray(); }
+
+            /// <summary>The time for this line: a combo that held it up doesn't count.</summary>
+            double Own(SeqTrack t) { return Now - t.Paused; }
 
             /// <summary>After an action: books the next slot (a held or slow action starts counting when it ends).</summary>
             void Book(SeqTrack t, double ms, bool fromNow)
@@ -218,12 +255,23 @@ namespace AC
                 if (main.Count > 0 && !endsHere)
                 {
                     foreach (var b in sides) { var side = b; Add(false, x => SideSteps(x, side)); }
-                    foreach (var d in Rounds(t)) yield return d;
+                    if (OnBeat)
+                    {
+                        from = -1;
+                        foreach (var d in Settle(t)) yield return d;
+                        foreach (var d in BeatSteps(t, main.SelectMany(b => b.Items).ToList(), job.SeqMore, true, 0)) yield return d;
+                    }
+                    else foreach (var d in Rounds(t)) yield return d;
                     foreach (var x in tracks.Where(x => !x.Main).ToList()) Drop(x);
                 }
                 if (main.Count == 0 || endsHere) End(EndReason.Limit);   // it did all there was
                 foreach (var d in EndSteps(t)) yield return d;
             }
+
+            bool OnBeat { get { return job.SeqMore.Beat && !job.SeqTest; } }
+
+            /// <summary>Smart waits: a wait that's still to come passes now, as long as it was set.</summary>
+            IEnumerable<double> Settle(SeqTrack t) { if (t.Owes) { t.Owes = false; yield return t.Next; } }
 
             static bool Has(SeqBlock b, int row) { return b.Index == row || b.Items.Any(i => i.Index == row); }
 
@@ -252,6 +300,7 @@ namespace AC
                     if (!played)
                     {
                         // nothing played this round (every N, chance, own clocks): don't spin
+                        foreach (var d in Settle(t)) yield return d;
                         t.Next = Now + Math.Max(1, Math.Max(job.SeqGapMs, interval) / speed);
                         yield return t.Next;
                         t.Next = Now;
@@ -304,10 +353,11 @@ namespace AC
                         if (b.Every > 1 && round % b.Every != 0) continue;
                         if (!Due(b.EverySec, b.LastAt)) continue;
                         if (!Lucky(b.Chance)) continue;
+                        if (b.Group != null && b.Group.ColorMode > 0) foreach (var d in Settle(t)) yield return d;   // the color counts after the wait
                         if (b.Group != null && b.Group.ColorMode > 2 && !Sees(b.Group)) continue;
                     }
                     bool groupPlayed = false, until = b.Until && !job.SeqTest && !job.Rehearse, over = false;
-                    double began = sw.Elapsed.TotalMilliseconds, since = Now, looked = double.MinValue;
+                    double began = sw.Elapsed.TotalMilliseconds, since = Own(t), looked = double.MinValue;
                     bool holds = b.Group != null && b.Group.Holds;
                     try
                     {
@@ -320,9 +370,10 @@ namespace AC
                                 if (!running || t.LeaveRound) break;
                                 if (until && !skipping && Now - looked >= 40)   // reading the screen can take a whole frame
                                 {
+                                    foreach (var d in Settle(t)) yield return d;
                                     looked = Now;
                                     if (Sees(b.Group)) { over = true; break; }
-                                    if (b.Group.ColorWait > 0 && Now - since >= b.Group.ColorWait) { over = true; Missed(t, b.Group.ColorMiss, b.Index); break; }
+                                    if (b.Group.ColorWait > 0 && Own(t) - since >= b.Group.ColorWait) { over = true; Missed(t, b.Group.ColorMiss, b.Index); break; }
                                 }
                                 if (skipping)
                                 {
@@ -337,11 +388,13 @@ namespace AC
                             if (skipping) break;   // the start point is in a later block
                             if (until && !pass && !over && running)
                             {
+                                foreach (var d in Settle(t)) yield return d;
                                 t.Next = Now + Math.Max(15, interval / speed);
                                 yield return t.Next;
                                 t.Next = Now;
                             }
                         }
+                        if (holds) foreach (var d in Settle(t)) yield return d;   // it holds its key through the last wait too
                     }
                     finally
                     {
@@ -350,7 +403,7 @@ namespace AC
                     if (groupPlayed)
                     {
                         b.LastAt = began;
-                        if (b.Index >= 0 && b.Group != null) lock (seqStatLock) { if (Mine && !b.Items[0].Inner) { var s = Stat(b.Index); s.Plays++; s.TimeMs += Now - since; } }
+                        if (b.Index >= 0 && b.Group != null) lock (seqStatLock) { if (Mine && !b.Items[0].Inner) { var s = Stat(b.Index); s.Plays++; s.TimeMs += Own(t) - since; } }
                         if (b.Index >= 0 && b.AfterMs > 0 && running) { Book(t, b.AfterMs, false); yield return t.Next; }
                     }
                 }
@@ -417,19 +470,25 @@ namespace AC
                 {
                     if (!Due(p.EverySec, it.LastAt)) yield break;
                     if ((p.Every > 1 && round % p.Every != 0) || !Lucky(p.Chance)) { Note(it, s => s.Skips++); yield break; }
-                    if (p.ColorMode > 2 && !Sees(p)) { Note(it, s => s.Skips++); yield break; }
+                    if (p.ColorMode > 2)
+                    {
+                        foreach (var d in Settle(t)) yield return d;
+                        if (!Sees(p)) { Note(it, s => s.Skips++); yield break; }
+                    }
                 }
+                if (t.Owes) foreach (var d in Pace(t, it)) yield return d;
+                if (!running) yield break;
                 t.Row = it.Index;
                 if (t.Main) { if (Mine) current = it.Index; } else ShowSides();
-                double began = Now;
+                double began = Own(t);
 
                 // wait for its color first
                 if ((p.ColorMode == 1 || p.ColorMode == 2) && !job.Rehearse)
                 {
                     bool ok;
-                    while (!(ok = Sees(p)) && running && !(p.ColorWait > 0 && Now - began >= p.ColorWait)) yield return Now + 15;
+                    while (!(ok = Sees(p)) && running && !(p.ColorWait > 0 && Own(t) - began >= p.ColorWait)) yield return Now + 15;
                     if (!running) yield break;
-                    double waited = Now - began;
+                    double waited = Own(t) - began;
                     if (waited > 5) t.Next = Now;
                     Note(it, s => { s.WaitedMs += waited; s.LongestMs = Math.Max(s.LongestMs, waited); });
                     if (!ok)
@@ -443,12 +502,12 @@ namespace AC
                 Size off = Size.Empty;
                 if (p.Finds && !job.Rehearse)
                 {
-                    double at0 = Now;
+                    double at0 = Own(t);
                     Point? got = null;
                     if (Look(it) != null)
-                        while (running && (got = FindIt(it)) == null && Now - at0 < p.FindWait) yield return Now + 60;
+                        while (running && (got = FindIt(it)) == null && Own(t) - at0 < p.FindWait) yield return Now + 60;
                     if (!running) yield break;
-                    double waited = Now - at0;
+                    double waited = Own(t) - at0;
                     if (waited > 5) t.Next = Now;
                     Note(it, s => { s.WaitedMs += waited; s.LongestMs = Math.Max(s.LongestMs, waited); });
                     if (got.HasValue)
@@ -459,7 +518,7 @@ namespace AC
                     else
                     {
                         Note(it, s => s.Misses++);
-                        if (p.FindMiss == 0) { Note(it, s => s.TimeMs += Now - began); yield break; }
+                        if (p.FindMiss == 0) { Note(it, s => s.TimeMs += Own(t) - began); yield break; }
                     }
                 }
 
@@ -468,7 +527,7 @@ namespace AC
                 if (p.Kind == 6)
                 {
                     foreach (var d in Nested(t, it, times)) yield return d;
-                    Note(it, s => { if (t.Did) s.Plays++; s.TimeMs += Now - began; });
+                    Note(it, s => { if (t.Did) s.Plays++; s.TimeMs += Own(t) - began; });
                     yield break;
                 }
                 for (int k = 0; k < times && running; k++)
@@ -478,9 +537,10 @@ namespace AC
                     double extra = 0;
                     if (k == times - 1) extra = p.WaitMax > p.ExtraMs ? p.ExtraMs + rng.NextDouble() * (p.WaitMax - p.ExtraMs) : p.ExtraMs;
                     Book(t, Gap(job, interval) + extra, slow || job.HoldClickMs > 0);
-                    yield return t.Next;
+                    if (k == times - 1 && job.SeqMore.Smart && !job.SeqTest && (t.Main || t.Combo != null)) t.Owes = true;   // the next point may not need all of it
+                    else yield return t.Next;
                 }
-                Note(it, s => { s.Plays++; s.TimeMs += Now - began; });
+                Note(it, s => { s.Plays++; s.TimeMs += Own(t) - began; });
                 t.Did = true;
             }
 
@@ -497,7 +557,14 @@ namespace AC
                 {
                     foreach (var d in Blocks(t, first, 1, true)) yield return d;
                     played |= t.Did;
-                    if (rounds.Count > 0) foreach (var b in beside) { var side = b; mine.Add(Add(false, x => SideSteps(x, side))); }
+                    if (rounds.Count > 0) foreach (var b in beside) { var side = b; mine.Add(Add(false, x => SideSteps(x, side), t)); }
+                    if (it.More != null && it.More.Beat && rounds.Count > 0)
+                    {
+                        foreach (var d in Settle(t)) yield return d;
+                        foreach (var d in BeatSteps(t, rounds.SelectMany(b => b.Items).ToList(), it.More, false, times)) yield return d;
+                        played |= t.Did;
+                        rounds.Clear();
+                    }
                     for (int k = 0; k < times && running && rounds.Count > 0; k++)
                     {
                         if (k > 0 && it.SubGap > 0) { Book(t, it.SubGap, false); yield return t.Next; }
@@ -592,8 +659,8 @@ namespace AC
                         TypeText(p.Text ?? "");
                         return true;
                     case 1:   // a key
-                        KeyCombo(p.Vk, p.Mods, p.Style == 2 ? Math.Max(10, Vary(p.HoldMs)) : Vary(40));
-                        if (p.Style == 1 && running) { Thread.Sleep(Math.Max(20, Vary(60))); KeyCombo(p.Vk, p.Mods, Vary(40)); }
+                        KeyCombo(p.Vk, p.Mods, p.Style == 2 ? Math.Max(10, Vary(p.HoldMs)) : Vary(keyHold));
+                        if (p.Style == 1 && running) { Thread.Sleep(Math.Max(20, Vary(60))); KeyCombo(p.Vk, p.Mods, Vary(keyHold)); }
                         return p.Style == 2;
                     case 2:   // a drag
                     {

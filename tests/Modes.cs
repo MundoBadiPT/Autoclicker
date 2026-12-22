@@ -350,11 +350,12 @@ namespace AC
             Same(SeqInsight.Of(run, new Dictionary<int, SeqStat>(), 0).Count, 0, "nothing played: nothing to say");
         }
 
-        /// <summary>which: "run" all of them, "runclick" or "runseq" one half (they can run at the same time).</summary>
+        /// <summary>which: "run" all of them, "runclick", "runseq" or "runbeat" one part (they can run at the same time).</summary>
         static int RealRuns(string which)
         {
-            if (which != "runseq") ClickRuns();
-            if (which != "runclick") SeqRuns();
+            if (which == "run" || which == "runclick") ClickRuns();
+            if (which == "run" || which == "runseq") SeqRuns();
+            if (which == "run" || which == "runbeat") BeatRuns();
             Console.WriteLine(bad == 0 ? "All " + done + " real runs passed" : bad + " of " + done + " real runs failed");
             return bad;
         }

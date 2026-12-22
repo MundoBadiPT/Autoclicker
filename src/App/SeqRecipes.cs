@@ -174,8 +174,9 @@ namespace AC
         static string Times(long n) { return n == 1 ? "once" : n == 2 ? "twice" : n.ToString("#,##0", CultureInfo.CurrentCulture) + " times"; }
 
         /// <summary>The things worth knowing about a run, the most useful first.</summary>
-        public static List<SeqInsight> Of(List<ClickPoint> pts, Dictionary<int, SeqStat> stats, long rounds)
+        public static List<SeqInsight> Of(List<ClickPoint> pts, Dictionary<int, SeqStat> stats, long rounds, SeqMore more = null)
         {
+            bool beat = more != null && more.Beat;
             var l = new List<SeqInsight>();
             var nums = SeqModel.Numbers(pts);
             var got = Enumerable.Range(0, pts.Count).Where(stats.ContainsKey).ToList();
@@ -191,6 +192,8 @@ namespace AC
                            : p.ColorWait > 0 && p.ColorWait < 10000 ? "Give it more than " + SeqModel.Duration(p.ColorWait) + ", or pick the color again." : "Pick the color again.";
                 l.Add(new SeqInsight { Row = i, Text = Name(pts, nums, i) + " " + what + Times(s.Misses) + (tries > s.Misses ? " out of " + tries : "") + ". " + fix });
             }
+            foreach (int i in got.Where(i => beat && stats[i].Late * 20 > stats[i].Plays + stats[i].Late))
+                l.Add(new SeqInsight { Row = i, Text = Name(pts, nums, i) + " came too late " + Times(stats[i].Late) + " out of " + (stats[i].Plays + stats[i].Late) + ", so those steps were left out. A longer step, or fewer points on one step, gives it room." });
             foreach (int i in got)
             {
                 var s = stats[i]; var p = pts[i];
@@ -203,7 +206,8 @@ namespace AC
                 if (p.IsGroup || !SeqModel.Plays(pts, i) || (stats.ContainsKey(i) && (stats[i].Plays > 0 || stats[i].Misses > 0))) continue;
                 int g = SeqModel.GroupOf(pts, i);
                 var by = g >= 0 && pts[g].When > 0 ? pts[g] : p;
-                string why = by.When == 2 ? " It plays at the end, and the run was stopped before that."
+                string why = beat && by.When == 0 && !more.Song.Any(c => Beats.Any(p.Beat, c - 'A', more.Steps)) ? (Beats.Tidy(p.Beat).Length > 0 ? " The song doesn't use the pattern it's in." : " There's nothing on its line of the beat grid.")
+                           : by.When == 2 ? " It plays at the end, and the run was stopped before that."
                            : p.Every > rounds && rounds > 0 ? " It plays every " + p.Every + " rounds, and there were only " + rounds + "."
                            : p.ColorMode > 2 ? " Its color rule never let it." : "";
                 l.Add(new SeqInsight { Row = i, Text = Name(pts, nums, i) + " never played." + why });
@@ -211,7 +215,7 @@ namespace AC
             // the time: only what plays in its turn (what's alongside doesn't make a round longer)
             var turn = got.Where(i => !pts[i].IsGroup && When(pts, i) == 0 && stats[i].TimeMs > 0).ToList();
             double all = turn.Sum(i => stats[i].TimeMs);
-            if (turn.Count > 2 && all > 0)
+            if (turn.Count > 2 && all > 0 && !beat)
             {
                 int top = turn.OrderByDescending(i => stats[i].TimeMs).First();
                 double share = stats[top].TimeMs / all, wait = stats[top].WaitedMs;
@@ -223,6 +227,12 @@ namespace AC
                 var s = stats[i]; var p = pts[i];
                 if (p.IsGroup || s.Misses > 0 || s.Plays < 3 || s.LongestMs < 1 || !(p.ColorMode == 1 || p.ColorMode == 2) || p.ColorWait <= 0 || s.LongestMs < p.ColorWait * 0.7) continue;
                 l.Add(new SeqInsight { Row = i, Text = Name(pts, nums, i) + " once waited " + SeqModel.Duration(s.LongestMs) + " for its color, close to its limit of " + SeqModel.Duration(p.ColorWait) + ". A bit more time makes it safe." });
+            }
+            if (more != null && more.Smart && !beat)
+            {
+                double saved = stats.Values.Sum(s => s.SavedMs);
+                if (saved >= 500) l.Add(new SeqInsight { Row = got.OrderByDescending(i => stats[i].SavedMs).First(), Text = "Going on as soon as the next button showed saved " + SeqModel.Duration(saved) + " of waiting in this run. " + Name(pts, nums, got.OrderByDescending(i => stats[i].SavedMs).First()) + " gained the most." });
+                else if (rounds > 1) l.Add(new SeqInsight { Text = "The smart waits saved no time: the next button was already there after each click, or your waits are short already." });
             }
             return l;
         }
