@@ -561,6 +561,7 @@ namespace AC
             {
                 var a = visits[v];
                 int from = a[0], leave;
+                string onto = null;
                 bool last = v == visits.Count - 1;
                 if (last) leave = evs.Count;
                 else
@@ -586,6 +587,7 @@ namespace AC
                         if (first < leave && trip.Steps.Count == 1 && (trip.Steps[0].Kind == StepKind.Click || trip.Steps[0].Kind == StepKind.Press))
                         {
                             int took = evs[leave].T - evs[first].T;
+                            if (Enumerable.Range(first, leave - first + 1).Count(k => starts(evs[k])) >= 3) onto = trip.To;   // like a fight: getting there is what you do here
                             Take(evs, used, first, evs[leave].T);   // they belong to the way, not to what you do there
                             trip.Steps = UntilAt(trip.To, trip.Steps[0], gap, took);
                             trip.Again = true;
@@ -603,6 +605,7 @@ namespace AC
                     if (leave < 0) leave = evs.Count;
                 }
                 var job = MacroRecorder.Compile(Take(evs, used, evs.FindIndex(e => e.T >= from), leave < evs.Count ? evs[leave].T - 1 : int.MaxValue));
+                if (onto != null) job.Add(new MacroStep { Kind = StepKind.Call, X = GoCall, Text = onto, Ms = GoLimit });
                 if (job.Count > 0) res.Jobs[names[v]] = job;
             }
             return res;

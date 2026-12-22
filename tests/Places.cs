@@ -137,7 +137,7 @@ namespace AC
             for (int t = 0; t <= 5000; t += 100) seen.Add(new Places.Seen { T = t, Name = t <= 2300 ? "Fight" : t < 2700 ? null : "Win" });
             l = Places.Learn(evs, seen);
             Same(MacroScript.ToText(l.Ways[0].Steps).Replace("\r\n", "; "), "until at \"Win\" limit 8000ms; press B; wait 300ms; end; ".Replace("; press", ";     press").Replace("; wait", ";     wait"), "a way that takes a few tries");
-            Same(l.Jobs.Count + " " + l.Jobs["Fight"].Count(s => s.Kind == StepKind.Press), "1 1", "the tries aren't what you do on the place");
+            Same(l.Jobs.Count + " " + l.Jobs["Fight"].Count(s => s.Kind == StepKind.Press) + " " + l.Jobs["Fight"].Last().Text, "1 1 Win", "the tries aren't what you do on the place, getting to the next one is");
             var tight = st.Take(1).ToList();
             foreach (var n in new[] { "Menu", "Shop" }) tight.AddRange(Places.NewPlace(n, "yes"));
             Ok(Places.Merge(tight, l, 6).Contains("didn't fit"), "it says when the macro is full");
