@@ -376,7 +376,7 @@ namespace AC
         readonly System.Windows.Forms.Timer ui = new System.Windows.Forms.Timer { Interval = 33 };
         readonly System.Windows.Forms.Timer clearTimer = new System.Windows.Forms.Timer { Interval = 3000 };
         readonly System.Windows.Forms.Timer showTimer = new System.Windows.Forms.Timer { Interval = 170 };
-        bool prevF6, prevF7, prevF8, wasRunning, everRan, clearArmed;
+        bool prevF6, prevF7, prevF8, wasRunning, endHandled, everRan, clearArmed;
         EndReason lastEnd = EndReason.User;
         int[] litSides = new int[0];      // rows playing alongside, lit in the lists
         int unitNow, lastActive = -1, showIdx, flashUntil, lastTray;
@@ -6027,8 +6027,10 @@ namespace AC
             if (running && fnd > lastFinds) { if (cfg.SoundFound) PlaySound(sndFound); }
             lastFinds = fnd;
 
-            if (wasRunning && !running)
+            if (running) endHandled = false;
+            if (wasRunning && !running && !endHandled)
             {
+                endHandled = true;   // Flash runs Tick again: without this a message in here would never stop coming back
                 StartTouchWatch(false);
                 if (importAfterRun) { importAfterRun = false; BeginInvoke(new Action(ProcessImports)); }
                 if (deferredSetup != null && !deferredOnClose) BeginInvoke(new Action(InstallDeferred));
