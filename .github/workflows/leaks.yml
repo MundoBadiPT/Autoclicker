@@ -2,53 +2,29 @@ name: Windows leaks (temporary)
 on: { push: { branches: [test/leaks-win] } }
 permissions: { contents: read }
 jobs:
-  t:
+  exit:
     runs-on: windows-latest
     timeout-minutes: 8
     strategy:
       fail-fast: false
-      matrix: { part: [site] }
+      matrix: { app: [app-2, app-fix], n: [1, 2] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           cd bin
-          mkdir shots | Out-Null
-          (New-Object -ComObject Shell.Application).MinimizeAll()
-          .\checks.exe looks ${{ matrix.part }}
-          "exit code $LASTEXITCODE"
-          Get-ChildItem "Autoclicker Data\Logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 12 }
-          Add-Type -AssemblyName System.Drawing
-          $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
-          $p = New-Object System.Drawing.Imaging.EncoderParameters 1
-          $p.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]95)
-          Get-ChildItem shots\*.png | ForEach-Object {
-            $b = [System.Drawing.Image]::FromFile($_.FullName); $m = New-Object System.IO.MemoryStream; $b.Save($m, $enc, $p); $b.Dispose()
-            "PICTURE " + $_.BaseName
-            $t = [Convert]::ToBase64String($m.ToArray()); for ($i = 0; $i -lt $t.Length; $i += 3000) { "P|" + $t.Substring($i, [Math]::Min(3000, $t.Length - $i)) }
+          $end = (Get-Date).AddSeconds(100); $codes = @{}; $n = 0
+          while ((Get-Date) -lt $end) {
+            $d = "$env:RUNNER_TEMP\x"; Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory "$d\Autoclicker Data" -Force | Out-Null
+            Copy-Item "${{ matrix.app }}.exe" "$d\Autoclicker.exe"
+            "mode=4`nopenTab=$($n % 8)`ntours=255`ntutorialSeen=1`nupdateEvery=3`nbackground=0`nrecordMouse=1`nlastVersion=9.9.9" | Set-Content "$d\Autoclicker Data\settings.ini"
+            $p = Start-Process "$d\Autoclicker.exe" -PassThru; $null = $p.Handle
+            Start-Sleep -Milliseconds 1800
+            $null = $p.CloseMainWindow()
+            if (-not $p.WaitForExit(8000)) { $c = 'stayed open'; $p.Kill(); $p.WaitForExit() } else { $c = "$($p.ExitCode)" }
+            $codes[$c] = 1 + $codes[$c]; $n++
           }
-  exit:
-    runs-on: windows-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - shell: pwsh
-        run: |
-          cd bin
-          Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public class W { public delegate bool E(IntPtr h, IntPtr l); [DllImport("user32.dll")] public static extern bool EnumWindows(E e, IntPtr l); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out int p); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder b, int n); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder b, int n); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b); public static string List(int pid) { var s = new StringBuilder(); EnumWindows((h, l) => { int p; GetWindowThreadProcessId(h, out p); if (p == pid) { var b = new StringBuilder(200); var c = new StringBuilder(200); GetWindowText(h, b, 200); GetClassName(h, c, 200); s.AppendLine("  " + h + " visible " + IsWindowVisible(h) + " [" + b + "] " + c); } return true; }, IntPtr.Zero); return s.ToString(); } }'
-          $d = "$env:RUNNER_TEMP\x"
-          New-Item -ItemType Directory "$d\Autoclicker Data" -Force | Out-Null
-          Copy-Item app-2.exe "$d\Autoclicker.exe"
-          "mode=4`nopenTab=1`ntours=255`ntutorialSeen=1`nupdateEvery=3`nbackground=0`nrecordMouse=1" | Set-Content "$d\Autoclicker Data\settings.ini"
-          $p = Start-Process "$d\Autoclicker.exe" -PassThru; $null = $p.Handle
-          Start-Sleep 4
           "GDI windows"
-          "main $($p.MainWindowHandle) [$($p.MainWindowTitle)]"
-          [W]::List($p.Id)
-          "close said $($p.CloseMainWindow())"
-          Start-Sleep 3
-          "gone $($p.HasExited)"
-          [W]::List($p.Id)
-          Get-Content "$d\Autoclicker Data\settings.ini" | Select-String "^background|^onTop"
-          Get-ChildItem "$d\Autoclicker Data\Logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 12 }
-          if (-not $p.HasExited) { $p.Kill() }
+          "RESULT ${{ matrix.app }}: $n times opened and closed"
+          $codes.GetEnumerator() | ForEach-Object { "  exit code $($_.Key): $($_.Value) times" }
