@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { part: ["pictures of a run", "try 0", "try 1", "try 2", "try 3", "try 4", "at"] }
+      matrix: { part: ["try none.", "try film.", "try chart.", "try screen.", "try chart+screen.", "try film+chart.", "try film+screen.", "try playonly", "try noplay"] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
