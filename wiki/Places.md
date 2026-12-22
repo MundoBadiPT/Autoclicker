@@ -13,6 +13,8 @@ Think of it like a map app: you say where you want to be, and it works out the r
 5. Press **Finish**. The map shows every screen and the ways between them.
 6. Click a place and pick **Rename**, so "Screen 1" becomes "Menu".
 
+**Clicked the same thing a few times to get there?** Like hitting an enemy until you win. It learns "keep clicking until you're there", so it also works when it takes more or fewer hits.
+
 Teach again any time. New ways are added, and ones you do in a better way are updated.
 
 ## Use it in a macro

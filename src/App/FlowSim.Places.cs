@@ -138,8 +138,7 @@ namespace AC
                     if (here == w.To) { var st = StatOf(m, w); st.Ok++; st.Ms += Now - v.WayMs; Note(w.Row, "arrived"); }
                     else
                     {
-                        double wait = here >= 0 && here != w.From ? 400
-                                    : w.ByItself ? Math.Max(c.St[w.Row].Ms, Places.GoLimit) : c.St[w.Row].Ms > 0 ? c.St[w.Row].Ms : Places.ArriveMs;
+                        double wait = here >= 0 && here != w.From ? 400 : Places.Patience(w, c.St[w.Row].Ms, StatOf(m, w));
                         if (v.Failed) wait = Math.Min(wait, 1500);
                         Now = Math.Min(stop, Now + wait);
                         if (here != goal && Now >= stop) return NavFail(i);
