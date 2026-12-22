@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only in the APK from GitHub: the updater and the Gallery. The Google Play version never goes online. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Only for updates and the Gallery: check GitHub for a new version, download it and hand it to Android's installer. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <receiver
+            android:name="com.mundobadipt.autoclicker.Updater$Result"
+            android:exported="false" />
+    </application>
+</manifest>

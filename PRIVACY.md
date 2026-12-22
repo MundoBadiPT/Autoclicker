@@ -3,6 +3,20 @@
 Autoclicker by MundoBadi collects no personal data. It has no accounts, no ads, no analytics and no tracking.
 Your settings, macros, pictures and logs stay on your PC (or your phone, for the Android app).
 
+## The Android app and Accessibility
+
+Android only lets an app tap in other apps through its accessibility service, so you have to turn that on for Autoclicker.
+With it, Autoclicker taps and swipes where you told it to, shows its floating panel, and notices the Volume Down button so
+that it can stop. While you pick a spot or record, it notes where you touch, to save it in your setup. While you capture a picture, or while a run looks for one of your pictures, it takes screenshots: they are
+compared on your phone and thrown away. Only the small picture you cut out yourself is kept, on your phone. It doesn't read
+what you type. Nothing it sees through Accessibility is collected, sent or shared.
+
+**The Google Play version never goes online:** it doesn't have Android's internet permission. Google Play updates it, and it
+has no Gallery. The rest of this page is about the Windows app and the Android app from GitHub.
+
+If Android's own backup is on, Android saves your Autoclicker settings, macros and pictures in your Google account, like it
+does for other apps. We can't see that backup. To delete everything Autoclicker keeps, uninstall it or clear its storage.
+
 ## When it goes online
 
 1. **Update check** (GitHub download only): it asks GitHub (api.github.com) whether a newer version exists.

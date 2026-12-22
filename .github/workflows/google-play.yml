@@ -1,0 +1,80 @@
+name: Google Play
+
+# Builds the bundle for Google Play, checks that it keeps Google's rules, films the consent screen and takes the store
+# pictures on an Android 16 emulator. See GOOGLE_PLAY.md.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['android/**', '.github/scripts/play_store.py', '.github/scripts/android_device.py', '.github/workflows/google-play.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: google-play-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  play:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the bundle (not signed) and an APK to test
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon -Punsigned bundlePlayRelease
+          mkdir -p ../play-out
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab ../play-out/Autoclicker-Google-Play-unsigned.aab
+          ./gradlew --no-daemon assemblePlayRelease
+          cp app/build/outputs/apk/play/release/app-play-release.apk ../play.apk
+          bash tests/target/build.sh "$GITHUB_WORKSPACE/TapTarget.apk"
+
+      - name: Check Google's rules (nothing that goes online or installs apps, Android 16)
+        run: |
+          AAPT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/aapt2"
+          "$AAPT" dump badging play.apk | grep -E "^package|sdkVersion|targetSdkVersion|uses-permission"
+          "$AAPT" dump badging play.apk | grep -Eq "^targetSdkVersion:'(3[6-9]|[4-9][0-9])'" || { echo "::error::The Google Play version must target Android 16"; exit 1; }
+          if "$AAPT" dump permissions play.apk | grep -E "INTERNET|REQUEST_INSTALL_PACKAGES"; then echo "::error::The Google Play version may not have these permissions"; exit 1; fi
+          mkdir dex && unzip -q play.apk 'classes*.dex' -d dex
+          if strings dex/*.dex | grep -E "api\.github\.com|raw\.githubusercontent|PackageInstaller|HttpURLConnection"; then echo "::error::The updater or the Gallery is in the Google Play version"; exit 1; fi
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          APP: com.mundobadi.autoclicker
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: false
+          script: |
+            adb install -r play.apk
+            adb install -r TapTarget.apk
+            python3 -m pip install -q --break-system-packages pillow
+            python3 .github/scripts/play_store.py
+
+      # On the "Android test build" pre-release, next to the test APK
+      - name: Put the files where they can be downloaded
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la play-out
+          (cd play-out && zip -qr ../google-play-files.zip .)
+          TAG=android-test-build
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Android test build (not a release)" --notes "Test builds of the Android app from branches. Not a release."
+          gh release upload "$TAG" google-play-files.zip --clobber

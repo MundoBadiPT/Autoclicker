@@ -2,134 +2,8 @@
 """Real taps on an emulator: runs Click and Sequence mode over a test app that logs every touch it gets.
 Used by android_smoke.sh (which installs Pillow for it). The emulator needs root (the google_apis images have it)."""
 import json, os, re, subprocess, sys, time
-from xml.sax.saxutils import escape, unescape
-
-P = 'com.mundobadipt.autoclicker'
-D = '/data/data/' + P
-failed = []
-
-
-def adb(*a, ok=True):
-    r = subprocess.run(['adb', *a], capture_output=True, text=True)
-    if ok and r.returncode: print('adb', *a, '->', r.stderr.strip())
-    return r.stdout.replace('\r', '')
-
-
-def sh(cmd): return adb('shell', cmd)
-
-
-def check(ok, what):
-    print(('ok   ' if ok else 'FAIL ') + what)
-    if not ok: failed.append(what)
-
-
-W, H = map(int, re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1])
-DPI = int(re.findall(r'\d+', sh('wm density'))[-1])
-
-
-def cpu_ms():
-    pid = sh('pidof ' + P).strip()
-    f = sh('cat /proc/%s/stat' % pid).rsplit(')', 1)[1].split()
-    return (int(f[11]) + int(f[12])) * 10
-
-
-def input_device(has):
-    """The input device that has this, and the text getevent prints about it. Newer emulators have one touch
-    device for every screen: the one ending in _1 belongs to the main screen."""
-    found = [d for d in sh('getevent -pl').split('add device')[1:] if has in d]
-    found.sort(key=lambda d: 'multi_touch_1"' not in d)
-    if found: return re.search(r'/dev/input/event\d+', found[0])[0], found[0]
-    print('no input device with ' + has); return None, ''
-
-
-def volume_down():
-    dev, _ = input_device('KEY_VOLUMEDOWN')
-    if dev: sh(' ; '.join('sendevent %s %s' % (dev, e) for e in ('1 114 1', '0 0 0', '1 114 0', '0 0 0')))
-
-
-def finger(x, y):
-    dev, d = input_device('ABS_MT_POSITION_X')
-    if not dev: return
-    top = [int(re.search(a + r'.*max (\d+)', d)[1]) for a in ('ABS_MT_POSITION_X', 'ABS_MT_POSITION_Y')]
-    down = ['3 47 0', '3 57 7', '3 53 %d' % (x * top[0] // W), '3 54 %d' % (y * top[1] // H), '3 58 50'] + ['1 330 1'] * ('BTN_TOUCH' in d) + ['0 0 0']
-    up = ['3 47 0', '3 57 4294967295'] + ['1 330 0'] * ('BTN_TOUCH' in d) + ['0 0 0']
-    sh(' ; '.join('sendevent %s %s' % (dev, e) for e in down) + ' ; sleep 0.15 ; ' + ' ; '.join('sendevent %s %s' % (dev, e) for e in up))
-
-
-def focus(): return ' '.join(l for l in sh('dumpsys window').splitlines() if 'mCurrentFocus' in l)
-
-
-def uptime(): return int(float(sh('cat /proc/uptime').split()[0]) * 1000)
-
-
-def bound(): return 'Service[label=Autoclicker' in sh('dumpsys accessibility')
-
-
-def wait_for(ready, secs=20):
-    end = time.time() + secs
-    while time.time() < end:
-        if ready(): return True
-        time.sleep(0.5)
-    return False
-
-
-def got_taps():
-    return [tuple(map(int, l.split('tap ')[1].split())) for l in adb('logcat', '-d', '-s', 'TapTarget').splitlines() if ' tap ' in l]
-
-
-def show_target(button=False):
-    sh('am force-stop com.mundobadipt.target')
-    sh('am start -W -n com.mundobadipt.target/.Target --ez button ' + str(button).lower())
-
-
-def service_on():
-    for _ in range(3):   # Android sometimes needs a second try to start a service that was just stopped
-        sh("settings put secure enabled_accessibility_services '\"\"'")
-        wait_for(lambda: not bound(), 5)
-        time.sleep(1)
-        sh('settings put secure enabled_accessibility_services %s/%s.ClickService' % (P, P))
-        sh('settings put secure accessibility_enabled 1')
-        if wait_for(bound, 10): return
-    print('     The accessibility service did not start')
-
-
-def run(secs, button=False, **data):
-    """Starts the app with these settings, presses Start over the test app, and returns the taps it got.
-    button: the test app shows a button that moves each time it's tapped."""
-    sh('am force-stop ' + P)
-    # Android switches the accessibility service off when it hears about the force-stop. A slow emulator can hear it
-    # seconds later, in the middle of the run.
-    sh('timeout 20 am wait-for-broadcast-idle')
-    base = {'startDelay': 0, 'autoUpdate': False, 'seenIntro': True, 'showSpots': True, 'clickX': W // 2, 'clickY': H // 2,
-            'panelX': 0, 'panelY': H // 5}
-    base.update(data)
-    with open('prefs.xml', 'w') as f:
-        f.write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n<string name=\"data\">" + escape(json.dumps(base)) + '</string>\n</map>\n')
-    owner = sh('stat -c %u:%g ' + D).strip()
-    sh('mkdir -p %s/shared_prefs' % D)
-    adb('push', 'prefs.xml', D + '/shared_prefs/autoclicker.xml')
-    sh('chown -R %s %s/shared_prefs; restorecon -R %s' % (owner, D, D))
-    service_on()
-    show_target(button)
-    wait_for(lambda: 'com.mundobadipt.target' in focus())
-    sh('am start -W -n %s/.MainActivity' % P)
-    wait_for(lambda: P in focus())
-    time.sleep(1.5)   # until it's drawn
-    # The Start button. Starting a run hides the app; right after an install, a slow emulator may still show the app's
-    # start picture, and then the press is lost.
-    for again in range(3):
-        since = uptime()
-        sh('input tap %d %d' % (W // 2, H - 120 * DPI // 160))
-        if wait_for(lambda: P + '/' not in focus(), 4): break
-        print('     Start did nothing yet (%s, service %s)' % (focus().strip(), 'on' if bound() else 'off'))
-        if not bound(): service_on()
-    time.sleep(1)
-    c = cpu_ms()
-    time.sleep(max(0, secs - 1))
-    used = (cpu_ms() - c) / max(1, secs - 1) / 10
-    time.sleep(2)
-    taps = [t for t in got_taps() if t[0] > since]
-    return taps, used
+from xml.sax.saxutils import unescape
+from android_device import *
 
 
 def speed(name, taps, used, want):
@@ -230,13 +104,9 @@ if not os.environ.get('ONLY_MEASURE'):
     sh('am force-stop ' + P); sh('timeout 20 am wait-for-broadcast-idle')
     prefs = json.loads(unescape(re.search(r'<string name="data">(.*?)</string>', sh('cat %s/shared_prefs/autoclicker.xml' % D), re.S)[1], {'&quot;': '"'}))
     prefs['startDelay'] = 1
-    with open('prefs.xml', 'w') as f:
-        f.write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n<string name=\"data\">" + escape(json.dumps(prefs)) + '</string>\n</map>\n')
-    owner = sh('stat -c %u:%g ' + D).strip()
-    adb('push', 'prefs.xml', D + '/shared_prefs/autoclicker.xml')
-    sh('chown -R %s %s/shared_prefs; restorecon -R %s' % (owner, D, D))
+    settings(prefs)
     service_on(); show_target()
-    sh('am start -W -n %s/.MainActivity' % P)
+    sh('am start -W -n %s/%s.MainActivity' % (P, C))
     wait_for(lambda: P in focus()); time.sleep(2)
     dev, _ = input_device('KEY_VOLUMEDOWN')
     sh('input tap %d %d; sleep 1.15; %s' % (W // 2, H - 120 * DPI // 160, ' ; '.join('sendevent %s %s' % (dev, e) for e in ('1 114 1', '0 0 0', '1 114 0', '0 0 0'))))
@@ -257,7 +127,7 @@ if not os.environ.get('ONLY_MEASURE'):
     def rounds(n):
         for i in range(n): sh('input tap %d %d; sleep 0.%d; input tap %d %d; sleep 0.2' % (*play, 6 + i % 3, *play))   # stops at every moment of a look
     def turns(n):
-        sh('settings put system accelerometer_rotation 0; am start -W -n %s/.MainActivity' % P)
+        sh('settings put system accelerometer_rotation 0; am start -W -n %s/%s.MainActivity' % (P, C))
         for i in range(n): sh('settings put system user_rotation %d; sleep 1' % (1 - i % 2))
         sh('settings put system user_rotation 0; input keyevent KEYCODE_HOME; sleep 1')
     volume_down(); rounds(8); volume_down(); turns(4)

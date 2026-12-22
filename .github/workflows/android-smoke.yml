@@ -13,7 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 28]
+        include:
+          - { api: 34, version: github, app: com.mundobadipt.autoclicker }
+          - { api: 28, version: github, app: com.mundobadipt.autoclicker }
+          - { api: 36, version: play, app: com.mundobadi.autoclicker }
+    env:
+      APP: ${{ matrix.app }}
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -29,8 +34,8 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk ../Autoclicker-Android.apk
+          ./gradlew --no-daemon assemble${{ matrix.version == 'play' && 'Play' || 'Github' }}Release
+          cp app/build/outputs/apk/${{ matrix.version }}/release/app-${{ matrix.version }}-release.apk ../Autoclicker-Android.apk
       - name: Check where and when it taps, and build the app to tap on
         working-directory: android
         run: |
