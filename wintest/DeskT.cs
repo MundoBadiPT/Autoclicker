@@ -1,7 +1,7 @@
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.Linq; using System.Reflection; using System.Runtime.InteropServices; using System.Text; using System.Threading; using System.Windows.Forms;
 namespace AC {
 static class DeskT {
-  delegate IntPtr Hook(int n, IntPtr w, IntPtr l);
+  delegate bool Each(IntPtr h, IntPtr l); delegate IntPtr Hook(int n, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, Hook h, IntPtr m, uint t);
   [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr k, int n, IntPtr w, IntPtr l);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
@@ -19,6 +19,9 @@ static class DeskT {
   static Process Open(string t) { var p = Process.Start(new ProcessStartInfo(me, "win " + t) { UseShellExecute = false, CreateNoWindow = true }); Thread.Sleep(500); p.Refresh(); for (int i = 0; i < 50 && p.MainWindowHandle == IntPtr.Zero; i++) { Thread.Sleep(50); p.Refresh(); } Show(p); return p; }
   static void Show(Process p) { keybd_event(0x12, 0, 0, IntPtr.Zero); ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); keybd_event(0x12, 0, 2, IntPtr.Zero); SetCursorPos(X, Y); Thread.Sleep(900); }
   static void Desktop() { var t = Type.GetTypeFromProgID("Shell.Application"); t.InvokeMember("MinimizeAll", BindingFlags.InvokeMethod, null, Activator.CreateInstance(t), null); SetCursorPos(X, Y); Thread.Sleep(1800); }
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each f, IntPtr l);
+  static string Title(Process p) { p.Refresh(); var r = new List<string>(); EnumChildWindows(p.MainWindowHandle, (h, l) => { var t = new StringBuilder(200); GetWindowText(h, t, 200); var x = t.ToString(); if (x.Contains("aused") || x.Contains("tart") || x.Contains("top")) r.Add(x); return true; }, IntPtr.Zero); return p.MainWindowTitle + ": " + string.Join(" / ", r.Take(8)); }
+  static void Shot() { using (var b = new Bitmap(Screen.PrimaryScreen.Bounds.Width, Screen.PrimaryScreen.Bounds.Height)) using (var g = Graphics.FromImage(b)) using (var m = new MemoryStream()) { g.CopyFromScreen(0, 0, 0, 0, b.Size); b.Save(m, System.Drawing.Imaging.ImageFormat.Jpeg); Console.WriteLine("SHOT " + Convert.ToBase64String(m.ToArray())); } }
   static int Count(string what, int want) { Thread.Sleep(300); clicks = 0; Thread.Sleep(2500); int n = clicks; bool ok = want < 0 || (want == 0 ? n == 0 : n >= 5);
     if (!ok) bad++; Console.WriteLine((want < 0 ? "SEEN " : ok ? "ok   " : "FAIL ") + what.PadRight(34) + n + " clicks in 2.5 s, in front: " + Front()); return n; }
   static void Run(string exe, int mode, string kind) {
@@ -28,10 +31,11 @@ static class DeskT {
     s.Points.Clear(); s.Points.Add(new ClickPoint { X = X, Y = Y, ExtraMs = 60 }); s.Save();
     var ini = Path.Combine(AppInfo.DataDir, "settings.ini"); var drop = new[] { "tutorialSeen=", "inviteSeen=", "tours=", "startDelay=", "pauseAway=", "stopGameClosed=", "onlyInFront=", "stopWithWindow=" };
     var l = File.ReadAllLines(ini).Where(x => !drop.Any(d => x.TrimStart('\uFEFF').StartsWith(d))).ToList(); l.AddRange(new[] { "startDelay=0", "tutorialSeen=1", "inviteSeen=1", "tours=255", "pauseAway=1", "stopGameClosed=1" });   // what 1.55.0 saved for everybody
-    if (kind == "optin") l.AddRange(new[] { "onlyInFront=1", "stopWithWindow=1" });
+    if (kind == "optin" || kind == "desk") l.AddRange(new[] { "onlyInFront=1", "stopWithWindow=1" });
     File.WriteAllLines(ini, l, new UTF8Encoding(true));
     var app = Process.Start(exe); Thread.Sleep(5000);
     int on = kind == "old" ? -1 : 1, away = kind == "old" ? -1 : kind == "optin" ? 0 : 1;
+    if (kind == "desk") { Desktop(); Key(0x75); for (int i = 0; i < 5; i++) { Thread.Sleep(700); Console.WriteLine("SEEN state " + Title(app)); } Count("a first run on the desktop", -1); Shot(); var q = Open("GameQ"); Count("then a window", -1); q.Kill(); Desktop(); Count("desktop again", -1); Key(0x75); app.Kill(); goto logs; }
     var a = Open("GameA"); Key(0x75); Thread.Sleep(3500);
     Count("the first window", on == -1 ? 1 : on);
     Desktop(); Count("the desktop", away);
@@ -39,10 +43,11 @@ static class DeskT {
     Show(a); Count("the first window again", on);
     Show(b); Thread.Sleep(200); a.Kill(); a.WaitForExit(); Thread.Sleep(900); int n = Count("the first window was closed", away);
     if (n > 0) Key(0x75); Thread.Sleep(800); Count("after pressing Stop", 0);
-    b.Kill(); Desktop(); Key(0x75); Thread.Sleep(3500); Count("started on the desktop", kind == "optin" ? -1 : on);
+    b.Kill(); Desktop(); Key(0x75); Thread.Sleep(3500); Count("started on the desktop", kind == "optin" ? -1 : on); if (kind != "new") { Shot(); Console.WriteLine("SEEN state " + Title(app)); }
     b = Open("OtherC"); Count("then a window opens", away); b.Kill(); Thread.Sleep(900); Count("and closes", kind == "optin" ? -1 : away);
     if (app.HasExited) { bad++; Console.WriteLine("FAIL the app closed itself"); } else app.Kill();
-    foreach (var f in Directory.GetFiles(Path.Combine(AppInfo.DataDir, "Logs"))) foreach (var x in File.ReadAllLines(f)) if (x.Contains("ERROR") || x.Contains("Run ended") || x.Contains("Stopped")) Console.WriteLine("log  " + x);
+    logs:
+    foreach (var f in Directory.GetFiles(Path.Combine(AppInfo.DataDir, "Logs"))) foreach (var x in File.ReadAllLines(f)) if (kind != "new" || x.Contains("ERROR") || x.Contains("Run ended") || x.Contains("Stopped")) Console.WriteLine("log  " + x);
   }
   [STAThread] static int Main(string[] a) {
     SetProcessDPIAware(); me = Assembly.GetExecutingAssembly().Location;

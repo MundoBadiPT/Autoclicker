@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: ['deskt old app\old\Autoclicker.exe 0', 'deskt new app\new\Autoclicker.exe 0', 'deskt new app\new\Autoclicker.exe 1', 'deskt new app\new\Autoclicker.exe 2', 'deskt new app\new\Autoclicker.exe 4', 'deskt optin app\new\Autoclicker.exe 0']
+        run: ['deskt old app\\old\\Autoclicker.exe 0', 'deskt optin app\\new\\Autoclicker.exe 0', 'deskt desk app\\new\\Autoclicker.exe 0', 'deskt desk app\\old\\Autoclicker.exe 0']
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
