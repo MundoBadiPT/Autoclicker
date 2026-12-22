@@ -232,6 +232,7 @@ if not os.environ.get('ONLY_MEASURE'):
 
     # Nothing may stay behind: many runs and turned screens, then the memory again
     def held():
+        volume_down()   # a tap that a slow phone missed would leave a run (and its spots) on
         sh('kill -10 $(pidof %s)' % P); time.sleep(2)   # has Android clean up the app's memory
         m = sh('dumpsys meminfo ' + P)
         num = lambda what: int((re.search(what + r':?\s+(\d+)', m) or [0, 0])[1])
@@ -251,6 +252,7 @@ if not os.environ.get('ONLY_MEASURE'):
     a = held(); rounds(30); turns(10); b = held()
     print('     before 30 runs and 10 turns: %s\n     after: %s' % (a, b))
     check(b['MB'] - a['MB'] < 12, 'memory stays the same: %+.1f MB' % (b['MB'] - a['MB']))
+    if b['windows'] > a['windows']: print(sh("dumpsys window windows | grep -A3 'Window{.*%s'" % P))
     check(b['windows'] <= a['windows'] and b['screens'] <= max(1, a['screens']), 'no windows or screens stay behind')
 crash = adb('logcat', '-d', '-b', 'crash')
 if 'Process: ' + P in crash: print(crash); failed.append('crash')
