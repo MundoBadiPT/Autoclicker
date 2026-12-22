@@ -2,51 +2,44 @@ name: Windows leaks (temporary)
 on: { push: { branches: [test/leaks-win] } }
 permissions: { contents: read }
 jobs:
-  t:
+  old:
     runs-on: windows-latest
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { part: ["pictures of a run", "start and stop from", "rewind with"] }
+      matrix: { exe: [checks-fix, checks], n: [1, 2, 3] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           cd bin
           (New-Object -ComObject Shell.Application).MinimizeAll()
-          .\checks.exe leaks "${{ matrix.part }}"
-          "exit code $LASTEXITCODE"
-          exit $LASTEXITCODE
-  close:
+          $end = (Get-Date).AddMinutes(3); $bad = 0; $runs = 0
+          while ((Get-Date) -lt $end) {
+            $o = & ".\${{ matrix.exe }}.exe" leaks menu; $c = $LASTEXITCODE; $runs++
+            if ($c -ne 0) { $bad++; "FAILED: exit code $c after $runs" }
+          }
+          "RESULT $runs runs, $bad bad"
+  debug:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { part: [tab, menu, tab, menu], n: [1, 2, 3] }
+      matrix: { n: [1, 2, 3, 4] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           cd bin
           (New-Object -ComObject Shell.Application).MinimizeAll()
-          $k = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\checks.exe"
-          New-Item $k -Force | Out-Null
-          New-ItemProperty $k -Name DumpFolder -Value C:\dumps -PropertyType ExpandString | Out-Null
-          New-ItemProperty $k -Name DumpType -Value 2 -PropertyType DWord | Out-Null
-          mkdir C:\dumps -Force | Out-Null
-          $end = (Get-Date).AddMinutes(6); $bad = 0; $runs = 0
-          while ((Get-Date) -lt $end -and $bad -eq 0) {
-            $o = .\checks.exe leaks ${{ matrix.part }}; $c = $LASTEXITCODE; $runs++
-            if ($c -ne 0) { $bad++; "FAILED: exit code $c after $runs"; $o | Select-Object -Last 4 }
+          $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+          $sym = "srv*C:\sym*https://msdl.microsoft.com/download/symbols"
+          $end = (Get-Date).AddMinutes(8); $hit = $false; $runs = 0
+          while ((Get-Date) -lt $end -and -not $hit) {
+            $runs++
+            $o = & $cdb -y $sym -g -G -c "sxd clr; sxd eh; sxe -c `".echo FIRST; .exr -1; kn 60; .loadby sos clr; !clrstack; gn`" av; sxe -c `".echo CALLBACK; .exr -1; kn 60; !clrstack; ~*kn 30; q`" c000041d; g; .echo ENDED; q" .\checks.exe leaks menu
+            $t = $o -join "`n"
+            if ($t -match 'CALLBACK|FIRST') { $hit = $true; $i = $t.IndexOf('FIRST'); if ($i -lt 0) { $i = $t.IndexOf('CALLBACK') }; $t.Substring([Math]::Max(0, $i - 600)) }
           }
-          "$runs runs, $bad bad"
-          if ($bad) {
-            Start-Sleep 5
-            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2 } -MaxEvents 6 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'checks' } | ForEach-Object { "EVENT " + $_.ProviderName; $_.Message }
-            $d = Get-ChildItem C:\dumps\*.dmp | Select-Object -First 1
-            "dump: $d"
-            $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x86\cdb.exe", "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" | Where-Object { Test-Path $_ } | Select-Object -First 1
-            "cdb: $cdb"
-            if ($d -and $cdb) { & $cdb -z $d.FullName -y "srv*C:\sym*https://msdl.microsoft.com/download/symbols" -c ".loadby sos clr; .ecxr; kb 40; !clrstack; ~*kb 25; !threads; q" | Select-Object -Last 260 }
-            exit 1
-          }
+          "RESULT $runs runs, hit $hit"
+          if (-not $hit) { $o | Select-Object -Last 15 }
