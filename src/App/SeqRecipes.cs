@@ -46,6 +46,9 @@ namespace AC
     class SeqRecipe : Guide
     {
         public Func<List<Got>, List<ClickPoint>> Make;
+        public SeqMore More;                         // it plays on the beat grid, like this
+        static ClickPoint On(ClickPoint p, string beat) { p.Beat = beat; return p; }
+        static ClickPoint Tap(int vk, string name, string beat) { return new ClickPoint { Kind = 1, Vk = vk, Name = name, Beat = beat }; }
 
         static ClickPoint At(Got g, string name, int wait) { return new ClickPoint { X = g.At.X, Y = g.At.Y, Pic = g.Pic, Name = name, ExtraMs = wait }; }
         static ClickPoint Group(string name) { return new ClickPoint { Kind = 4, Name = name }; }
@@ -153,6 +156,30 @@ namespace AC
                     foreach (int vk in new[] { 0x57, 0x41, 0x53, 0x44 }) l.Add(In(new ClickPoint { Kind = 1, Vk = vk, Style = 2, HoldMs = 200, ExtraMs = 40000, WaitMax = 80000 }));
                     return l;
                 }
+            },
+            new SeqRecipe
+            {
+                Name = "Fight on the beat", Glyph = "play",
+                What = "On the beat grid: hits your target twice a beat, uses skills 1 and 2 in between, and jumps at the end of the last bar.",
+                Asks = new[] { new Ask(Want.Spot, "Click the target to attack") },
+                More = new SeqMore { Beat = true, StepMs = 125, Steps = 16, Song = "AAAB" },
+                Make = g => new List<ClickPoint> { On(At(g[0], "Attack", 0), "x.x.x.x.x.x.x.x/x.x.x.x.x.x"), Tap(0x31, "Skill 1", ".....x.......x/.....x"), Tap(0x32, "Skill 2", "/.........x"), Tap(0x20, "Jump", "/............x.x") }
+            },
+            new SeqRecipe
+            {
+                Name = "Two hands", Glyph = "loop",
+                What = "On the beat grid: two spots that take turns in a steady rhythm, and a third one you hold down at the end of every bar.",
+                Asks = new[] { new Ask(Want.Spot, "Click the first spot"), new Ask(Want.Spot, "Click the second spot"), new Ask(Want.Spot, "Click the spot to hold") },
+                More = new SeqMore { Beat = true, StepMs = 150, Steps = 16, Song = "A" },
+                Make = g => new List<ClickPoint> { On(At(g[0], "Left hand", 0), "x...x...x"), On(At(g[1], "Right hand", 0), "..x...x...x"), On(At(g[2], "Hold", 0), "............x---") }
+            },
+            new SeqRecipe
+            {
+                Name = "Rhythm game, 4 keys", Glyph = "keyboard",
+                What = "On the beat grid: D, F, J and K with a pattern to start from. Tap in your song's speed, then play your own notes in. Needs no spots.",
+                Asks = new Ask[0],
+                More = new SeqMore { Beat = true, StepMs = 125, Steps = 16, Song = "AB" },
+                Make = g => new List<ClickPoint> { Tap(0x44, "Lane 1", "x.......x/x---....x"), Tap(0x46, "Lane 2", "..x...x...x...x/......x.....x"), Tap(0x4A, "Lane 3", "....x.......x/....x-....x"), Tap(0x4B, "Lane 4", "......x---......x/............x---") }
             },
         };
     }

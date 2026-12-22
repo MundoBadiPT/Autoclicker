@@ -318,14 +318,16 @@ namespace AC
             Action back = () => { if (big && !bigMap.IsDisposed) bigMap.Activate(); };   // the main window came back on top of it
             if (got == null) { Flash("Nothing added"); back(); return; }
             var pts = r.Make(got);
+            if (r.More != null && !asNew && cfg.Points.Count > 0 && !OnBeat && cfg.SeqLib.Count < 50) asNew = true;   // a beat can't go on after waits
             if (asNew)
             {
                 cfg.SeqLib.Add(CurrentSeq());
-                LoadSeq(new SavedSeq { Name = UniqueSeqName(r.Name), Points = pts, Speed = 1 });
+                LoadSeq(new SavedSeq { Name = UniqueSeqName(r.Name), Points = pts, Speed = 1, More = r.More == null ? new SeqMore() : r.More.Clone() });
             }
             else
             {
                 if (cfg.Points.Count + pts.Count > MaxPoints) { Flash("That's the limit (" + MaxPoints + " rows)"); return; }
+                if (r.More != null && cfg.Points.Count == 0) { int key = cfg.SeqMore.Key; cfg.SeqMore = r.More.Clone(); cfg.SeqMore.Key = key; ShowOrder(); }
                 cfg.Points.AddRange(pts);
                 RebuildPoints();
                 pointList.ScrollToEnd();

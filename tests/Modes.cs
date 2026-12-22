@@ -302,6 +302,12 @@ namespace AC
                     Ok(!more && (line.Count > 0 || lanes.Count > 0) && !double.IsNaN(SeqModel.RoundMs(pts, 100, 0, 1)), r.Name + " has a timeline");
                     var steps = SeqToMacro.Convert(pts, 0, 100, false, out notes);
                     Ok(steps.Count > 0 && Logic.Check(steps, null).Count == 0, r.Name + " becomes a macro");
+                    if (r.More == null) { Ok(pts.All(p => p.Beat.Length == 0), r.Name + " has no steps nobody plays"); continue; }
+                    var on = Beats.Hits(pts, r.More);
+                    Ok(r.More.Beat && on.Count > 3 && Enumerable.Range(0, pts.Count).All(i => on.Any(h => (int)h[0] == i)), r.Name + ": every point is on the grid");
+                    Ok(pts.All(p => p.Beat == Beats.Tidy(p.Beat)), r.Name + ": its steps are written tidy");
+                    steps = SeqToMacro.Convert(pts, 0, 100, false, out notes, 0, r.More);
+                    Ok(steps.Count > on.Count && Logic.Check(steps, null).Count == 0, r.Name + " becomes a macro, on the beat");
                 }
             }
             Same(SeqRecipe.All.Select(r => r.Name).Distinct().Count(), SeqRecipe.All.Length, "every ready-made sequence has its own name");

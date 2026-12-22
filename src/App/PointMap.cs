@@ -614,7 +614,7 @@ namespace AC
             NameLabel = Add(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near });
             BtnUndo = Add(new PillButton { Icon = "undo", FontPx = 12f });
             BtnRedo = Add(new PillButton { Icon = "redo", FontPx = 12f });
-            BtnShow = Add(new PillButton { Text = "Show all", Icon = "eye", FontPx = 12.5f });
+            BtnShow = Add(new PillButton { Text = "On screen", Icon = "crosshair", FontPx = 12.5f });
             BtnRecord = Add(new PillButton { Text = "Record clicks", Icon = "record", FontPx = 12.5f });
             BtnAdd = Add(new PillButton { Text = "Add points", Icon = "plus", Primary = true, FontPx = 12.5f });
             BtnMore = Add(new PillButton { Text = "More", Icon = "more", FontPx = 12.5f });
@@ -622,7 +622,7 @@ namespace AC
             BtnClose = Add(new PillButton { Text = "Close", FontPx = 12.5f });
             tips.SetToolTip(BtnUndo, "Undo (Ctrl+Z)");
             tips.SetToolTip(BtnRedo, "Redo (Ctrl+Y)");
-            tips.SetToolTip(BtnShow, "Flash every point on screen, in order");
+            tips.SetToolTip(BtnShow, "Edit right on your screen: see every point where it clicks, drag them, add new ones, change the waits, and play it without clicking");
             tips.SetToolTip(BtnRecord, "Click in your game like normal. Each click becomes a point. Esc or your Start key stops.");
             tips.SetToolTip(BtnAdd, "Click spots on screen one after another");
             tips.SetToolTip(BtnMore, "Add a grid, line or circle, arrange the points, find the shortest way, sequence codes, groups...");

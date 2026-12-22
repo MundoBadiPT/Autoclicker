@@ -33,13 +33,13 @@ namespace AC
             // top row: undo, redo, show all, the big editor, more
             btnSeqUndo = card.Add(new PillButton { Icon = "undo" }, 132, 6, 32, 24);
             btnSeqRedo = card.Add(new PillButton { Icon = "redo" }, 168, 6, 32, 24);
-            btnShow = card.Add(new PillButton { Text = "Show all", Icon = "eye" }, 206, 6, 90, 24);
+            btnShow = card.Add(new PillButton { Text = "On screen", Icon = "crosshair" }, 206, 6, 90, 24);
             btnBigEditor = card.Add(new PillButton { Text = "Big editor", Icon = "expand" }, 302, 6, 112, 24);
             btnSeqMore = card.Add(new PillButton { Icon = "more" }, 420, 6, 36, 24);
             foreach (var b in new[] { btnSeqUndo, btnSeqRedo, btnShow, btnBigEditor, btnSeqMore }) b.FontPx = 11f;
             tips.SetToolTip(btnSeqUndo, "Undo the last change to the points (Ctrl+Z)");
             tips.SetToolTip(btnSeqRedo, "Redo (Ctrl+Y)");
-            tips.SetToolTip(btnShow, "Flash every point on screen, in order");
+            tips.SetToolTip(btnShow, "Edit right on your screen: see every point where it clicks, drag them, add new ones, change the waits, and play it without clicking");
             tips.SetToolTip(btnBigEditor, "Open the map and the points side by side in a big window (for your big screen). Drag points on the map to move them.");
             tips.SetToolTip(btnSeqMore, "Copy or paste a sequence code, turn it into a macro, groups, pictures, clear...");
 
@@ -127,7 +127,7 @@ namespace AC
             pointList.Reordered += (a, b) => MovePoints(a, b, pointList);
 
             btnAdd.Pressed += (s, e) => AddPoints();
-            btnShow.Pressed += (s, e) => StartShowAll();
+            btnShow.Pressed += (s, e) => OpenStage();
             btnSeqUndo.Pressed += (s, e) => UndoSeq();
             btnSeqRedo.Pressed += (s, e) => RedoSeq();
             btnBigEditor.Pressed += (s, e) => OpenBigMap(RectangleF.Empty);
@@ -432,7 +432,7 @@ namespace AC
             ed.BtnRedo.Pressed += (s, e) => RedoSeq();
             ed.BtnAdd.Pressed += (s, e) => AddPoints();
             ed.BtnRecord.Pressed += (s, e) => StartPointRecording();
-            ed.BtnShow.Pressed += (s, e) => StartShowAll();
+            ed.BtnShow.Pressed += (s, e) => OpenStage();
             ed.BtnMore.Pressed += (s, e) => ShowSeqMoreMenu(ed.BtnMore);
             ed.Timeline.RowClicked += i => FindPoints(new[] { i });
             ed.Timeline.WaitChanged += SetWaitFromTimeline;
@@ -531,19 +531,19 @@ namespace AC
         static string Mark(bool on) { return (on ? "✓  " : "      "); }
 
         /// <summary>The options box for a row (or every picked row of the same kind).</summary>
-        void OpenPointOptions(PointRow row)
+        void OpenPointOptions(PointRow row) { OptionsFor(PointTargets(row).Where(k => cfg.Points[k].IsGroup == row.P.IsGroup).ToList(), row.FindForm() ?? this); }
+
+        void OptionsFor(List<int> which, IWin32Window owner)
         {
-            if (ClickEngine.IsRunning) return;
-            var which = PointTargets(row).Where(k => cfg.Points[k].IsGroup == row.P.IsGroup).ToList();
-            if (which.Count == 0) return;
+            if (ClickEngine.IsRunning || which.Count == 0) return;
             var first = cfg.Points[which[0]];
-            string title = which.Count > 1 ? "Options for " + which.Count + (row.P.IsGroup ? " groups" : " points")
-                         : row.P.IsGroup ? "Group \"" + (string.IsNullOrEmpty(first.Name) ? "Group" : first.Name) + "\""
-                         : "Point " + row.Number + (string.IsNullOrEmpty(first.Name) ? "" : ": " + first.Name);
+            string title = which.Count > 1 ? "Options for " + which.Count + (first.IsGroup ? " groups" : " points")
+                         : first.IsGroup ? "Group \"" + (string.IsNullOrEmpty(first.Name) ? "Group" : first.Name) + "\""
+                         : "Point " + SeqModel.Numbers(cfg.Points)[which[0]] + (string.IsNullOrEmpty(first.Name) ? "" : ": " + first.Name);
             bool inGroup = which.Any(k => cfg.Points[k].Grouped);
             using (var f = new PointOptionsForm(first, title, which.Count > 1, inGroup))
             {
-                if (f.ShowDialog(FindForm() == null ? this : (IWin32Window)(row.FindForm() ?? this)) != DialogResult.OK) return;
+                if (f.ShowDialog(owner) != DialogResult.OK) return;
                 var o = f.P;
                 EditPoints(which, q =>
                 {
@@ -757,7 +757,7 @@ namespace AC
         void AskWaitMany(List<int> which)
         {
             var first = cfg.Points[which[0]];
-            string t = PromptForm.Ask(this, "Wait after " + which.Count + " rows", "In ms, like 200. For a random wait, a range like 200-500.",
+            string t = PromptForm.Ask(Asker, "Wait after " + which.Count + " rows", "In ms, like 200. For a random wait, a range like 200-500.",
                 first.WaitMax > first.ExtraMs ? first.ExtraMs + "-" + first.WaitMax : first.ExtraMs.ToString(CultureInfo.InvariantCulture));
             if (t == null) return;
             var parts = t.Replace(" ", "").Split('-');
@@ -770,7 +770,7 @@ namespace AC
 
         void AskTimesMany(List<int> which)
         {
-            string t = PromptForm.Ask(this, "Times for " + which.Count + " rows", "How many times each point clicks (or each group plays) per round, 1 to 100", cfg.Points[which[0]].Times.ToString(CultureInfo.InvariantCulture));
+            string t = PromptForm.Ask(Asker, "Times for " + which.Count + " rows", "How many times each point clicks (or each group plays) per round, 1 to 100", cfg.Points[which[0]].Times.ToString(CultureInfo.InvariantCulture));
             int n;
             if (t == null) return;
             if (!int.TryParse(t.Trim(), out n) || n < 1) { Flash("Type a whole number from 1 to 100"); return; }
@@ -972,6 +972,7 @@ namespace AC
             int now = Environment.TickCount;
             if (now - seqLastCheck < 250) return;
             if (bigMap != null && !bigMap.IsDisposed && (bigMap.Map.Dragging || bigMap.Beat.Grid.Dragging)) return;
+            if (stage != null && stage.Dragging) return;
             seqLastCheck = now;
             string text = SeqUndoText();
             if (text == seqLastText) return;
@@ -1042,7 +1043,7 @@ namespace AC
                 bigMap.BtnAdd.Locked = run || recording;
                 bigMap.BtnRecord.Locked = run || (recording && !recPoints);
                 bigMap.BtnRecord.Text = btnRecPts.Text; bigMap.BtnRecord.Icon = btnRecPts.Icon; bigMap.BtnRecord.Danger = btnRecPts.Danger;
-                bigMap.BtnShow.Locked = !cfg.Points.Any(p => p.HasSpot);
+                bigMap.BtnShow.Locked = run || recording;
                 bigMap.BtnMore.Locked = run || recording;
                 bigMap.Timeline.Locked = run;
                 bigMap.Map.Editable = !run;
@@ -1179,6 +1180,8 @@ namespace AC
             var m = DarkMenu();
             bool any = cfg.Points.Count > 0, code = SeqCodeOnClipboard();
             AddItem(m, "Ready-made sequences...", ShowRecipes, true, true);
+            AddItem(m, "Edit on the screen", OpenStage);
+            AddItem(m, "Show all points (flash them in order)", StartShowAll, cfg.Points.Any(p => p.HasSpot));
             AddItem(m, "Rehearse (no clicks)", Rehearse, any);
             AddItem(m, "Report of the last run...", ShowSeqReport, ClickEngine.SeqStats.Count > 0);
             m.Items.Add(new ToolStripSeparator());

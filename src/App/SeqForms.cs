@@ -10,7 +10,7 @@ namespace AC
     /// <summary>Ready-made sequences and circuits: a tile for each one. Click a tile, then pick the spots it asks for.</summary>
     class RecipeForm : Form
     {
-        const int W = 760, Pad = 24, TileH = 104, Gap = 10;
+        const int Pad = 24, Gap = 10;
         readonly Segmented where;
 
         public Guide Picked { get; private set; }
@@ -28,16 +28,17 @@ namespace AC
             DoubleBuffered = true;
             KeyPreview = true;
             ShowInTaskbar = false;
+            int cols = all.Length > 8 ? 3 : 2, W = cols == 3 ? 960 : 760, TileH = cols == 3 ? 116 : 104;   // three beside each other when there are many, so it fits on a small screen
             Put(new TextLabel { Text = title, TextFont = Theme.F(14.5f, true), Align = StringAlignment.Near }, Pad, 18, W - 2 * Pad, 28);
             Put(new TextLabel { Text = what, TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near }, Pad, 44, W - 2 * Pad, 22);
-            float w = (W - 2 * Pad - Gap) / 2f;
+            float w = (W - 2 * Pad - (cols - 1) * Gap) / cols;
             for (int i = 0; i < all.Length; i++)
             {
                 var r = all[i];
-                var t = Put(new Tile(r), Pad + i % 2 * (w + Gap), 78 + i / 2 * (TileH + Gap), w, TileH);
+                var t = Put(new Tile(r), Pad + i % cols * (w + Gap), 78 + i / cols * (TileH + Gap), w, TileH);
                 t.Pressed += (s, e) => { Picked = r; DialogResult = DialogResult.OK; Close(); };
             }
-            int y = 78 + (all.Length + 1) / 2 * (TileH + Gap) + 8;
+            int y = 78 + (all.Length + cols - 1) / cols * (TileH + Gap) + 8;
             Put(new TextLabel { Text = "Put it in", Align = StringAlignment.Near }, Pad, y, 70, 36);
             where = Put(new Segmented("A new " + home, "This one, at the end") { FontPx = 12f }, Pad + 74, y, 330, 36);
             where.SelectedIndex = empty || !canAddNew ? 1 : 0;
@@ -147,7 +148,7 @@ namespace AC
             if (more != null && more.Beat) t.Columns.Add(new TableView.Column { Title = "Too late", Weight = 0.65f, Align = StringAlignment.Far, Text = o => n(((Line)o).S.Late), Key = o => ((Line)o).S.Late });
             else if (more != null && more.Smart) t.Columns.Add(new TableView.Column { Title = "Saved", Weight = 0.75f, Align = StringAlignment.Far, Text = o => ((Line)o).S.SavedMs < 5 ? "" : SeqModel.Duration(((Line)o).S.SavedMs), Key = o => ((Line)o).S.SavedMs });
             t.Columns.Add(new TableView.Column { Title = "Waited for it", Weight = 0.95f, Align = StringAlignment.Far, Text = o => Waited(((Line)o).S), Key = o => ((Line)o).S.WaitedMs });
-            t.Columns.Add(new TableView.Column { Title = "Of the time", Weight = 0.95f, Align = StringAlignment.Far, Text = o => ((Line)o).Beside ? "alongside" : ((Line)o).Share < 0 ? "" : (((Line)o).Share * 100).ToString("0", cc) + "%", Key = o => ((Line)o).Share });
+            if (more == null || !more.Beat) t.Columns.Add(new TableView.Column { Title = "Of the time", Weight = 0.95f, Align = StringAlignment.Far, Text = o => ((Line)o).Beside ? "alongside" : ((Line)o).Share < 0 ? "" : (((Line)o).Share * 100).ToString("0", cc) + "%", Key = o => ((Line)o).Share });
             t.SetRows(lines.Cast<object>());
             t.SortBy(0, false);
             t.RowClicked = o => Go(((Line)o).Row);

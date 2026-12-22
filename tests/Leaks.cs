@@ -164,7 +164,7 @@ namespace AC
 
         static readonly MethodInfo TrayMenu = typeof(Tray).GetMethod("RefreshMenu", BindingFlags.Instance | BindingFlags.NonPublic), TrayFirst = typeof(Tray).GetMethod("BuildMenu", BindingFlags.Instance | BindingFlags.NonPublic);
 
-        static IEnumerable<ToolStripDropDown> LeakMenus() { return ((IEnumerable)Strips.GetValue(null, null)).OfType<ToolStripDropDown>().Where(d => !d.IsDisposed && d.Visible).ToList(); }
+        static IEnumerable<ToolStripDropDown> LeakMenus() { return Strips == null ? new List<ToolStripDropDown>() : ((IEnumerable)Strips.GetValue(null, null)).OfType<ToolStripDropDown>().Where(d => !d.IsDisposed && d.Visible).ToList(); }   // (mono keeps no such list)
         IEnumerable<Form> LeakDialogs() { return Application.OpenForms.Cast<Form>().Where(f => f != this && f.Modal && f.Visible).ToList(); }
 
         void LeakShutAll()
@@ -276,6 +276,15 @@ namespace AC
             yield return LeakJob("window: quick search", 10, i => { ShowQuickSearch(); Checks.Pump(40); foreach (var f in OwnedForms.Where(x => x is QuickSearchForm)) f.Close(); Checks.Pump(30); });
             yield return LeakJob("window: the map", 8, i => { ShowPlaces(); Checks.Pump(60); if (placesForm != null) placesForm.Close(); Checks.Pump(40); });
             yield return LeakJob("window: big point map", 8, i => { OpenBigMap(RectangleF.Empty); Checks.Pump(60); if (bigMap != null) bigMap.Close(); Checks.Pump(40); });
+            yield return LeakJob("window: beat grid", 6, i =>
+            {
+                cfg.Points[0].Beat = "x..x"; cfg.SeqMore = new SeqMore { Beat = true, StepMs = 100, Steps = 16, Song = "AB" };
+                ApplySequenceSettings(); RebuildPoints(); SelectTab(TabSequence); Checks.Pump(40);
+                OpenBigMap(RectangleF.Empty); Checks.Pump(60); bigMap.Beat.Grid.Pattern = 1; Checks.Pump(20); bigMap.Close(); Checks.Pump(40);
+                cfg.Points[0].Beat = ""; cfg.SeqMore = new SeqMore(); ApplySequenceSettings(); RebuildPoints(); Checks.Pump(30);
+            });
+            yield return LeakJob("window: on the screen", 5, i => { OpenStage(); Checks.Pump(60); StageKey(Keys.Space); Checks.Pump(80); stage.Close(); Checks.Pump(60); }, 1.0);
+            yield return LeakJob("window: editing on the screen", 1, i => { if (i == 0) StageEdits(); }, 40);
             yield return LeakJob("window: big graph", 8, i => { OpenFlowBig(); Checks.Pump(60); if (flowBig != null) flowBig.Close(); Checks.Pump(40); });
             yield return LeakJob("window: mini", 10, i => { EnterMini(); Checks.Pump(30); ExitMini(); Checks.Pump(30); });
             yield return LeakJob("tour", 6, i => { StartTour(TourMacro); Checks.Pump(150); if (Tour.Current != null) Tour.Current.End(false); Checks.Pump(80); });

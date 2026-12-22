@@ -5508,6 +5508,7 @@ namespace AC
 
         void StartClicking(int delayMs)
         {
+            if (stage != null) stage.Close();   // it covers what would be clicked
             bool alone = startAlone;
             startAlone = false;
             bool fromButton = startedFromButton;
@@ -5858,7 +5859,7 @@ namespace AC
                 seqPicker.Locked = run || recording;
                 UpdateSeqButtons();
             }
-            btnShow.Locked = !cfg.Points.Any(p => p.HasSpot);
+            btnShow.Locked = run || recording;
             btnSeqMore.Locked = run || recording;
             foreach (var r in pointList.Rows) ((SkControl)r).Locked = run;
             LockSessions(run);
@@ -5901,6 +5902,7 @@ namespace AC
         void Flash(string text, int ms = 3000)
         {
             flashText = text;
+            if (stage != null && !stage.IsDisposed) stage.Say(text);
             flashUntil = Environment.TickCount + ms;
             if (flowBig != null && !flowBig.IsDisposed) flowBig.Say(text, ms);   // it covers the place where this shows
             Tick();

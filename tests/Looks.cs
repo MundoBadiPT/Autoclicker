@@ -135,6 +135,34 @@ namespace AC
             segOrder.SelectedIndex = 0;
             Checks.Pump(600);
             LeakShot("seq-9-back", this);
+            using (var f = new RecipeForm("Ready-made sequences", "Pick one, then click the spots it asks for. You can change everything after.", "sequence", SeqRecipe.All, "My sequence", false, true)) { f.StartPosition = FormStartPosition.Manual; f.Location = new Point(100, 100); f.Show(); Checks.Pump(200); LeakShot("seq-d-ready-made", f); f.Close(); }
+
+            // on the screen, over something that looks like a game
+            using (var game = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = Screen.PrimaryScreen.Bounds, BackColor = Color.FromArgb(62, 118, 74), ShowInTaskbar = false })
+            {
+                game.Paint += (s, e) =>
+                {
+                    for (int i = 0; i < 5; i++)
+                    {
+                        var r = new Rectangle(at[i].X - 70, at[i].Y - 26, 140, 52);
+                        using (var b = new SolidBrush(new[] { Color.OrangeRed, Color.SteelBlue, Color.Firebrick, Color.MediumPurple, Color.Goldenrod }[i])) e.Graphics.FillRectangle(b, r);
+                        using (var ft = new Font("Arial", 20f, FontStyle.Bold, GraphicsUnit.Pixel)) e.Graphics.DrawString(names[i], ft, Brushes.White, r.X + 14, r.Y + 14);
+                    }
+                };
+                game.Show();
+                Checks.Pump(300);
+                cfg.Points[1].Kind = 2; cfg.Points[1].X2 = 1000; cfg.Points[1].Y2 = 500; cfg.Points[1].HoldMs = 500;
+                cfg.Points[3].Spread = 40; cfg.Points[2].ExtraMs = 1200;
+                OpenStage();
+                Checks.Pump(900);
+                LeakShot("seq-a-stage", stage);
+                StageKey(Keys.Space);
+                Checks.Pump(1500);
+                LeakShot("seq-b-stage-plays", stage);
+                stage.Close();
+                Checks.Pump(600);
+                LeakShot("seq-c-after", this);
+            }
         }
 
         /// <summary>The report opens as a dialog: takes its picture and closes it.</summary>
