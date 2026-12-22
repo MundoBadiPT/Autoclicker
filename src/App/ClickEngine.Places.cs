@@ -23,7 +23,25 @@ namespace AC
             public long UnknownMs = -1;   // since when no place is recognized
             public long NoWayMs = -1; public int NoWayAt;
             public int Other = -1, OtherSeen;
+            public int Goal = -1;         // Play the map: whose turn it is
+            public bool Met;              // the screen it doesn't know was shown to the app
+            public Dictionary<int, bool> Tests;   // Test the ways: way (its row) -> it arrived
         }
+
+        /// <summary>A place's visits of this run, for the map.</summary>
+        public class Visits { public int Count; public int LastTick; }
+        static readonly Dictionary<string, Visits> visits = new Dictionary<string, Visits>(StringComparer.OrdinalIgnoreCase);
+        public static Visits VisitsOf(string place) { lock (liveLock) { Visits v; return visits.TryGetValue(place, out v) ? new Visits { Count = v.Count, LastTick = v.LastTick } : null; } }
+
+        /// <summary>Called on the run's thread when it's on a screen it doesn't know, before it does anything about it.</summary>
+        public static Action MetScreen;
+        /// <summary>What Test the ways found out, once it's done ("" before that).</summary>
+        public static volatile string TestSaid = "";
+
+        [ThreadStatic] static Dictionary<MacroStep, long> placeLast;   // Play the map: when each place was visited
+        [ThreadStatic] static Dictionary<MacroStep, long> popNext;     // pop-ups: when to look for each one again
+        [ThreadStatic] static Dictionary<MacroStep, int> popRuns;      // how often in a row it was closed and still there
+        const int PopEvery = 700;
 
         [ThreadStatic] static Dictionary<MacroStep, Nav> navs;
         [ThreadStatic] static Dictionary<MacroStep[], Places.Map> maps;
@@ -49,10 +67,62 @@ namespace AC
         static string StatKey(Places.Map m, Places.Way w)
         {
             var a = m.Places[w.From]; var b = m.Places[w.To];
-            return a.Name + "=" + a.Check + ">" + b.Name + "=" + b.Check;   // another look or picture: another place
+            // another look or picture: another place. Short, because it's also saved
+            ulong h = 14695981039346656037;
+            foreach (char c in a.Name.ToLowerInvariant() + "=" + LookKey(a.Check) + ">" + b.Name.ToLowerInvariant() + "=" + LookKey(b.Check)) { h ^= c; h *= 1099511628211; }
+            return h.ToString("x16");
         }
 
-        /// <summary>How often a way arrived since Autoclicker was opened, or null when it was never used.</summary>
+        /// <summary>A look without its spots: they move along with the game's window.</summary>
+        static string LookKey(string check)
+        {
+            if (check == null || !check.StartsWith("look ", StringComparison.Ordinal)) return check ?? "";
+            return string.Join(" ", check.Split(' ').Where(x => x.StartsWith("#", StringComparison.Ordinal)));
+        }
+
+        static bool waysChanged;
+
+        /// <summary>What earlier runs learned about the ways.</summary>
+        public static void LoadWays(string file)
+        {
+            try
+            {
+                if (!System.IO.File.Exists(file)) return;
+                lock (liveLock)
+                    foreach (var l in System.IO.File.ReadAllLines(file))
+                    {
+                        var f = l.Split(' ');
+                        int ok, fail; double ms;
+                        var inv = System.Globalization.CultureInfo.InvariantCulture;
+                        if (f.Length < 4 || !int.TryParse(f[1], out ok) || !int.TryParse(f[2], out fail) || !double.TryParse(f[3], System.Globalization.NumberStyles.Float, inv, out ms)) continue;
+                        if (ok < 0 || fail < 0 || !(ms >= 0) || ms > 1e12) continue;
+                        wayStats[f[0]] = new Places.Stat { Ok = ok, Fail = fail, Ms = ms };
+                    }
+            }
+            catch (Exception ex) { Log.Error(ex, "reading the ways"); }
+        }
+
+        /// <summary>Saves them when a run changed something. The newest 1000 are kept.</summary>
+        public static void SaveWays(string file)
+        {
+            List<string> lines;
+            lock (liveLock)
+            {
+                if (!waysChanged) return;
+                waysChanged = false;
+                lines = wayStats.Skip(Math.Max(0, wayStats.Count - 1000)).Select(kv => kv.Key + " " + kv.Value.Ok + " " + kv.Value.Fail + " " + kv.Value.Ms.ToString("0", System.Globalization.CultureInfo.InvariantCulture)).ToList();
+            }
+            try { System.IO.File.WriteAllLines(file, lines); } catch (Exception ex) { Log.Error(ex, "saving the ways"); }
+        }
+
+        /// <summary>Forgets what was learned about the ways of one map.</summary>
+        public static void ForgetWays(Places.Map m)
+        {
+            lock (liveLock) { foreach (var w in m.Ways) wayStats.Remove(StatKey(m, w)); waysChanged = true; }
+            Interlocked.Increment(ref placeVersion);
+        }
+
+        /// <summary>How often a way arrived lately, or null when it was never used.</summary>
         public static Places.Stat WayStat(Places.Map m, Places.Way w)
         {
             lock (liveLock) { Places.Stat s; return wayStats.TryGetValue(StatKey(m, w), out s) ? s.Clone() : null; }
@@ -68,6 +138,8 @@ namespace AC
                 string k = StatKey(m, w);
                 if (!wayStats.TryGetValue(k, out s)) wayStats[k] = s = new Places.Stat();
                 if (ok) { s.Ok++; s.Ms += ms; } else s.Fail++;
+                if (s.Ok + s.Fail >= 40) { s.Ms /= 2; double was = s.Ok; s.Ok = (s.Ok + 1) / 2; if (was > 0) s.Ms *= s.Ok * 2 / was; s.Fail /= 2; }   // what happened lately counts more
+                waysChanged = true;
             }
             Interlocked.Increment(ref placeVersion);
         }
@@ -88,7 +160,8 @@ namespace AC
         static void ResetPlaces()
         {
             navs = null; maps = null; snap = null; atDepth = 0;
-            lock (liveLock) placeNow = new PlaceState();
+            placeLast = null; popNext = null; popRuns = null;
+            lock (liveLock) { placeNow = new PlaceState(); visits.Clear(); }
             Interlocked.Increment(ref placeVersion);
         }
 
@@ -141,9 +214,11 @@ namespace AC
             finally { snap = old; }
         }
 
-        static bool PlaceTrue(Places.Map m, int i)
+        static bool PlaceTrue(Places.Map m, int i) { return LookTrue(m.Places[i].Check); }
+
+        static bool LookTrue(string check)
         {
-            var c = CondOf(m.Places[i].Check);
+            var c = CondOf(check);
             if (c == null || atDepth > 4) return false;   // places that look for each other
             atDepth++;
             try { return Logic.Eval(c, env); }
@@ -205,6 +280,55 @@ namespace AC
             }
         }
 
+        // ---- pop-ups
+
+        /// <summary>
+        /// A pop-up that's on the screen now: starts the steps that close it (gives the first one), or -1. One that stays there
+        /// is tried again less and less often, so it can't hold up the run.
+        /// </summary>
+        static int PopDue(MacroStep[] steps, List<BFrame> bs, int back, ClickJob job, Nav v, bool now)
+        {
+            var m = MapOf(steps);
+            if (m.Pops.Count == 0 || bs.Any(f => Places.IsPop(steps[f.Op])) || bs.Count(f => f.Return >= 0) >= 30) return -1;
+            if (popNext == null) { popNext = new Dictionary<MacroStep, long>(); popRuns = new Dictionary<MacroStep, int>(); }
+            long t = runSw.ElapsedMilliseconds, next;
+            int runs;
+            var due = m.Pops.Where(p => !popNext.TryGetValue(steps[p.Row], out next) || t >= next || (now && t >= next - PopEvery + 150 && popRuns.TryGetValue(steps[p.Row], out runs) && runs == 0)).ToList();
+            if (due.Count == 0) return -1;
+            if (env == null || env.Job != job) env = new Env { Job = job };
+            var old = snap;
+            snap = SnapFor(new Places.Map { Places = due });
+            try
+            {
+                foreach (var p in due)
+                {
+                    var s = steps[p.Row];
+                    popRuns.TryGetValue(s, out runs);
+                    bool there = LookTrue(p.Check);
+                    popRuns[s] = runs = there ? runs + 1 : 0;
+                    popNext[s] = t + (runs < 2 ? PopEvery : Math.Min(30000, PopEvery << Math.Min(6, runs - 1)));
+                    if (!there) continue;
+                    bs.Add(new BFrame { Op = p.Row, Type = BlockType.Action, Return = back, Nav = v });
+                    Decide(p.Row, "Pop-up " + p.Name + (runs > 1 ? ": it's still there, tried again" : ": closing it"));
+                    CountChip(p.Row);
+                    if (v != null) { v.Way = null; v.UnknownMs = -1; v.Met = false; }   // it looks where it is afterwards
+                    return p.Row + 1;
+                }
+                return -1;
+            }
+            finally { snap = old; }
+        }
+
+        /// <summary>"ran 3 times" on a block, counting on from what it says.</summary>
+        static void CountChip(int row)
+        {
+            string old;
+            int times = 0;
+            lock (liveLock) liveChips.TryGetValue(row, out old);
+            if (old != null && old.StartsWith("ran ", StringComparison.Ordinal)) int.TryParse(old.Substring(4).TrimEnd('\u00D7', ' '), out times);
+            Chip(row, "ran " + (times + 1) + "\u00D7");
+        }
+
         // ---- the trip
 
         static Nav NavOf(MacroStep s)
@@ -243,7 +367,14 @@ namespace AC
             Chip(i, "looking");
             stepNote = "it doesn't know this screen";
             bool help = m.Lost >= 0 && v.Losts < Places.LostMax && bs.Count(f => f.Return >= 0) < 30;
-            if (help && gone >= (steps[m.Lost].Ms > 0 ? steps[m.Lost].Ms : Places.LostMs))
+            bool lost = gone >= (m.Lost >= 0 && steps[m.Lost].Ms > 0 ? steps[m.Lost].Ms : Places.LostMs);
+            if (lost && !v.Met)
+            {
+                v.Met = true;
+                var met = MetScreen;
+                if (met != null && Mine) try { met(); } catch (Exception ex) { Log.Error(ex, "a screen it doesn't know"); }
+            }
+            if (help && lost)
             {
                 v.Losts++;
                 v.UnknownMs = -1;
@@ -255,62 +386,93 @@ namespace AC
             return !help && limit <= 0 && gone >= Places.GoLimit ? -2 : -1;
         }
 
+        /// <summary>It's on a way: true while it may still arrive, false once that's settled (then v.Way is empty again).</summary>
+        static bool OnTheWay(MacroStep[] steps, int i, Places.Map m, Nav v, int here, long now, Action rel, Action press)
+        {
+            var w = v.Way;
+            string to = m.Places[w.To].Name;
+            if (here == w.To)
+            {
+                WayDone(m, w, true, now - v.WayMs);
+                if (v.Tests != null) v.Tests[w.Row] = true;
+                Chip(w.Row, "arrived");
+                v.Way = null;
+                return false;
+            }
+            if (here >= 0 && here != w.From)
+            {
+                // another place: look a few times, a screen in between may flash by
+                if (v.Other != here) { v.Other = here; v.OtherSeen = 0; }
+                if (++v.OtherSeen < 3 || now - v.LookMs < 400) { SleepI(60, rel, press); return true; }
+                Decide(w.Row, "Way to " + to + ": it led to " + m.Places[here].Name + " instead");
+            }
+            else
+            {
+                v.Other = -1;
+                int wait = Places.Patience(w, steps[w.Row].Ms, WayStat(m, w));
+                if (v.Failed) wait = Math.Min(wait, 1500);
+                if (now - v.LookMs < wait)
+                {
+                    Chip(i, w.ByItself ? "waiting for " + to : "arriving at " + to);
+                    stepNote = "waiting for " + to;
+                    SleepI(60, rel, press);
+                    return true;
+                }
+                Decide(w.Row, "Way to " + to + ": it didn't arrive");
+            }
+            WayDone(m, w, false, 0);
+            Chip(w.Row, "didn't arrive");
+            int f;
+            v.Fails.TryGetValue(w.Row, out f);
+            v.Fails[w.Row] = f + 1;
+            if (v.Tests != null && f + 1 >= 2) v.Tests[w.Row] = false;
+            v.Way = null;
+            return false;
+        }
+
+        /// <summary>Starts a way: gives its first step, or -1 when it's one that happens by itself.</summary>
+        static int TakeWay(MacroStep[] steps, int i, List<BFrame> bs, Places.Map m, Nav v, int here, Places.Way go, long now)
+        {
+            v.Way = go; v.WayMs = now; v.LookMs = now; v.Failed = false; v.Other = -1; v.Ways++;
+            Chip(i, m.Places[here].Name + " \u2192 " + m.Places[go.To].Name);
+            Chip(go.Row, "on it");
+            if (go.ByItself) return -1;
+            bs.Add(new BFrame { Op = go.Row, Type = BlockType.Action, Return = i, Nav = v });
+            return go.Row + 1;
+        }
+
         static int RunGo(MacroStep[] steps, int i, List<BFrame> bs, ClickJob job, Action rel, Action press)
         {
             var s = steps[i];
-            var m = MapOf(steps);
-            int goal = m.Find(s.Text);
+            int goal = MapOf(steps).Find(s.Text);
             if (goal < 0) { stepNote = "there's no place called \"" + (s.Text ?? "").Trim() + "\""; stepFailed = true; return i + 1; }
-            string name = m.Places[goal].Name, title = "Go to " + name;
-            var v = NavOf(s);
+            bool there;
+            return Trip(steps, i, bs, job, rel, press, NavOf(s), goal, "Go to " + MapOf(steps).Places[goal].Name, out there);
+        }
+
+        /// <summary>One look and what follows from it, again and again until it's at the goal, a way or Lost has steps to do, or it gives up.</summary>
+        static int Trip(MacroStep[] steps, int i, List<BFrame> bs, ClickJob job, Action rel, Action press, Nav v, int goal, string title, out bool there)
+        {
+            var s = steps[i];
+            var m = MapOf(steps);
+            string name = m.Places[goal].Name;
+            there = false;
             while (running && !TimeUp() && !IdleCut())
             {
                 PauseGate(rel, press);
                 if (!running) break;
                 int here = Where(m, job, v.Way != null ? v.Way.To : goal, goal);
                 long now = runSw.ElapsedMilliseconds;
+                int pop = PopDue(steps, bs, i, job, v, here < 0);
+                if (pop >= 0) return pop;
                 if (here != goal && s.Ms > 0 && now - v.StartMs >= s.Ms) return NavFail(i, title, "the time limit passed");
-                if (v.Way != null)
-                {
-                    var w = v.Way;
-                    string to = m.Places[w.To].Name;
-                    if (here == w.To) { WayDone(m, w, true, now - v.WayMs); Chip(w.Row, "arrived"); v.Way = null; }
-                    else
-                    {
-                        if (here >= 0 && here != w.From)
-                        {
-                            // another place: look a few times, a screen in between may flash by
-                            if (v.Other != here) { v.Other = here; v.OtherSeen = 0; }
-                            if (++v.OtherSeen < 3 || now - v.LookMs < 400) { SleepI(60, rel, press); continue; }
-                            Decide(w.Row, "Way to " + to + ": it led to " + m.Places[here].Name + " instead");
-                        }
-                        else
-                        {
-                            v.Other = -1;
-                            int wait = Places.Patience(w, steps[w.Row].Ms, WayStat(m, w));
-                            if (v.Failed) wait = Math.Min(wait, 1500);
-                            if (now - v.LookMs < wait)
-                            {
-                                Chip(i, w.ByItself ? "waiting for " + to : "arriving at " + to);
-                                stepNote = "waiting for " + to;
-                                SleepI(60, rel, press);
-                                continue;
-                            }
-                            Decide(w.Row, "Way to " + to + ": it didn't arrive");
-                        }
-                        WayDone(m, w, false, 0);
-                        Chip(w.Row, "didn't arrive");
-                        int f;
-                        v.Fails.TryGetValue(w.Row, out f);
-                        v.Fails[w.Row] = f + 1;
-                        v.Way = null;
-                    }
-                }
+                if (v.Way != null && OnTheWay(steps, i, m, v, here, now, rel, press)) continue;
                 if (here == goal)
                 {
                     Decide(i, title + ": " + (v.Ways == 0 ? "already there" : "arrived in " + Logic.TimeText((int)(now - v.StartMs)) + ", " + v.Ways + (v.Ways == 1 ? " way" : " ways")));
                     Chip(i, "arrived");
                     ShowPlace(name, "", "", null);
+                    there = true;
                     return i + 1;
                 }
                 if (here < 0)
@@ -322,7 +484,7 @@ namespace AC
                     SleepI(80, rel, press);
                     continue;
                 }
-                v.UnknownMs = -1;
+                v.UnknownMs = -1; v.Met = false;
                 var path = Places.Route(m, here, goal, w => { int f; v.Fails.TryGetValue(w.Row, out f); return Places.Cost(w, WayStat(m, w), f); });
                 if (path == null)
                 {
@@ -339,16 +501,127 @@ namespace AC
                 int bad;
                 if (v.Fails.TryGetValue(go.Row, out bad) && bad >= Places.WayTries) return NavFail(i, title, "the way from " + m.Places[here].Name + " to " + m.Places[go.To].Name + " doesn't work");
                 if (v.Ways >= Places.WaysMax || bs.Count(f => f.Return >= 0) >= 30) return NavFail(i, title, "it kept going round");
-                v.Way = go; v.WayMs = now; v.LookMs = now; v.Failed = false; v.Other = -1; v.Ways++;
                 ShowPlace(m.Places[here].Name, name, WayName(m, go), path.Select(w => WayName(m, w)));
                 Decide(i, title + ": from " + m.Places[here].Name + (go.To == goal ? "" : " by " + m.Places[go.To].Name));
-                Chip(i, m.Places[here].Name + " \u2192 " + m.Places[go.To].Name);
-                Chip(go.Row, "on it");
-                if (go.ByItself) continue;
-                bs.Add(new BFrame { Op = go.Row, Type = BlockType.Action, Return = i, Nav = v });
-                return go.Row + 1;
+                int first = TakeWay(steps, i, bs, m, v, here, go, now);
+                if (first >= 0) return first;
             }
             return i;   // stopped, or you came back and the When idle around it starts over
+        }
+
+        /// <summary>A place had its turn now (each one a little later than the last, however fast they go).</summary>
+        static void HadTurn(MacroStep place)
+        {
+            if (placeLast == null) placeLast = new Dictionary<MacroStep, long>();
+            long now = runSw.ElapsedMilliseconds;
+            if (placeLast.Count > 0) now = Math.Max(now, placeLast.Values.Max() + 1);
+            placeLast[place] = now;
+        }
+
+        /// <summary>Notes that a place's steps start now.</summary>
+        static void Visited(MacroStep[] steps, Places.Place p)
+        {
+            HadTurn(steps[p.Row]);
+            lock (liveLock)
+            {
+                Visits v;
+                if (!visits.TryGetValue(p.Name, out v)) visits[p.Name] = v = new Visits();
+                v.Count++; v.LastTick = Environment.TickCount;
+            }
+            Interlocked.Increment(ref placeVersion);
+        }
+
+        /// <summary>Play the map: goes to the place whose turn it is and does its steps. When every timer still runs, it waits for the first one.</summary>
+        static int RunMap(MacroStep[] steps, int i, List<BFrame> bs, ClickJob job, Action rel, Action press)
+        {
+            var s = steps[i];
+            var m = MapOf(steps);
+            if (!m.Places.Any(p => p.Auto)) { stepNote = "no place has steps yet"; stepFailed = true; return i + 1; }
+            var v = NavOf(s);
+            while (v.Goal < 0)
+            {
+                if (!running || TimeUp() || IdleCut()) return i;
+                PauseGate(rel, press);
+                double wait;
+                long t;
+                v.Goal = Places.NextUp(m, p => placeLast != null && placeLast.TryGetValue(steps[p.Row], out t) ? t : -1, runSw.ElapsedMilliseconds, out wait);
+                v.StartMs = v.LookMs = runSw.ElapsedMilliseconds;
+                if (v.Goal >= 0) break;
+                int pop = PopDue(steps, bs, i, job, v, false);
+                if (pop >= 0) return pop;
+                Chip(i, "next in " + Logic.TimeText((int)Math.Ceiling(wait / 1000) * 1000));
+                stepNote = "every place was visited, the next one is due in " + Logic.TimeText((int)Math.Ceiling(wait / 1000) * 1000);
+                SleepI((int)Math.Max(1, Math.Min(200, wait)), rel, press);
+            }
+            var to = m.Places[v.Goal];
+            bool there;
+            int next = Trip(steps, i, bs, job, rel, press, v, v.Goal, "Play the map, " + to.Name, out there);
+            if (there)
+            {
+                Visited(steps, to);
+                Chip(i, to.Name);
+                if (bs.Count(f => f.Return >= 0) >= 30) return i + 1;
+                bs.Add(new BFrame { Op = to.Row, Type = BlockType.Action, Return = i + 1 });
+                return to.Row + 1;
+            }
+            if (stepFailed) HadTurn(steps[to.Row]);   // the others get their turn before it's tried again
+            return next;
+        }
+
+        /// <summary>The map's "Test the ways": takes every way that has steps once (twice when it doesn't arrive), from wherever it is.</summary>
+        static int RunTest(MacroStep[] steps, int i, List<BFrame> bs, ClickJob job, Action rel, Action press)
+        {
+            var m = MapOf(steps);
+            var v = NavOf(steps[i]);
+            if (v.Tests == null) { v.Tests = new Dictionary<int, bool>(); ForgetWays(m); TestSaid = ""; }
+            var all = m.Ways.Where(w => !w.ByItself).ToList();
+            string why = "";
+            while (running && !TimeUp())
+            {
+                PauseGate(rel, press);
+                if (!running) break;
+                int here = Where(m, job, v.Way != null ? v.Way.To : -1);
+                long now = runSw.ElapsedMilliseconds;
+                int pop = PopDue(steps, bs, i, job, v, here < 0);
+                if (pop >= 0) return pop;
+                if (v.Way != null && OnTheWay(steps, i, m, v, here, now, rel, press)) continue;
+                if (here < 0)
+                {
+                    ShowPlace("", "", "", null);
+                    int l = LostStep(steps, i, bs, m, v, 0, "Test the ways");
+                    if (l >= 0) return l;
+                    if (l == -2 || (v.Losts >= Places.LostMax)) { why = "it ended on a screen it doesn't know"; break; }
+                    SleepI(80, rel, press);
+                    continue;
+                }
+                v.UnknownMs = -1; v.Met = false;
+                var left = all.Where(w => !v.Tests.ContainsKey(w.Row)).ToList();
+                if (left.Count == 0) break;
+                // one from here, else the nearest place that still has one, by ways that work
+                Func<Places.Way, double> cost = w => { bool ok; int f; v.Fails.TryGetValue(w.Row, out f); return v.Tests.TryGetValue(w.Row, out ok) && !ok ? 1e9 : Places.Cost(w, null, f); };
+                Places.Way go = null; double best = 1e9;
+                foreach (var w in left)
+                {
+                    var path = Places.Route(m, here, w.From, cost);
+                    if (path == null) continue;
+                    double c = path.Sum(cost) + (path.Count == 0 ? cost(w) / 1000 : cost(w));
+                    if (c < best) { best = c; go = path.Count == 0 ? w : path[0]; }
+                }
+                if (go == null || v.Ways >= 200) { why = "nothing leads to " + string.Join(", ", left.Select(w => m.Places[w.From].Name).Distinct().Take(3)); break; }
+                ShowPlace(m.Places[here].Name, m.Places[go.To].Name, WayName(m, go), new[] { WayName(m, go) });
+                Decide(i, "Test the ways: " + WayName(m, go));
+                int first = TakeWay(steps, i, bs, m, v, here, go, now);
+                if (first >= 0) return first;
+            }
+            if (!running) return i;
+            int good = v.Tests.Count(kv => kv.Value), tried = v.Tests.Count;
+            var broken = all.Where(w => v.Tests.ContainsKey(w.Row) && !v.Tests[w.Row]).Select(w => m.Places[w.From].Name + " \u2192 " + m.Places[w.To].Name).ToList();
+            TestSaid = (good == all.Count ? "All " + good + (good == 1 ? " way works" : " ways work") : good + " of " + all.Count + " ways work")
+                     + (broken.Count > 0 ? ". Didn't arrive: " + string.Join(", ", broken.Take(3)) + (broken.Count > 3 ? " and " + (broken.Count - 3) + " more" : "") : "")
+                     + (tried < all.Count ? ". " + (all.Count - tried) + " not tried" + (why.Length > 0 ? ": " + why : "") : "");
+            Decide(i, TestSaid);
+            ShowPlace(PlaceNow.Here, "", "", null);
+            return i + 1;
         }
 
         static string WayName(Places.Map m, Places.Way w) { return Places.WayText(m.Places[w.From].Name, m.Places[w.To].Name); }
@@ -364,6 +637,8 @@ namespace AC
                 PauseGate(rel, press);
                 if (!running) break;
                 int here = Where(m, job, -1);
+                int pop = PopDue(steps, bs, i, job, v, here < 0);
+                if (pop >= 0) return pop;
                 if (here >= 0)
                 {
                     var p = m.Places[here];
@@ -376,6 +651,7 @@ namespace AC
                         return i + 1;
                     }
                     Decide(i, "Play this place: it's at " + p.Name);
+                    Visited(steps, p);
                     bs.Add(new BFrame { Op = p.Row, Type = BlockType.Action, Return = i + 1 });
                     return p.Row + 1;
                 }

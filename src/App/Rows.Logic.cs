@@ -55,7 +55,7 @@ namespace AC
         {
             get
             {
-                if (Places.IsGo(S) || Places.IsHere(S) || Places.IsWay(S) || Places.IsLost(S)) return true;
+                if (Places.IsMove(S) || Places.IsWay(S) || Places.IsLost(S) || Places.IsPlace(S)) return true;
                 if (S.Kind != StepKind.Block) return false;
                 var t = Logic.BT(S);
                 return t == BlockType.While || t == BlockType.Until || t == BlockType.WaitUntil || t == BlockType.Whenever || (t == BlockType.Choose && S.X == 1);
@@ -126,6 +126,8 @@ namespace AC
                 case 15:
                     if (Logic.HasCond(S)) return (S.Kind == StepKind.Branch ? "Else if " : Logic.BlockNames[(int)Logic.BT(S)] + " ") + Logic.RowText(S) + ".\nClick to change the check (no typing needed).";
                     if (Places.IsPlace(S)) return "A screen of your game. It's recognized when " + (string.IsNullOrWhiteSpace(S.Goto) ? "(nothing yet)" : Logic.DescribeText(S.Goto)) + ".\nThe steps inside are what to do there. Click for its name and how it's recognized.";
+                    if (Places.IsPop(S)) return "A pop-up that can show up anywhere. It's there when " + (string.IsNullOrWhiteSpace(S.Goto) ? "(nothing yet)" : Logic.DescribeText(S.Goto)) + ".\nThe steps inside close it, then the macro goes on. Click for its name and how it's recognized.";
+                    if (Places.IsMap(S)) return "Goes to the place whose turn it is and does its steps. Timed places come first when they're due.\nClick to open the map, and click a place there to set how often.";
                     if (Places.IsWay(S)) return "The steps that lead from one place to the other. Go to plays them when it needs this way.\nClick to open the map.";
                     if (Places.IsLost(S)) return "What to do when no place is recognized, like pressing Esc.";
                     if (Places.IsGo(S)) return "Finds its own way to this place from wherever it is. Click to pick another place.";
@@ -143,6 +145,8 @@ namespace AC
                     if (Places.IsWay(S)) return "How long it may take to arrive once the steps are done, before it counts as failed. Click to change.";
                     if (Places.IsLost(S)) return "How long the screen must be unknown before these steps run. Click to change.";
                     if (Places.IsGo(S)) return "The longest the whole trip may take. After that the step fails (a Try catches it). Click to change.";
+                    if (Places.IsMap(S)) return "The longest the trip to a place may take. Then it's the next place's turn. Click to change.";
+                    if (Places.IsPlace(S)) return "How often Play the map comes here. Click to change.";
                     if (Places.IsHere(S)) return "The longest it looks for a place it knows. After that the step fails. Click to change.";
                     var t = Logic.BT(S);
                     return t == BlockType.Whenever ? "How often it checks. Click to change."
@@ -259,7 +263,7 @@ namespace AC
                 bool lh = zone == 13 && !Locked;
                 using (var path = Theme.Round(lr, Theme.SF(8)))
                 using (var b = new SolidBrush(lh ? Theme.TrackHover : Theme.Track)) g.FillPath(b, path);
-                string lt = Places.IsWay(S) ? "in " + Logic.TimeText(S.Ms > 0 ? S.Ms : Places.ArriveMs)
+                string lt = Places.IsPlace(S) ? Places.Often(S) : Places.IsWay(S) ? "in " + Logic.TimeText(S.Ms > 0 ? S.Ms : Places.ArriveMs)
                           : Places.IsLost(S) ? "after " + Logic.TimeText(S.Ms > 0 ? S.Ms : Places.LostMs)
                           : S.Kind == StepKind.Block && Logic.BT(S) == BlockType.Whenever ? "every " + Logic.TimeText(Math.Max(50, S.Ms))
                           : S.Ms > 0 ? "max " + Logic.TimeText(S.Ms) : "no limit";

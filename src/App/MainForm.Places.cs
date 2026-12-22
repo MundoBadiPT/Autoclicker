@@ -19,7 +19,15 @@ namespace AC
         int placeSeen = -1;            // the ClickEngine.PlaceVersion the map shows
         /// <summary>Full pictures of the places added since Autoclicker was opened, to tell new ones from them. Newest last.</summary>
         readonly List<KeyValuePair<string, Places.Shot>> placeShots = new List<KeyValuePair<string, Places.Shot>>();
-        const int MaxShots = 12, MaxThumbs = 200;
+        const int MaxShots = 12, MaxThumbs = 200, MaxMet = 6;
+        const string TestTheMap = "\u0001test";   // goOverride: try every way
+        /// <summary>Screens the runs met and didn't know, only in memory. Newest last.</summary>
+        readonly List<MetScreen> met = new List<MetScreen>();
+        string placesSaid = ""; int placesSaidAt;
+
+        static string WaysFile { get { return Path.Combine(AppInfo.DataDir, "ways.txt"); } }
+        string MacroKey(int slot) { return (currentSession ?? "") + "|" + slot; }
+        List<MetScreen> MetHere() { lock (met) return met.Where(x => x.Macro == MacroKey(cfg.CurSlot)).ToList(); }
 
         // ---------------- the map window ----------------
 
@@ -34,7 +42,9 @@ namespace AC
                     AddScreen = AddPlaceScreen,
                     Lost = ShowLost,
                     Play = () => { if (ClickEngine.IsRunning) ClickEngine.Stop(); else PlayFromStep(0); },
-                    Look = PlacesTick
+                    Look = PlacesTick,
+                    TestWays = TestWays,
+                    More = ShowMapMenu
                 };
                 var c = placesForm.Canvas;
                 c.PlaceClicked += (i, at) => ShowPlaceMenu(placesForm.Canvas.Map.Places[i].Row, c, at);
@@ -44,6 +54,12 @@ namespace AC
                     var s = cfg.Steps[c.Map.Places[i].Row];
                     s.Ms2 = 1 + (int)Math.Round(p.X * 1000); s.Target = 1 + (int)Math.Round(p.Y * 1000);
                     LogicChanged(-1, true);
+                };
+                c.ChipClicked += (i, at) =>
+                {
+                    if (i == c.HotChip) { ShowMet(); return; }
+                    int p = i - (c.HotChip >= 0 ? 1 : 0);
+                    if (p >= 0 && p < c.Map.Pops.Count) ShowPopMenu(c.Map.Pops[p].Row, c, at);
                 };
                 c.WayDrawn += (a, b) => MakeWay(c.Map.Places[a].Name, c.Map.Places[b].Name);
                 var wa = Screen.FromControl(this).WorkingArea;
@@ -66,7 +82,8 @@ namespace AC
             var sh = Logic.Build(cfg.Steps);
             c.Map = Places.Read(cfg.Steps, sh);
             c.At = Places.Layout(cfg.Steps, c.Map);
-            c.Jobs = c.Map.Places.Select(p => Logic.Inside(cfg.Steps, sh, p.Row)).ToArray();
+            placeJobs = c.Map.Places.Select(p => Logic.Inside(cfg.Steps, sh, p.Row)).ToArray();
+            PlaceNotes(c);
             var old = c.Pictures;
             c.Pictures = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
             foreach (var p in c.Map.Places) c.Pictures[p.Name] = LoadThumb(p.Check);
@@ -74,6 +91,33 @@ namespace AC
             placeSeen = -1;
             c.Invalidate();
             PlacesTick();
+        }
+
+        int[] placeJobs = new int[0];
+
+        /// <summary>The words on the places and the row under the map.</summary>
+        void PlaceNotes(PlacesCanvas c)
+        {
+            bool mine = ClickEngine.IsRunning && runMacro && runSlot == cfg.CurSlot;
+            var notes = c.Map.Places.Select((p, i) =>
+            {
+                int n = i < placeJobs.Length ? placeJobs[i] : 0;
+                var v = mine ? ClickEngine.VisitsOf(p.Name) : null;
+                if (v != null)
+                {
+                    int left = p.Every - (Environment.TickCount - v.LastTick);
+                    return v.Count + "\u00D7" + (p.Every > 0 && p.Auto ? left > 0 ? ", next in " + Logic.TimeText((left + 999) / 1000 * 1000) : ", its turn" : "");
+                }
+                if (n == 0) return "";
+                return n + (n == 1 ? " step" : " steps") + (p.Every > 0 && p.Auto ? ", every " + Logic.TimeText(p.Every) : !p.Auto ? ", by hand" : "");
+            }).ToArray();
+            var chips = new List<string>();
+            int unknown = MetHere().Count;
+            if (unknown > 0) chips.Add(unknown == 1 ? "1 screen it didn't know" : unknown + " screens it didn't know");
+            chips.AddRange(c.Map.Pops.Select(p => "Pop-up: " + (p.Name.Length > 0 ? p.Name : "no name")));
+            if (notes.SequenceEqual(c.Notes) && chips.SequenceEqual(c.Chips)) return;
+            c.Notes = notes; c.Chips = chips; c.HotChip = unknown > 0 ? 0 : -1;
+            c.Invalidate();
         }
 
         /// <summary>Twice a second while the map is open: where are we? While nothing runs, a background thread looks at the screen.</summary>
@@ -87,8 +131,10 @@ namespace AC
             placesForm.BtnTeach.Icon = run ? "stop" : "record";
             placesForm.BtnTeach.Danger = run;
             placesForm.BtnPlay.Locked = run || cfg.Steps.Count == 0;
-            placesForm.BtnAdd.Locked = placesForm.BtnLost.Locked = run || recording;
+            placesForm.BtnAdd.Locked = placesForm.BtnLost.Locked = placesForm.BtnMore.Locked = run || recording;
+            placesForm.BtnTest.Locked = run || recording || !c.Map.Ways.Any(w => !w.ByItself);
             c.Running = run;
+            PlaceNotes(c);
             if (mine)
             {
                 int v = ClickEngine.PlaceVersion;
@@ -101,6 +147,12 @@ namespace AC
                 return;
             }
             placeSeen = -1;
+            if (placesSaid.Length > 0 && Environment.TickCount - placesSaidAt < 15000)
+            {
+                if (c.Now.Goal.Length > 0 || c.Now.Way.Length > 0) { c.Now = new ClickEngine.PlaceState { Here = c.Now.Here }; c.Invalidate(); }
+                placesForm.Say("Places: " + macro, placesSaid, placesSaid.StartsWith("All", StringComparison.Ordinal) ? Theme.Good : Theme.Text);
+                return;
+            }
             if (c.Map.Places.Count == 0) { c.Now = new ClickEngine.PlaceState(); placesForm.Say("Places: " + macro, "A map of your game, so a macro always knows where it is", Theme.Muted); return; }
             if (placeLooking || run) return;
             LookWhere(ResolvedCopy(cfg.Steps), name =>
@@ -129,6 +181,228 @@ namespace AC
                 try { name = ClickEngine.WhereNow(steps, imgs, level); } catch (Exception ex) { Log.Error(ex, "looking for a place"); }
                 try { BeginInvoke(new Action(() => { placeLooking = false; then(name); })); } catch { placeLooking = false; }
             });
+        }
+
+        // ---------------- testing the ways, and screens it didn't know ----------------
+
+        /// <summary>Takes every way once in the game, then says which ones work.</summary>
+        void TestWays()
+        {
+            if (ClickEngine.IsRunning || recording) return;
+            placesSaid = "";
+            ClickEngine.TestSaid = "";
+            GoToPlace(TestTheMap);
+        }
+
+        /// <summary>A run ended: what it learned is kept, and what it found is said.</summary>
+        void PlacesRunEnded()
+        {
+            ClickEngine.SaveWays(WaysFile);
+            string said = ClickEngine.TestSaid;
+            if (said.Length > 0)
+            {
+                ClickEngine.TestSaid = "";
+                placesSaid = said; placesSaidAt = Environment.TickCount;
+                Log.Info("Tested the ways: " + said);
+                Flash(said, 9000);
+            }
+            else if (metNew && runMacro && runSlot == cfg.CurSlot)
+            {
+                int n = MetHere().Count;
+                Flash(n == 1 ? "It met a screen it doesn't know. Open the map to add it." : "It met " + n + " screens it doesn't know. Open the map to add them.", 7000);
+            }
+            metNew = false;
+        }
+
+        volatile bool metNew;
+
+        /// <summary>The run is on a screen it doesn't know (on the run's thread): keeps its picture.</summary>
+        void KeepMet()
+        {
+            if (!runMacro || runSlot < 0) return;
+            string key = MacroKey(runSlot);
+            var shots = TakeShots(GameArea());
+            if (shots.Count == 0) return;
+            var sample = MetScreen.SampleOf(shots[0]);
+            if (MetScreen.Blank(sample)) return;
+            lock (met)
+            {
+                var was = met.FirstOrDefault(x => x.Macro == key && MetScreen.Alike(x.Sample, sample));
+                if (was != null) { was.Times++; return; }
+            }
+            var add = MetScreen.Of(shots, Cursor.Position);
+            add.Macro = key;
+            lock (met) { met.Add(add); if (met.Count > MaxMet) met.RemoveAt(0); }
+            metNew = true;
+        }
+
+        void ShowMet()
+        {
+            if (ClickEngine.IsRunning || recording) return;
+            var here = MetHere();
+            if (here.Count == 0) return;
+            AskMet(here, false);
+            var left = new HashSet<MetScreen>(here);   // what's still in the list wasn't handled
+            lock (met) met.RemoveAll(x => x.Macro == MacroKey(cfg.CurSlot) && !left.Contains(x));
+            RefreshPlaces();
+        }
+
+        /// <summary>Asks what these screens are. The ones that were handled are taken out of the list.</summary>
+        void AskMet(List<MetScreen> screens, bool popOnly)
+        {
+            using (var f = new MetForm(screens, popOnly))
+            {
+                f.Place = x =>
+                {
+                    string name = AskPlaceName("A new place", "", "What's this screen? Like Menu, Shop or Fight");
+                    if (name == null) return false;
+                    string said, got = name;
+                    bool ok = PutPlace(cfg.Steps, ref got, x.Shots(), x.Mouse, Rectangle.Empty, out said);
+                    if (!ok) { MessageBox.Show(f, said, "Places", MessageBoxButtons.OK, MessageBoxIcon.Information); return false; }
+                    if (got == name) LogicChanged();
+                    Flash(got == name ? said + ". Teach again to show it the ways there." : said + ", so nothing was added", 6000);
+                    return true;
+                };
+                f.Pop = (x, box, click) => AddPop(x.Shots(), x.Mouse, box, click);
+                f.TopMost = TopMost;
+                f.ShowDialog(placesForm != null && !placesForm.IsDisposed && placesForm.Visible ? (IWin32Window)placesForm : this);
+            }
+        }
+
+        /// <summary>Adds a pop-up that's recognized by what's in the box. Gives what's wrong, or null.</summary>
+        string AddPop(List<Places.Shot> shots, Point mouse, Rectangle box, Point? click)
+        {
+            if (cfg.Steps.Count + 4 > 500) return "That's the limit (500 steps)";
+            var parts = shots.Select(s => s.Crop(box)).Where(s => s != null).ToList();
+            if (parts.Count == 0) return "That part of the picture can't be used";
+            // the same part of the places it may show up over
+            var names = new List<string>(); var others = new List<Places.Shot>();
+            foreach (var p in Places.Read(cfg.Steps).Places)
+            {
+                bool full;
+                var s = ShotOf(p.Check, out full);
+                var c = s == null || !full ? null : s.Crop(box);
+                if (c != null) { names.Add(p.Name); others.Add(c); }
+            }
+            int same; string why;
+            string look = Places.FindLook(parts, new[] { mouse }, others, out same, out why);
+            if (look == null) return why + ". Try a box around another part of it.";
+            if (same >= 0) return "That part looks the same on \"" + names[same] + "\". Drag the box around the pop-up itself.";
+            var close = click == null ? new MacroStep { Kind = StepKind.Press, Vk = 0x1B } : new MacroStep { Kind = StepKind.Click, At = true, X = click.Value.X, Y = click.Value.Y };
+            int n = 1;
+            while (cfg.Steps.Any(s => Places.IsPop(s) && Places.Same(s.Text, "Pop-up " + n))) n++;
+            cfg.Steps.AddRange(Places.NewPop("Pop-up " + n, look, new[] { close, new MacroStep { Kind = StepKind.Wait, Ms = 400 } }));
+            LogicChanged();
+            Flash("From now on it closes this pop-up whenever it shows up, " + (click == null ? "with Esc" : "with a click"), 6000);
+            return null;
+        }
+
+        /// <summary>A pop-up that's on the screen right now.</summary>
+        void AddPopNow()
+        {
+            if (ClickEngine.IsRunning || recording) return;
+            Point mouse = Point.Empty;
+            var shots = WithMapHidden(() => { Thread.Sleep(150); mouse = Cursor.Position; return TakeShots(GameArea()); });
+            if (shots.Count == 0) { Flash("That screen can't be read"); return; }
+            AskMet(new List<MetScreen> { MetScreen.Of(shots, mouse) }, true);
+            RefreshPlaces();
+        }
+
+        void ShowPopMenu(int row, Control over, Point at)
+        {
+            if (ClickEngine.IsRunning || recording || row < 0 || row >= cfg.Steps.Count) return;
+            var s = cfg.Steps[row];
+            var m = LMenu();
+            m.Items.Add(LItem("Show its steps in the macro", () => ShowStepRow(cfg.Steps.IndexOf(s)), true, true));
+            m.Items.Add(LItem("Rename...", () =>
+            {
+                string t = PromptForm.Ask(this, "Name of the pop-up", "Like Daily gift or Level up", s.Text ?? "");
+                if (t == null || Places.Clean(t).Length == 0) return;
+                s.Text = Places.Clean(t);
+                LogicChanged();
+            }));
+            m.Items.Add(LItem("How it's recognized...", () =>
+            {
+                string c = AskCondition("How to recognize this pop-up", "It's there when", s.Goto);
+                if (c != null) { s.Goto = c; LogicChanged(); }
+            }));
+            m.Items.Add(new ToolStripSeparator());
+            m.Items.Add(LItem("Delete this pop-up", () =>
+            {
+                int i = cfg.Steps.IndexOf(s);
+                if (i < 0) return;
+                var gone = new HashSet<int>(BlockRows(i));
+                ApplyStepOrder(cfg.Steps.Where((x, k) => !gone.Contains(k)).ToList());
+            }));
+            m.Show(over, at);
+        }
+
+        /// <summary>The ... button of the map.</summary>
+        void ShowMapMenu(Control over)
+        {
+            if (ClickEngine.IsRunning || recording) return;
+            var map = Places.Read(cfg.Steps);
+            var m = LMenu();
+            m.Items.Add(LItem("Add a pop-up that's on the screen now...", AddPopNow, true, true));
+            int n = MetHere().Count;
+            m.Items.Add(LItem(n == 0 ? "No unknown screens met yet" : "Screens it didn't know (" + n + ")...", ShowMet, n > 0));
+            if (map.Pops.Count > 0)
+            {
+                var pops = LItem("Pop-ups", null);
+                foreach (var p in map.Pops.Take(30)) { int row = p.Row; pops.DropDownItems.Add(LItem(p.Name.Length > 0 ? p.Name : "no name", () => ShowPopMenu(row, over, new Point(0, over.Height)))); }
+                m.Items.Add(pops);
+            }
+            m.Items.Add(new ToolStripSeparator());
+            var copy = LItem("Copy this map to", null);
+            for (int k = 0; k < Settings.SlotCount; k++)
+            {
+                if (k == cfg.CurSlot || (cfg.Slots[k].Count == 0 && copy.DropDownItems.Count >= 12)) continue;
+                int kk = k;
+                copy.DropDownItems.Add(LItem(cfg.SlotNames[k] + (cfg.Slots[k].Count == 0 ? "  (empty)" : ""), () => CopyMapTo(kk)));
+            }
+            copy.Enabled = map.Places.Count > 0;
+            m.Items.Add(copy);
+            m.Items.Add(LItem("Forget how the ways did", () => { ClickEngine.ForgetWays(Places.Read(cfg.Steps)); ClickEngine.SaveWays(WaysFile); RefreshPlaces(); Flash("It learns again which ways are quick and which ones work"); }, map.Ways.Any(w => ClickEngine.WayStat(map, w) != null)));
+            m.Show(over, new Point(0, over.Height));
+        }
+
+        void CopyMapTo(int k)
+        {
+            KeepVersions(k);   // so it can go back
+            int n = Places.CopyMap(cfg.Steps, cfg.Slots[k], 500);
+            if (n < 0) { Flash("It doesn't fit: \"" + cfg.SlotNames[k] + "\" would have more than 500 steps"); return; }
+            if (n > 0) cfg.Save();
+            Flash(n == 0 ? "\"" + cfg.SlotNames[k] + "\" already has all of this map" : "Copied the map to \"" + cfg.SlotNames[k] + "\". What you do on each place stayed here.", 6000);
+        }
+
+        // ---------------- how often ----------------
+
+        /// <summary>How often Play the map goes to a place: 0 = in turn, below 0 = only when a step sends it.</summary>
+        void SetOften(MacroStep s, int ms)
+        {
+            s.Ms = Math.Max(0, ms);
+            s.Count = ms < 0 ? 1 : 0;
+            string what = ms < 0 ? "only goes to \"" + s.Text + "\" when a step sends it" : ms == 0 ? "goes to \"" + s.Text + "\" every time it's its turn" : "goes to \"" + s.Text + "\" every " + Logic.TimeText(ms);
+            string more = "";
+            if (!cfg.Steps.Any(Places.IsMap))
+            {
+                int here = cfg.Steps.FindIndex(x => !(x.Kind == StepKind.Block || x.Kind == StepKind.End) || !Places.IsAny(x));
+                if (here >= 0 && here < cfg.Steps.Count && Places.IsHere(cfg.Steps[here])) { cfg.Steps[here].X = Places.MapCall; cfg.Steps[here].Ms = Places.GoLimit; }
+                else if (Logic.Build(cfg.Steps).OnlyActions && cfg.Steps.Count < 500) cfg.Steps.Insert(0, new MacroStep { Kind = StepKind.Call, X = Places.MapCall, Ms = Places.GoLimit });
+                else more = ". Add the step \"Play the map\" for that";
+            }
+            LogicChanged();
+            Flash("Play the map " + what + more, 6000);
+        }
+
+        void AskOften(MacroStep s)
+        {
+            var cc = System.Globalization.CultureInfo.CurrentCulture;
+            string v = PromptForm.Ask(this, "How often", "Play the map goes to \"" + s.Text + "\" every so many minutes. Empty = every time it's its turn.", s.Ms > 0 ? (s.Ms / 60000.0).ToString("0.##", cc) : "", true);
+            if (v == null) return;
+            double min = 0;
+            if (v.Trim().Length > 0 && (!double.TryParse(v, System.Globalization.NumberStyles.Float, cc, out min) || min < 0.05 || min > 1440)) { Flash("Type minutes, like 5"); return; }
+            SetOften(s, (int)Math.Round(min * 60000));
         }
 
         // ---------------- pictures of the places ----------------
@@ -470,6 +744,12 @@ namespace AC
             var m = LMenu();
             m.Items.Add(LItem("Take me there", () => GoToPlace(name), name.Length > 0, true));
             m.Items.Add(LItem("Rename...", () => RenamePlace(s)));
+            var often = LItem("Play the map comes here: " + Places.Often(s), null);
+            often.DropDownItems.Add(LItem("In turn, every time", () => SetOften(s, 0), true, s.Count != 1 && s.Ms == 0));
+            foreach (int min in new[] { 1, 2, 5, 10, 15, 30, 60 }) { int ms = min * 60000; often.DropDownItems.Add(LItem(min == 60 ? "Every hour" : min == 1 ? "Every minute" : "Every " + min + " minutes", () => SetOften(s, ms), true, s.Count != 1 && s.Ms == ms)); }
+            often.DropDownItems.Add(LItem("Every ... minutes", () => AskOften(s)));
+            often.DropDownItems.Add(LItem("Only when a step sends it", () => SetOften(s, -1), true, s.Count == 1));
+            m.Items.Add(often);
             var how = LItem("How it's recognized", null);
             how.DropDownItems.Add(LItem("Now: " + (string.IsNullOrWhiteSpace(s.Goto) ? "nothing yet" : ShortText(Logic.DescribeText(s.Goto))), null, false));
             how.DropDownItems.Add(LItem("Take its look again (show that screen first)", () => RetakePlace(s)));
@@ -640,19 +920,21 @@ namespace AC
             var s = row.S;
             if (Places.IsPlace(s)) ShowPlaceMenu(row.Index, row, new Point(Theme.S(116), row.Height));
             else if (Places.IsGo(s)) { var m = LMenu(); AddGoItems(m, s, row.Index); ShowLMenu(m, row); }
-            else if (Places.IsWay(s) || Places.IsHere(s)) ShowPlaces();
+            else if (Places.IsPop(s)) ShowPopMenu(row.Index, row, new Point(Theme.S(116), row.Height));
+            else if (Places.IsWay(s) || Places.IsHere(s) || Places.IsMap(s)) ShowPlaces();
             else if (Places.IsLost(s)) EditLimit(row.Index);
             else return false;
             return true;
         }
 
-        /// <summary>A tile of the step picker: a place (110), Go to (111) or Play this place (112).</summary>
+        /// <summary>A tile of the step picker: a place (110), Go to (111), Play this place (112), Play the map (113) or a pop-up (114).</summary>
         void InsertPlaceStep(int at, int code)
         {
             if (code == StepPalette.PlaceCode) { ShowPlaces(); AddPlaceScreen(); return; }
+            if (code == StepPalette.PopCode) { ShowPlaces(); AddPopNow(); return; }
             if (cfg.Steps.Count >= 500) { Flash("That's the limit (500 steps)"); return; }
             var first = cfg.Steps.FirstOrDefault(x => Places.IsPlace(x) && !string.IsNullOrWhiteSpace(x.Text));
-            var s = code == StepPalette.GoCode ? new MacroStep { Kind = StepKind.Call, X = Places.GoCall, Text = first == null ? "" : first.Text.Trim(), Ms = Places.GoLimit }
+            var s = code == StepPalette.MapCode ? new MacroStep { Kind = StepKind.Call, X = Places.MapCall, Ms = Places.GoLimit } : code == StepPalette.GoCode ? new MacroStep { Kind = StepKind.Call, X = Places.GoCall, Text = first == null ? "" : first.Text.Trim(), Ms = Places.GoLimit }
                                                : new MacroStep { Kind = StepKind.Call, X = Places.HereCall, Ms = Places.HereLimit };
             var order = cfg.Steps.ToList();
             order.Insert(at, s);
@@ -660,16 +942,17 @@ namespace AC
             stepList.ClearSelection();
             stepList.ScrollTo(at);
             if (first == null) { ShowPlaces(); Flash("Show it your game's screens first: press Teach on the map"); }
-            else Flash(code == StepPalette.GoCode ? "Step " + (at + 1) + " finds its own way to \"" + s.Text + "\" from any place. Click the name to pick another." : "Step " + (at + 1) + " looks which place is on the screen and does that place's steps", 5000);
+            else Flash(code == StepPalette.MapCode ? "Step " + (at + 1) + " goes to the place whose turn it is and does its steps. Click a place on the map to set how often." : code == StepPalette.GoCode ? "Step " + (at + 1) + " finds its own way to \"" + s.Text + "\" from any place. Click the name to pick another." : "Step " + (at + 1) + " looks which place is on the screen and does that place's steps", 5000);
         }
 
         void EditPlaceLimit(int i)
         {
             var s = cfg.Steps[i];
+            if (Places.IsPlace(s)) { AskOften(s); return; }
             var cc = System.Globalization.CultureInfo.CurrentCulture;
             string hint = Places.IsWay(s) ? "How long it may take to arrive once its steps are done, in seconds. Empty = up to " + Places.ArriveMs / 1000 + ", less once it knows the way is quick."
                         : Places.IsLost(s) ? "How long the screen must be unknown before these steps run, in seconds. Empty = " + Places.LostMs / 1000 + "."
-                        : Places.IsGo(s) ? "The longest the whole trip may take, in seconds. Empty = no limit."
+                        : Places.IsGo(s) || Places.IsMap(s) ? "The longest the whole trip may take, in seconds. Empty = no limit."
                         : "The longest it looks for a place it knows, in seconds. Empty = keep looking.";
             string v = PromptForm.Ask(this, Logic.Title(s) + " (step " + (i + 1) + ")", hint, s.Ms > 0 ? (s.Ms / 1000.0).ToString("0.##", cc) : "", true);
             if (v == null) return;

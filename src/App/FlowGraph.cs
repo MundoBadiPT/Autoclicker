@@ -283,7 +283,7 @@ namespace AC
                 case StepKind.ReadNumber: return "hash";
                 case StepKind.Screenshot: return "image";
                 case StepKind.Jump: return "right";
-                case StepKind.Call: return Places.IsGo(s) ? "route" : Places.IsHere(s) ? "target" : "play";
+                case StepKind.Call: return Places.IsGo(s) ? "route" : Places.IsHere(s) ? "target" : Places.IsMap(s) ? "map" : "play";
                 case StepKind.Branch: return "branch";
                 case StepKind.Block:
                     switch (Logic.BT(s))
@@ -294,7 +294,7 @@ namespace AC
                         case BlockType.Random: return "dice";
                         case BlockType.Choose: return "list";
                         case BlockType.Try: return "check";
-                        case BlockType.Action: return Places.IsPlace(s) ? "map" : Places.IsWay(s) ? "route" : Places.IsLost(s) ? "search" : "bookmark";
+                        case BlockType.Action: return Places.IsPlace(s) ? "map" : Places.IsWay(s) ? "route" : Places.IsLost(s) ? "search" : Places.IsPop(s) ? "window" : "bookmark";
                         case BlockType.Whenever: return "eye";
                         case BlockType.Idle: return "clock";
                     }
@@ -364,7 +364,7 @@ namespace AC
                 }
             // a step of a way failed: back to the Go to that took it
             for (int p = from >= 0 ? sh.Parent[from] : -1; p >= 0; p = sh.Parent[p])
-                if (Places.IsWay(st[p]) || Places.IsLost(st[p]))
+                if (Places.IsWay(st[p]) || Places.IsLost(st[p]) || Places.IsPop(st[p]))
                     foreach (var go in Nodes.Where(x => x.Ports.Any(q => q.Dashed && q.Target == p)))
                     {
                         path = Way(go, -1, want);
@@ -374,6 +374,15 @@ namespace AC
             foreach (var x in Nodes)
                 if (x.IsStep && x.Ports.Count > 1 && st[x.Step].Kind == StepKind.Block && Logic.BT(st[x.Step]) == BlockType.Try && x.Ports[1].Target == want)
                     return new List<KeyValuePair<FlowNode, int>> { new KeyValuePair<FlowNode, int>(x, 1) };
+            // it failed in an Action or a place, and the Try it came from has nothing in "if it fails"
+            bool watched = false;
+            for (int p = from; p >= 0; p = sh.Parent[p]) watched |= IsWatch(p);
+            foreach (var x in Nodes)
+                if (!watched && x.IsStep && x.Ports.Count > 1 && st[x.Step].Kind == StepKind.Block && Logic.BT(st[x.Step]) == BlockType.Try)
+                {
+                    path = Way(x, 1, want);
+                    if (path != null) return path;
+                }
             // back to where a Whenever came in between
             path = Way(a, -1, Return);
             if (path != null) return path;
@@ -411,7 +420,7 @@ namespace AC
                             {
                                 came[call] = wire;
                                 // Go to looks where it is and may take another way, and so does what ran Lost
-                                bool again = call.IsStep && act >= 0 && (Places.IsWay(st[act]) || Places.IsLost(st[act]));
+                                bool again = call.IsStep && act >= 0 && (Places.IsWay(st[act]) || Places.IsLost(st[act]) || Places.IsPop(st[act]));
                                 open.Enqueue(new KeyValuePair<FlowNode, int>(call, again ? -1 : 0));
                             }
                         continue;
@@ -431,7 +440,7 @@ namespace AC
             return path;
         }
 
-        bool IsWatch(int i) { return sh.IsOpener(i) && Logic.BT(st[i]) == BlockType.Whenever; }
+        bool IsWatch(int i) { return sh.IsOpener(i) && (Logic.BT(st[i]) == BlockType.Whenever || Places.IsPop(st[i])); }
 
         /// <summary>Step i is inside the loop that starts at step o.</summary>
         bool Holds(int o, int i)
@@ -584,7 +593,7 @@ namespace AC
                             return;
                         }
                         case BlockType.Action:
-                            ports.Add(P(Places.IsPlace(s) ? "what to do here" : Places.IsWay(s) ? "how to get there" : "runs", FallTo(i + 1), i + 1));
+                            ports.Add(P(Places.IsPlace(s) ? "what to do here" : Places.IsWay(s) ? "how to get there" : Places.IsPop(s) ? "when it shows up" : "runs", FallTo(i + 1), i + 1));
                             return;
                         case BlockType.Whenever:
                             ports.Add(P("when true", FallTo(i + 1), i + 1, 1));
@@ -624,6 +633,13 @@ namespace AC
                         // which of them it plays depends on where it is
                         if (map == null) map = Places.Read(st, sh);
                         int goal = Places.IsGo(s) ? map.Find(s.Text) : -1;
+                        if (Places.IsMap(s))
+                        {
+                            foreach (var p in map.Places.Where(p => p.Auto).Take(6)) ports.Add(new FlowPort { Label = "at " + p.Name, Target = p.Row, Dashed = true });
+                            foreach (var w in map.Ways.Where(w => !w.ByItself).Take(6)) ports.Add(new FlowPort { Label = "by " + map.Places[w.To].Name, Target = w.Row, Dashed = true });
+                            if (map.Lost >= 0) ports.Add(new FlowPort { Label = "lost", Target = map.Lost, Dashed = true });
+                            return;
+                        }
                         var to = Places.IsHere(s) ? map.Places.Where(p => Logic.Inside(st, sh, p.Row) > 0).Select(p => new KeyValuePair<int, string>(p.Row, "at " + p.Name))
                                : map.Ways.Where(w => goal >= 0 && w.From != goal && !w.ByItself && Places.Route(map, w.To, goal) != null).OrderBy(w => w.To == goal ? 0 : 1)
                                          .Select(w => new KeyValuePair<int, string>(w.Row, "from " + map.Places[w.From].Name));

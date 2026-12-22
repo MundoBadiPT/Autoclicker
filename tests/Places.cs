@@ -123,7 +123,7 @@ namespace AC
             foreach (var n in new[] { "Menu", "Shop", "Fight" }) st.AddRange(Places.NewPlace(n, "yes"));
             string said = Places.Merge(st, l, 500);
             var m = Places.Read(st);
-            Same(m.Ways.Count + " " + Places.IsHere(st[0]) + " " + Logic.Inside(st, Logic.Build(st), m.Places[0].Row), "3 True 3", "put in the macro (" + said + ")");
+            Same(m.Ways.Count + " " + Places.IsMap(st[0]) + " " + Logic.Inside(st, Logic.Build(st), m.Places[0].Row), "3 True 3", "put in the macro (" + said + ")");
             int was = st.Count;
             Places.Merge(st, l, 500);
             Same(st.Count, was, "learning the same again adds nothing");
@@ -161,6 +161,100 @@ namespace AC
             ClickEngine.VarsNow.TryGetValue("tried", out v); Same(v, 1.0, "it tries a broken way once, then remembers");
             var m = Places.Read(st);
             Same(ClickEngine.WayStat(m, m.Ways[0]).Percent + " " + ClickEngine.WayStat(m, m.Ways[1]).Ok, "0 2", "how the ways did");
+            // kept in a file
+            string file = System.IO.Path.GetTempFileName();
+            ClickEngine.SaveWays(file);
+            ClickEngine.ForgetWays();
+            ClickEngine.LoadWays(file);
+            System.IO.File.Delete(file);
+            Same(ClickEngine.WayStat(m, m.Ways[0]).Percent + " " + ClickEngine.WayStat(m, m.Ways[1]).Ok, "0 2", "what it learned is kept in a file");
+            ClickEngine.ForgetWays(m);
+            Ok(ClickEngine.WayStat(m, m.Ways[1]) == null, "and can be forgotten");
+        }
+
+        static Dictionary<string, double> Played(MacroStep[] st, int rounds, int longest = 5000)
+        {
+            ClickEngine.Start(new ClickJob { Mode = 4, Steps = st, SlotSteps = new MacroStep[Settings.SlotCount][], MacroSpeed = 1, MaxRounds = rounds, StartDelayMs = 0 });
+            int t0 = Environment.TickCount;
+            while (ClickEngine.IsRunning && Environment.TickCount - t0 < longest) System.Threading.Thread.Sleep(5);
+            ClickEngine.Stop();
+            while (ClickEngine.IsRunning) System.Threading.Thread.Sleep(5);
+            return new Dictionary<string, double>(ClickEngine.VarsNow, StringComparer.OrdinalIgnoreCase);
+        }
+
+        static void PlacesMore()
+        {
+            // the words
+            const string map = "playmap limit 60s; place Shop every 5m when p = 1; set shop++; end; place Fight when p = 2; set fight++; end; place Menu when p = 0; end; place Bank never when p = 3; set bank++; end; " +
+                "way Menu to Shop; set p = 1; end; way Shop to Menu; set p = 0; end; way Menu to Fight; set p = 2; end; way Fight to Menu; set p = 0; end; popup \"Daily gift\" when gift = 1; set gift = 0; set closed++; end; lost; set p = 0; end";
+            var st = M(map);
+            string t = MacroScript.ToText(st);
+            Same(MacroScript.ToText(M(t)), t, "the map's steps as text");
+            Same(MacroScript.ToText(Settings.ParseSteps(Settings.StepsText(st))), t, "and as they're saved");
+            var m = Places.Read(st);
+            Same(string.Join(" ", m.Places.Select(p => p.Name + ":" + (p.Auto ? p.Every / 1000 : -1))) + " " + m.Pops.Count, "Shop:300 Fight:0 Menu:-1 Bank:-1 1", "how often each place gets its turn");
+            Ok(!Logic.Check(st, new string[0]).Any(p => p.Error), "no broken steps: " + string.Join("; ", Logic.Check(st, new string[0]).Select(p => p.Text)));
+            Ok(Logic.Check(M("playmap; place A when p = 1; end"), new string[0]).Any(p => p.Error), "Play the map needs a place with steps");
+            Ok(Logic.Check(M("popup A; end"), new string[0]).Any(p => p.Error), "a pop-up needs a check");
+            FlowGraph.Build(st, null);
+
+            // whose turn
+            var last = new Dictionary<string, double>();
+            double now = 0, wait, d;
+            var turns = new List<string>();
+            for (int k = 0; k < 8; k++)
+            {
+                int i = Places.NextUp(m, p => last.TryGetValue(p.Name, out d) ? d : -1, now, out wait);
+                turns.Add(m.Places[i].Name[0].ToString()); last[m.Places[i].Name] = now; now += 100000;
+            }
+            Same(string.Concat(turns), "SFFSFFSF", "a timed place comes when it's due, the others fill the time");
+            st[m.Places[1].Row].Count = 1;
+            m = Places.Read(st);
+            Same(Places.NextUp(m, p => now, now + 60000, out wait) + " " + wait, "-1 240000", "nothing to do until the timer is done");
+            st[m.Places[1].Row].Count = 0;
+
+            // for real
+            ClickEngine.ForgetWays();
+            var v = Played(M(map).ToArray(), 6);
+            Same(v["shop"] + " " + v["fight"] + " " + v.ContainsKey("bank"), "1 5 False", "Play the map plays the right places");
+            Same(ClickEngine.VisitsOf("Fight").Count, 5, "it counts the visits");
+            v = Played(M("set gift = 1; set a++; wait 800ms; set b++; popup Gift when gift = 1; set gift = 0; set closed++; end").ToArray(), 1);
+            Same(v["closed"] + " " + v["a"] + " " + v["b"], "1 1 1", "a pop-up is closed between two steps, then it goes on");
+            v = Played(M("set p = 9; goto A limit 3s; set done = 1; place A when p = 1; end; popup Gift when p = 9; set p = 0; set closed++; end; place B when p = 0; end; way B to A; set p = 1; end").ToArray(), 1);
+            Same(v["closed"] + " " + v["done"] + " " + v["p"], "1 1 1", "a pop-up in the way of Go to");
+            int t0 = Environment.TickCount;
+            v = Played(M("loop 20; set a++; wait 100ms; end; popup Stuck when yes; set tries++; end").ToArray(), 1);
+            Ok(v["a"] == 20 && v["tries"] >= 2 && v["tries"] <= 4, "a pop-up that doesn't close can't hold it up (" + v["tries"] + " tries)");
+            v = Played(M("try; goto A limit 3s; iffails; set bad = 1; end; place A when p = 1; end; place B when p = 0; end; way B to A; set p = 1; end; popup Gift when g = 0; set g = 1; waituntil no limit 1ms; end; set never = 1; end").ToArray(), 1);
+            Ok(!v.ContainsKey("bad") && v["p"] == 1, "a pop-up that can't be closed isn't the macro's fault");
+
+            // testing the ways: one works, one doesn't, one leads to a place that has no other way in
+            int met = 0;
+            ClickEngine.MetScreen = () => met++;
+            var ways = M("place A when p = 0; end; place B when p = 1; end; place C when p = 2; end; way A to B; set p = 1; end; way B to A; set p = 0; end; way A to C limit 20ms; set x++; end; way C to A; set p = 0; end");
+            ways.InsertRange(0, new[] { new MacroStep { Kind = StepKind.Call, X = Places.TestCall }, new MacroStep { Kind = StepKind.Jump, Button = (int)JumpType.Stop } });
+            ClickEngine.TestSaid = "";
+            v = Played(ways.ToArray(), 1);
+            Same(ClickEngine.TestSaid, "2 of 4 ways work. Didn't arrive: A \u2192 C. 1 not tried: nothing leads to C", "testing the ways");
+            Same(v["x"], 2.0, "a way that doesn't arrive is tried twice");
+            Same(met, 0, "it knew every screen");
+            Played(M("set p = 9; goto A limit 400ms; place A when p = 1; end; lost after 100ms; set l++; end").ToArray(), 1);
+            Ok(met >= 1, "a screen it doesn't know is shown to the app");
+            ClickEngine.MetScreen = null;
+
+            // copying the map
+            var to = M("press A; place Shop when p = 7; end");
+            Same(Places.CopyMap(M(map), to, 500), 9, "copied to another macro");
+            m = Places.Read(to);
+            Same(m.Places.Count + " " + m.Ways.Count + " " + m.Pops.Count + " " + (m.Lost > 0) + " " + m.Places.Any(p => p.Auto) + " " + m.Places[0].Check, "4 4 1 True False p = 7", "without what's done there, and what it had stays");
+            Same(Places.CopyMap(M(map), to, 500), 0, "only once");
+            Same(Places.CopyMap(M(map), M("press A"), 10), -1, "it says when it doesn't fit");
+
+            // the ghost plays it too
+            var f = FlowForecast.Run(M(map).ToArray(), O());
+            Ok(f.Rounds > 100 && f.StuckAt < 0, "the ghost plays the map (" + f.Rounds + " rounds)");
+            var part = Screen(400, 300, g => { Fill(g, 0x203040, 0, 0, 400, 300); Fill(g, 0xFF8800, 50, 50, 100, 80); });
+            Same(part.Crop(new Rectangle(150, 100, 60, 60)).At(0, 0) + " " + (part.Crop(new Rectangle(90, 100, 60, 60)) == null), 0xFF8800 + " True", "a part of a picture");
         }
     }
 }

@@ -48,7 +48,7 @@ namespace AC
                 new KeyValuePair<string, Action>("ways through the graph", Ways),
                 new KeyValuePair<string, Action>("stress test", Stress), new KeyValuePair<string, Action>("tune-up", Tune),
                 new KeyValuePair<string, Action>("forecast", Forecast), new KeyValuePair<string, Action>("goals", Goals), new KeyValuePair<string, Action>("compare", Compare), new KeyValuePair<string, Action>("GIFs", Gif),
-                new KeyValuePair<string, Action>("places: the map and its ways", PlacesMap), new KeyValuePair<string, Action>("places: telling screens apart", PlacesLooks), new KeyValuePair<string, Action>("places: learning by watching", PlacesLearn), new KeyValuePair<string, Action>("places: the ghost", PlacesGhost),
+                new KeyValuePair<string, Action>("places: the map and its ways", PlacesMap), new KeyValuePair<string, Action>("places: telling screens apart", PlacesLooks), new KeyValuePair<string, Action>("places: learning by watching", PlacesLearn), new KeyValuePair<string, Action>("places: the ghost", PlacesGhost), new KeyValuePair<string, Action>("places: playing the map, pop-ups, testing the ways", PlacesMore),
             })
             {
                 int was = bad, n = done;

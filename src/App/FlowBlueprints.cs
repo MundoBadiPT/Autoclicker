@@ -151,7 +151,7 @@ namespace AC
         }
 
         static readonly HashSet<string> Words = new HashSet<string>(new[] { "press", "hold", "down", "up", "type", "wait", "click", "move", "scroll", "drag", "repeat", "loop", "if", "else", "end", "while", "until",
-            "random", "option", "choose", "case", "try", "iffails", "group", "action", "call", "return", "whenever", "whenidle", "break", "next", "stop", "restart", "set", "read", "run", "window", "screenshot", "counter", "findany", "place", "way", "lost", "goto", "playplace" });
+            "random", "option", "choose", "case", "try", "iffails", "group", "action", "call", "return", "whenever", "whenidle", "break", "next", "stop", "restart", "set", "read", "run", "window", "screenshot", "counter", "findany", "place", "way", "lost", "goto", "playplace", "playmap", "popup" });
 
         /// <summary>Reads what's typed. Blocks left open get their End.</summary>
         public static bool TryRead(string text, out List<MacroStep> steps, out string error)
