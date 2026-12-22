@@ -15,7 +15,7 @@ Two native apps in Swift, without libraries, in the same spirit as the Windows a
 - Clicks and keys are `CGEvent`s (`Hands`). macOS allows them once the person turns Autoclicker on in System Settings. `Permission` knows what that list is called in each macOS: Apple renamed it in 27.0 and in 27.3.
 - Each run has its own thread (`Runner`), and `Player` turns the plan into events on an exact clock. Nothing stays pressed when a run ends.
 - It never clicks on its own windows (`Frames`), except the practice pad.
-- Hotkeys use Carbon's `RegisterEventHotKey`, which needs no permission. Recording (`Recorder`) uses a global event monitor, and `Tidy` makes steps out of what it heard.
+- Hotkeys use Carbon's `RegisterEventHotKey`, which needs no permission. Recording (`Recorder`) uses a listen-only event tap, and `Tidy` makes steps out of what it heard.
 - Updates: once a day it looks for a newer `mac-vX.Y.Z` release and links to it. It's the only time it goes online.
 
 ## How the iPhone app works, and what it can't do

@@ -14,13 +14,13 @@ enum Player {
             run.show(tap.label, tap.spot)
             for i in 1...max(1, tap.clicks) {
                 hands.down(tap.button, p, click: i)
+                run.did()   // here, so a click that Stop cuts short counts too: it did arrive
                 var end = p
                 if let to = tap.slide {
                     end = CGPoint(x: to.x, y: to.y)
                     if !glide(from: p, to: end, ms: max(tap.press, 50), run, hands) { return }
                 } else if !run.clock.wait(until: run.clock.now + tap.press, evenPaused: true) { return }
                 hands.up(tap.button, end, click: i)
-                run.did()
                 if i < tap.clicks, !run.clock.wait(until: run.clock.now + Tap.doubleGap(tap.press), evenPaused: true) { return }
             }
         }
@@ -76,9 +76,9 @@ enum Player {
         case .click:
             let press = max(length, 1)
             hands.down(s.button, p)
+            run.did()
             guard run.clock.wait(until: run.clock.now + press, evenPaused: true) else { return false }
             hands.up(s.button, p)
-            run.did()
             at += press + (s.times > 1 ? 30 / speed : Tap.lift)
         case .mouseDown: hands.down(s.button, p); run.did()
         case .mouseUp: hands.up(s.button, p)
@@ -86,9 +86,9 @@ enum Player {
         case .drag:
             let end = CGPoint(x: s.x2, y: s.y2), ms = max(length, 50)
             hands.down(s.button, p)
+            run.did()
             guard glide(from: p, to: end, ms: ms, run, hands) else { return false }
             hands.up(s.button, end)
-            run.did()
             at += ms
         case .scroll:
             hands.move(p)
@@ -105,9 +105,9 @@ enum Player {
         case .key:
             let press = max(length, 5)
             hands.key(s.key, down: true, mods: s.mods)
+            run.did()
             guard run.clock.wait(until: run.clock.now + press, evenPaused: true) else { return false }
             hands.key(s.key, down: false, mods: s.mods)
-            run.did()
             at += press + (s.times > 1 ? 30 / speed : Tap.lift)
         case .keyDown: hands.key(s.key, down: true, mods: s.mods); run.did()
         case .keyUp: hands.key(s.key, down: false, mods: s.mods)

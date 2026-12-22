@@ -2,8 +2,8 @@ import AppKit
 
 /// Listens to the mouse and the keys while you play something, for a macro. It leaves Autoclicker's own windows out.
 ///
-/// It hears events before the app in front gets them. A monitor of NSEvent comes later, and there macOS keeps some keys back
-/// (those with accents, like A and S, while it waits to show the accent menu). It's only used when macOS refuses the first way.
+/// It hears events before the app in front gets them. A monitor of NSEvent is simpler, but it missed keys in the test
+/// (MacDrive), so it's only used when macOS refuses the first way.
 final class Recorder {
     private var tap: CFMachPort?
     private var loop: CFRunLoopSource?
