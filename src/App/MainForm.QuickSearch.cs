@@ -63,6 +63,10 @@ namespace AC
             Action<Action> graph = go => { SelectTab(TabFlow); FlowTakeKeys(); BeginInvoke(go); };
             add("Action", "Ready-made sequences", "sequence recipes templates starter farm clicker cooldown skills popup bar random afk", "star", () => { SelectTab(TabSequence); BeginInvoke((Action)ShowRecipes); });
             add("Action", "Rehearse the sequence (no clicks)", "sequence dry run test try preview practice ghost", "eye", () => { SelectTab(TabSequence); BeginInvoke((Action)Rehearse); });
+            add("Action", "The beat grid", "sequence rhythm music drum machine step sequencer combo pattern song bpm tap", "list", () => { SelectTab(TabSequence); BeginInvoke((Action)(() => { if (!ClickEngine.IsRunning && !recording) segOrder.SelectedIndex = 4; })); });
+            add("Action", "Edit the sequence on the screen", "sequence overlay stage points drag move place waits show all", "crosshair", () => { SelectTab(TabSequence); BeginInvoke((Action)OpenStage); });
+            add("Action", "Smart waits for the sequence", "sequence speed faster lag wait button shows up pictures", "clock", () => { SelectTab(TabSequence); BeginInvoke((Action)(() => { if (!OnBeat) ToggleSmart(); })); });
+            add("Action", "A key for this sequence (combo)", "sequence hotkey combo play once on top", "keyboard", () => { SelectTab(TabSequence); BeginInvoke((Action)(() => AskComboKey(cfg.SeqName))); });
             add("Action", "How the last sequence run went", "sequence report missed slow found stats points", "chart", () => { SelectTab(TabSequence); BeginInvoke((Action)ShowSeqReport); });
             add("Action", "Ghost run (play the macro without clicking)", "circuit beta graph simulate simulation test try preview dry", "play", () => graph(() => FlowGhostRun(0)));
             add("Action", "Ready-made circuits", "circuit beta graph ideas recipes templates starter macro farm sell boss heal fishing buy eggs reconnect", "star", () => graph(ShowIdeas));

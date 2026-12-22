@@ -1,6 +1,6 @@
 # Android guide
 
-Autoclicker for Android (version 1.6.0) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
+Autoclicker for Android (version 1.7.0) brings the Windows app's ideas to your phone: **Click**, **Sequence**, **Macro** and **Picture** modes, a floating panel over your games, and the same 18 themes. New here? Start with [[Getting started on Android|Getting-Started-Android]].
 
 ## The five tabs
 
@@ -44,6 +44,19 @@ What a spot can do:
 6. **Picture** (Android 11 or newer): **Find it** taps the picture wherever it is, **If seen** and **If not** tap the spot only when the picture is, or isn't, on the screen. **Keep looking for** says how long it looks before the spot is left out this time.
 
 After a run, each spot shows how often it was tapped, and how often its picture was missed.
+
+### On the beat
+
+Turn on **Play on the beat** and your spots play on a grid, like a drum machine. Good for combos, rhythm games and anything where the timing has to be exact.
+
+1. **Every spot has a line, every box is a moment.** Tap a box to tap there. Drag to the right to keep the finger down. Boxes below each other go down together, and a held finger stays down while others tap (up to 10 fingers).
+2. It starts from the waits you have now.
+3. **Tap it in:** play along on big pads, with as many fingers as you like. Your taps land on the nearest box.
+4. **Fill:** one after the other, all together, a groove, a surprise, or a copy of another pattern.
+5. **Song:** 4 patterns (A to D) in any order, up to 16 long.
+6. **One box:** how long a box takes. Or tap along to your song, and it's set for you.
+
+Spots at the start, at the end and on their own clock still play around it. A spot that looks for a picture is left out: looking takes too long to stay on the beat.
 
 ## Macro mode
 

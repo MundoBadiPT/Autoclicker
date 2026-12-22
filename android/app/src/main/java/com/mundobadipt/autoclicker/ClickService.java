@@ -293,9 +293,12 @@ public final class ClickService extends AccessibilityService implements Engine.L
         Set<Integer> now = new HashSet<>();
         for (Taps.Tap t : p.taps) {
             now.add(t.spot.nr);
-            if (t.with != null) for (Taps.Tap w : t.with) now.add(w.spot.nr);
+            if (t.with != null) for (Taps.Tap w : t.with) if (w.after == 0) now.add(w.spot.nr);
         }
         spotsView.light(now);
+        // on the beat, fingers can come later in the same gesture
+        for (Taps.Tap t : p.taps) if (t.with != null) for (Taps.Tap w : t.with)
+            if (w.after > 0) h.postDelayed(() -> { if (spotsView != null && engine.rehearsing) spotsView.light(java.util.Collections.singleton(w.spot.nr)); }, w.after);
     }
 
     private void tellUi() { if (ui != null) ui.onEngine(); }

@@ -176,6 +176,18 @@ if not os.environ.get('ONLY_MEASURE'):
     check([len(times[g]) for g in '135'] == [8, 8, 8] and all(abs(a - b) <= 8 for a, b in zip(times['1'], times['3'])), 'two fingers at the same moment: ' + got)
     ends = [t[4:6] for t, g in zip(taps, got) if g == '5']
     check(all(abs(x - W // 2) <= 4 and abs(y - H // 4) <= 4 for x, y in ends), 'a slide ends where it should: %s' % ends)
+    # the beat grid: a finger that stays down while others tap, everything on its step, three rounds long
+    step, lines = 125, {'1': 'x---....x---', '3': '..x..x...x', '5': 'x.x.x.x.x.x.x.x'}
+    taps, _ = run(9, mode=1, pressMs=30, seqRounds=3, seqBeat=True, beatMs=step, beatSong='A', spots=[at(int(g), beat=b) for g, b in lines.items()])
+    got = seen(taps); times = {g: [t for t, h in zip(taps, got) if g == h] for g in lines}
+    want = {g: [(r * 16 + i) * step for r in range(3) for i, c in enumerate(b) if c == 'x'] for g, b in lines.items()}
+    check({g: len(v) for g, v in times.items()} == {g: len(v) for g, v in want.items()}, 'the beat grid plays everything: %s' % {g: len(v) for g, v in times.items()})
+    if taps:
+        first = min(t[0] for t in taps)
+        off = sorted(abs(t[0] - first - w) for g in lines for t, w in zip(sorted(times[g]), want[g]))
+        print('     off the beat: half of them %d ms at most, the worst %d ms' % (off[len(off) // 2], off[-1]))
+        check(off[len(off) * 8 // 10] <= 40, 'and on the beat: %s' % off)
+        check(all(420 <= t[3] <= 560 for t in times['1']), 'a finger stays down for four steps: %s' % [t[3] for t in times['1']])
     if int(sh('getprop ro.build.version.sdk')) >= 30:
         # a button that moves: found by its picture, wherever it is
         import io

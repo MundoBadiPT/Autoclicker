@@ -46,7 +46,10 @@ namespace AC
                 "When it plays: in its turn, once at the start, once at the end, or alongside, at the same time as the round and in its own rhythm.",
                 "Follow its picture: the point finds its button again when it moved. It can also only play if a color shows, or if it doesn't.",
                 "Groups (Ctrl+G) play points together, several times, every N rounds or until a color shows. They can shuffle, pick one, take turns, or hold a key meanwhile.",
-                "Big editor: Rehearse shows a run without clicking, Report says how the last run went, and Ready-made has 8 sequences to start from.",
+                "Big editor: Rehearse shows a run without clicking, Report says how the last run went, and Ready-made has 11 sequences to start from.",
+                "Beat: a grid like a drum machine. Every point has a line, every box is a moment. Play it in: tap along with keys 1 to 9 and your taps land on the grid.",
+                "On screen: edit right on your game. Drag a point, click an empty place to add one, turn the wheel over a point to change its wait, Space plays it without clicking.",
+                "Smart waits (speed menu): it goes on as soon as the next button shows up. A saved sequence can have its own key, to play it once on top of what runs.",
                 "Ctrl+Z undoes. The picker on top keeps several sequences. Big editor: the map and points side by side; drag a point on the map to move it.",
                 "Right-click a point to test it, play from there, or make a group. ... copies a sequence code or turns it into a macro." } },
             new Sec { Glyph = "image", Title = "Image tab", Lines = new[] {

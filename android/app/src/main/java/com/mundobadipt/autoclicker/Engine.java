@@ -115,6 +115,7 @@ final class Engine {
             boolean any = false;
             for (Taps.Spot p : q.spots) any |= !p.off;
             if (!any) return "Add a spot in the Sequence tab first.";
+            if (s.beatEmpty()) return Store.BEAT_EMPTY;
             String err = rehearsing ? null : loadLooks(q);
             if (err != null) return err;
             source = q;
@@ -256,13 +257,14 @@ final class Engine {
             t.press = p.press > 0 ? p.press : p.slide ? Store.SLIDE_MS : s.pressMs;
             t.off = p.off; t.waitMax = p.waitMax; t.chance = p.chance; t.when = p.when; t.clock = p.clock; t.together = p.together;
             t.slide = p.slide; t.x2 = p.x2; t.y2 = p.y2; t.look = rehearsing ? Taps.NO_PICTURE : p.look; t.name = p.name;
-            t.nr = i + 1;
+            t.nr = i + 1; t.beat = p.beat;
             q.spots.add(t);
         }
         q.extra = s.randomMs; q.spread = s.spread; q.gap = s.seqGap; q.order = s.seqOrder;
         q.rounds = s.seqStop == 1 ? s.seqRounds : 0;
         q.limit = s.seqStop == 2 ? s.seqSecs * 1000L : 0;
         q.speed = Store.SPEEDS[s.seqSpeed];
+        if (s.seqBeat) { q.order = Taps.ON_BEAT; q.beatMs = s.beatMs; q.beatSteps = s.beatSteps; q.beatSong = s.beatSong; }
         return q;
     }
 
@@ -298,7 +300,7 @@ final class Engine {
             p = Taps.pack(source, ahead, left);
             if (p != null && q != null) {
                 long early = p.taps.get(0).start - elapsed();
-                if (early > 100) { ready = p; waitThen(early); return; }   // the first one of the run may have to wait for its clock
+                if (early > 20) { ready = p; waitThen(early); return; }   // the first one of the run may have to wait for its clock
             }
         }
         if (p != null && q != null && p.taps.get(0).looks()) { lookThenTap(q, p); return; }
@@ -323,7 +325,7 @@ final class Engine {
             for (int i = 0; i < n; i++) {
                 Taps.Tap t = p.taps.get(i);
                 b.addStroke(stroke(t, p.at.get(i)));
-                if (t.with != null) for (Taps.Tap w : t.with) b.addStroke(stroke(w, p.at.get(i)));
+                if (t.with != null) for (Taps.Tap w : t.with) b.addStroke(stroke(w, p.at.get(i) + w.after));
             }
             g = b.build();
         }
