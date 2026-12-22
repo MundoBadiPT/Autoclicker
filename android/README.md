@@ -12,13 +12,15 @@ A native Android app (Java, no libraries) in the same spirit as the Windows app.
 - Settings, spots, macros and the picture list are saved as JSON in SharedPreferences (`Store`).
 - The UI is built in code (`Ui`) with the Windows app's 18 themes (`Pal`, generated from `src/Common/Theme.cs`).
 
+- There are two versions (`productFlavors` in `app/build.gradle`): `github` is the APK on the Releases page, `play` is the one for Google Play ([GOOGLE_PLAY.md](../GOOGLE_PLAY.md)). `BuildConfig.PLAY` is what tells them apart: no updater, no Gallery, no internet permission, and `MainActivity.showConsent` before Accessibility.
+
 ## Build
 
 ```
 cd android
-./gradlew assembleRelease
+./gradlew assembleGithubRelease
 ```
 
-Needs JDK 17 and the Android SDK (platform 35). The APK is `app/build/outputs/apk/release/app-release.apk`, signed with the key in `keys/` (see `keys/README.md`).
+Needs JDK 17 and the Android SDK (platform 36). The APK is `app/build/outputs/apk/github/release/app-github-release.apk`, signed with the key in `keys/` (see `keys/README.md`).
 
 CI (`.github/workflows/android.yml`) builds every push that touches `android/`. Branch builds go to the "Android test build" pre-release. On `main`, a new `versionName` in `version.properties` publishes an `android-vX.Y.Z` release (never marked latest, so the Windows updater isn't affected). The APK is also copied onto the latest Windows release (the updater ignores it), so `releases/latest/download/Autoclicker-Android.apk` always gives the newest Android build. Bump `versionCode` by 1 with every release.

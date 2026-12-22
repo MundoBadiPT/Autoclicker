@@ -58,7 +58,7 @@ def open_app(tab=None):
 adb('root'); time.sleep(3); adb('wait-for-device')
 # a quiet status bar: a full battery, a round time and no notifications
 sh('settings put global sysui_demo_allowed 1')
-for c in ('enter', 'clock -e hhmm 1000', 'battery -e level 100 -e plugged false', 'network -e wifi show -e level 4 -e fully true', 'notifications -e visible false'):
+for c in ('enter', 'clock -e hhmm 1000', 'battery -e level 100 -e plugged false', 'notifications -e visible false'):
     sh('am broadcast -a com.android.systemui.demo -e command ' + c)
 print('== screen %dx%d, %d dpi' % (W, H, DPI))
 
@@ -113,7 +113,7 @@ open(OUT + '/marks.txt', 'w').write('\n'.join(marks) + '\n')
 cx, cy = W // 2, H // 2
 spots = [{'x': cx, 'y': cy, 'wait': 200, 'name': 'Big button', 'times': 5},
          {'x': W // 5, 'y': H // 3, 'wait': 400, 'name': 'Collect', 'every': 2},
-         {'x': W * 4 // 5, 'y': H * 7 // 10, 'wait': 300, 'name': 'Scroll', 'slide': True, 'x2': W * 4 // 5, 'y2': H * 45 // 100, 'press': 400},
+         {'x': W * 35 // 100, 'y': H * 8 // 10, 'wait': 300, 'name': 'Swipe', 'slide': True, 'x2': W * 65 // 100, 'y2': H * 8 // 10, 'press': 400},
          {'x': W // 5, 'y': H * 7 // 10, 'name': 'Refresh', 'when': 3, 'clock': 30}]
 steps = [{'k': 0, 'x': cx, 'y': cy, 'ms': 30, 't': 3}, {'k': 4, 'ms': 800, 't': 1}, {'k': 3, 'x': cx, 'y': H * 3 // 4, 'x2': cx, 'y2': H // 4, 'ms': 300, 't': 1},
          {'k': 2, 'x': W // 4, 'y': H // 2, 'ms': 600, 't': 1}, {'k': 5, 'ms': 0, 't': 1}]

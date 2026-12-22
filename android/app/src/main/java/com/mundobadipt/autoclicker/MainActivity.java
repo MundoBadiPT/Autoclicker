@@ -264,7 +264,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
     private View setupCard() {
         LinearLayout c = Ui.cardBox(this, "Turn on Autoclicker");
         c.setBackground(Ui.shape(Ui.alpha(Ui.pal.accent(), 0.16f), Ui.pal.accent(), 18));
-        c.addView(Ui.hint(this, "Android only lets an app tap for you through Accessibility. It taps and swipes for you, and only looks at the screen in Picture mode and for macro reactions (screenshots never leave your phone)."));
+        c.addView(Ui.hint(this, "Android only lets an app tap for you through Accessibility. It taps and swipes for you, and only looks at the screen to find your pictures (screenshots never leave your phone)."));
         c.addView(step("1", "Tap Open Accessibility, find Autoclicker (often under \"Downloaded apps\" or \"Installed apps\") and turn it on."));
         if (!BuildConfig.PLAY) c.addView(step("2", "If Android says \"Restricted setting\": tap Open app info, then ⋮ at the top right, then \"Allow restricted settings\". Then do step 1 again."));
         // Android only restricts apps that didn't come from a store, so the Google Play version doesn't need the app info page.
