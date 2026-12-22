@@ -2,28 +2,36 @@ name: Windows leaks (temporary)
 on: { push: { branches: [test/leaks-win] } }
 permissions: { contents: read }
 jobs:
-  t:
+  exit:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 4
     strategy:
       fail-fast: false
-      matrix: { part: [extra] }
+      matrix: { app: [app-2, app-fix], n: [1, 2] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           cd bin
-          mkdir shots | Out-Null
-          (New-Object -ComObject Shell.Application).MinimizeAll()
-          .\checks.exe looks ${{ matrix.part }}
-          "exit code $LASTEXITCODE"
-          Get-ChildItem "Autoclicker Data\Logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 12 }
-          Add-Type -AssemblyName System.Drawing
-          $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
-          $p = New-Object System.Drawing.Imaging.EncoderParameters 1
-          $p.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]95)
-          Get-ChildItem shots\*.png | ForEach-Object {
-            $b = [System.Drawing.Image]::FromFile($_.FullName); $m = New-Object System.IO.MemoryStream; $b.Save($m, $enc, $p); $b.Dispose()
-            "PICTURE " + $_.BaseName
-            $t = [Convert]::ToBase64String($m.ToArray()); for ($i = 0; $i -lt $t.Length; $i += 3000) { "P|" + $t.Substring($i, [Math]::Min(3000, $t.Length - $i)) }
+          Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public class W { public delegate bool E(IntPtr h, IntPtr l); [DllImport("user32.dll")] public static extern bool EnumWindows(E e, IntPtr l); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out int p); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder b, int n); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder b, int n); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b); public static string List(int pid) { var s = new StringBuilder(); EnumWindows((h, l) => { int p; GetWindowThreadProcessId(h, out p); if (p == pid) { var b = new StringBuilder(200); var c = new StringBuilder(200); GetWindowText(h, b, 200); GetClassName(h, c, 200); s.AppendLine("  " + h + " visible " + IsWindowVisible(h) + " [" + b + "] " + c); } return true; }, IntPtr.Zero); return s.ToString(); } }'
+          $v = if ("${{ matrix.app }}" -eq "app-2") { "2.0.0" } else { "1.55.2" }
+          "GDI windows"
+          $end = (Get-Date).AddSeconds(75); $codes = @{}; $n = 0; $told = $false
+          while ((Get-Date) -lt $end) {
+            $d = "$env:RUNNER_TEMP\x$n"
+            New-Item -ItemType Directory "$d\Autoclicker Data" -Force | Out-Null
+            Copy-Item "${{ matrix.app }}.exe" "$d\Autoclicker.exe"
+            "mode=4`nopenTab=$($n % 8)`ntours=255`ntutorialSeen=1`nupdateEvery=3`nbackground=0`nrecordMouse=1`nlastVersion=$v" | Set-Content "$d\Autoclicker Data\settings.ini"
+            $p = Start-Process "$d\Autoclicker.exe" -PassThru; $null = $p.Handle
+            Start-Sleep -Milliseconds 2200
+            $w = [W]::List($p.Id) -split "`n" | Where-Object { $_ -match 'visible True \[Autoclicker\]' } | Select-Object -First 1
+            if ($w -match '^\s*(\d+)') { $null = [W]::PostMessage([IntPtr][long]$Matches[1], 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } else { "no window yet" }
+            if (-not $p.WaitForExit(3000)) {
+              $c = 'stayed open'
+              if (-not $told) { $told = $true; [W]::List($p.Id); Get-ChildItem "$d\Autoclicker Data" -Recurse -Filter *.log | ForEach-Object { Get-Content $_.FullName -Tail 8 } }
+              $p.Kill(); $p.WaitForExit()
+            } else { $c = "$($p.ExitCode)" }
+            $codes[$c] = 1 + $codes[$c]; $n++
           }
+          "RESULT ${{ matrix.app }}: $n times opened and closed"
+          $codes.GetEnumerator() | ForEach-Object { "  exit code $($_.Key): $($_.Value) times" }
