@@ -23,7 +23,7 @@ defaults:
 
 jobs:
   mac:
-    runs-on: macos-26
+    runs-on: macos-26-intel   # GitHub has more of these free than Apple silicon ones, and they build for both
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -32,14 +32,14 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test -project Autoclicker.xcodeproj -scheme "Autoclicker Mac" -destination "platform=macOS" -derivedDataPath build \
-            -only-testing:Tests -quiet 2>&1 | grep -v "^ld: warning" | tail -150
+            -only-testing:Tests 2>&1 | grep -v autoShortcut | grep -E "error:|failed|Executed|\*\*" | tail -100
 
       - name: The real app, with real clicks
         run: |
           bash ../.github/scripts/mac_allow.sh
           set -o pipefail
           xcodebuild test -project Autoclicker.xcodeproj -scheme "Autoclicker Mac" -destination "platform=macOS" -derivedDataPath build \
-            -only-testing:MacUITests -resultBundlePath build/ui.xcresult 2>&1 | grep -E "error:|Test Case|Executed|\*\*" | tail -150
+            -only-testing:MacUITests -resultBundlePath build/ui.xcresult 2>&1 | grep -v autoShortcut | grep -E "error:|Test Case|Executed|\*\*" | tail -150
 
       - name: Pictures of the test
         if: always()
@@ -64,7 +64,7 @@ jobs:
           path: apple/out/Autoclicker-Mac.dmg
 
   iphone:
-    runs-on: macos-26
+    runs-on: macos-26-intel   # GitHub has more of these free than Apple silicon ones, and they build for both
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +77,7 @@ jobs:
           xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID" -b | tail -1
           set -o pipefail
           xcodebuild test -project Autoclicker.xcodeproj -scheme "Autoclicker iPhone" -destination "id=$ID" -derivedDataPath build \
-            -resultBundlePath build/ui.xcresult 2>&1 | grep -E "error:|Test Case|Executed|\*\*" | tail -150
+            -resultBundlePath build/ui.xcresult 2>&1 | grep -v autoShortcut | grep -E "error:|Test Case|Executed|\*\*" | tail -150
 
       - name: Pictures of the test
         if: always()
