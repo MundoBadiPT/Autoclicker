@@ -13,8 +13,7 @@ jobs:
           ./build.sh
           bash tests/build.sh
           API=/usr/lib/mono/4.8-api
-          mcs -noconfig -nostdlib $(for r in mscorlib System System.Core System.Drawing System.Windows.Forms; do echo -r:$API/$r.dll; done) -target:exe -out:out/modes.exe wintest/Modes.cs
-          mcs -noconfig -nostdlib $(for r in mscorlib System System.Core System.Drawing System.Windows.Forms; do echo -r:$API/$r.dll; done) -target:exe -out:out/film.exe wintest/Film.cs
+          mcs -noconfig -nostdlib $(for r in Accessibility mscorlib System System.Core System.Drawing System.Windows.Forms Microsoft.VisualBasic System.Web.Extensions System.IO.Compression System.IO.Compression.FileSystem; do echo -r:$API/$r.dll; done) -target:exe -unsafe -nowarn:414,649,1635,1690,1702 -main:AC.SeqT -resource:res/found.wav,found.wav -resource:res/done.wav,done.wav -out:out/seqt.exe src/Common/*.cs src/App/*.cs wintest/Seq.cs
           cp wintest/perf.ps1 out/
       - uses: actions/upload-artifact@v4
         with: { name: t, path: out }
@@ -31,6 +30,8 @@ jobs:
           cd t
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
           Start-Sleep 2; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
-          Invoke-WebRequest https://github.com/MundoBadiPT/Autoclicker/releases/download/v1.53.0/Autoclicker-Portable.exe -OutFile rel.exe
-          New-Item -ItemType Directory rel | Out-Null; Move-Item rel.exe rel\Autoclicker.exe
-          .\film.exe "$pwd\rel\Autoclicker.exe"
+          $exe = (Get-ChildItem Autoclicker*.exe | Where-Object { $_.Name -notmatch 'Setup|Portable' } | Select-Object -First 1).FullName
+          if (-not $exe) { $exe = (Get-ChildItem *Portable*.exe | Select-Object -First 1).FullName }
+          Get-ChildItem *.exe | Format-Table Name, Length
+          New-Item -ItemType Directory app | Out-Null; Copy-Item $exe app\Autoclicker.exe
+          .\seqt.exe "$pwd\app\Autoclicker.exe"
