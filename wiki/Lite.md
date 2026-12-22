@@ -9,7 +9,7 @@ A small, simple Windows autoclicker: one file, one window, no install. It only c
 1. **Speed:** how many clicks a second, a minute or an hour (up to 100 a second).
 2. **Click:** left, right, middle or double.
 3. **Where:** at your mouse, or on one spot. Pick **On one spot** and click the place once.
-4. **Stop:** when you stop it, or by itself after a number of clicks.
+4. **Stop by itself:** never, or after a number of clicks.
 5. Press **F6** to start, and **F6** again to stop. It works from inside your game.
 
 ## Good to know

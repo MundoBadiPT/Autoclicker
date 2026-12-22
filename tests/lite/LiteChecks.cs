@@ -58,7 +58,7 @@ namespace AC.Lite
         static int bad;
         static readonly string Ini = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Autoclicker Lite", "settings.ini");
 
-        static void Check(bool ok, string what) { if (!ok) bad++; Console.WriteLine((ok ? "ok   " : "FAIL ") + what); }
+        static void Check(bool ok, string what) { beat = Environment.TickCount; if (!ok) bad++; Console.WriteLine((ok ? "ok   " : "FAIL ") + what); }
         static void Click(int x, int y) { SetCursorPos(x, y); Thread.Sleep(80); mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(40); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(200); }
         static void Key(int k) { keybd_event((byte)k, 0, 0, IntPtr.Zero); Thread.Sleep(50); keybd_event((byte)k, 0, 2, IntPtr.Zero); Thread.Sleep(150); }
 
@@ -70,10 +70,12 @@ namespace AC.Lite
             return f;
         }
         static bool Shows(string start) { return Find(t => t.StartsWith(start)) != IntPtr.Zero; }
+        static bool Has(string text) { return Find(t => t == text) != IntPtr.Zero; }
         static Point Mid(IntPtr h) { RECT r; GetWindowRect(h, out r); return new Point((r.L + r.R) / 2, (r.T + r.B) / 2); }
         static void Press(string text)
         {
-            var h = Find(t => t.StartsWith(text));
+            var h = Find(t => t == text);
+            if (h == IntPtr.Zero) h = Find(t => t.StartsWith(text));
             if (h == IntPtr.Zero) { Check(false, "there is no \"" + text + "\""); return; }
             var p = Mid(h); Click(p.X, p.Y);
         }
@@ -140,7 +142,8 @@ namespace AC.Lite
         {
             exe = Path.GetFullPath(a[0]);
             if (a.Length > 1) Directory.CreateDirectory(shots = Path.GetFullPath(a[1]));
-            new Thread(() => { Thread.Sleep(240000); Console.WriteLine("FAIL it hangs"); Environment.Exit(2); }) { IsBackground = true }.Start();
+            var main = Thread.CurrentThread;
+            new Thread(() => Watchdog(main)) { IsBackground = true }.Start();
             try { Look_(a); }
             catch (Exception ex) { Check(false, "threw " + ex); }
             var th = new Thread(() => { target = new Target(); Application.Run(target); }) { IsBackground = true };
@@ -154,6 +157,21 @@ namespace AC.Lite
             return 0;
         }
 
+        static volatile int beat = Environment.TickCount;
+        /// <summary>Nothing checked for 40 seconds: say where it hangs, and stop.</summary>
+        static void Watchdog(Thread main)
+        {
+            while (Environment.TickCount - beat < 40000) Thread.Sleep(500);
+#pragma warning disable 618
+            main.Suspend();
+            string at;
+            try { at = new StackTrace(main, false).ToString(); } finally { try { main.Resume(); } catch { } }
+#pragma warning restore 618
+            Console.WriteLine("FAIL it hangs:\n" + at);
+            try { app.Kill(); } catch { }
+            Environment.Exit(2);
+        }
+
         static void Run()
         {
             Start();
@@ -165,12 +183,12 @@ namespace AC.Lite
 
             // Start with the mouse: it must not click its own Stop button, only what you go to
             target.Reset(); Press("Start"); Thread.Sleep(700);
-            Check(Shows("Stop") && Shows("Move your mouse"), "after Start it waits for the mouse to leave");
+            Check(Has("Stop") && Shows("Move your mouse"), "after Start it waits for the mouse to leave");
             Shot("waiting");
             OnTarget(); Thread.Sleep(1050); Shot("running");
             Check(target.Count >= 9 && target.Count <= 13, "then it clicks where the mouse is: " + target.Count + " in a second");
             Press("Stop"); Thread.Sleep(300);
-            Check(Shows("Start") && Shows("Stopped after"), "Stop can be pressed with the mouse");
+            Check(Has("Start") && Shows("Stopped after"), "Stop can be pressed with the mouse");
 
             Rate(10, 3000);
             Type("second", "100", true);
@@ -198,7 +216,7 @@ namespace AC.Lite
             Check(target.Count == 7 && Shows("Done: 7 clicks"), "stops by itself after 7: " + target.Count);
             Press("Double"); target.Reset(); OnTarget(); Key(0x75); Thread.Sleep(1500);
             Check(target.Count == 14, "7 double clicks are 14 presses: " + target.Count);
-            Press("Left"); Press("When I stop it");
+            Press("Left"); Press("Never");
 
             // one spot
             Press("On one spot"); Thread.Sleep(600); Shot("picker", Screen.PrimaryScreen.Bounds);
@@ -219,7 +237,7 @@ namespace AC.Lite
             Key(0x77); Check(Shows("Key: F8"), "F8 is");
             target.Reset(); OnTarget(); Key(0x75); Thread.Sleep(300); Check(target.Count == 0, "F6 does nothing now");
             keybd_event(0x10, 0, 0, IntPtr.Zero); Key(0x77); Thread.Sleep(300); int n = target.Count; Key(0x77); keybd_event(0x10, 0, 2, IntPtr.Zero);
-            Check(n > 2 && Shows("Start"), "F8 works with Shift held: " + n);
+            Check(n > 2 && Has("Start"), "F8 works with Shift held: " + n);
 
             // opening it again shows this one; closing remembers everything
             Process second; Open(exe, out second); Check(second.WaitForExit(5000) && !app.HasExited, "a second one doesn't open");
@@ -246,11 +264,12 @@ namespace AC.Lite
         /// <summary>Every text must fit, at every Windows scale, light and dark.</summary>
         static void Look_(string[] a)
         {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);   // a mistake fails the check, not a dialog nobody sees
             Application.EnableVisualStyles();
             var form = new LiteForm();
             form.Show(); Application.DoEvents();
             var arrange = typeof(LiteForm).GetMethod("Arrange", BindingFlags.NonPublic | BindingFlags.Instance);
-            foreach (float s in new[] { 1f, 1.25f, 1.5f, 2f })
+            foreach (float s in new[] { 1f, 1f, 1.25f, 1.5f, 2f })   // the same size twice: that's Windows going light or dark
             {
                 arrange.Invoke(form, new object[] { s });
                 Application.DoEvents();

@@ -22,12 +22,12 @@ namespace AC.Lite
         readonly NumberBox count = new NumberBox("How many clicks");
         readonly ChoiceRow button = new ChoiceRow("Mouse button", "Left", "Right", "Middle", "Double");
         readonly ChoiceRow where = new ChoiceRow("Where", "At my mouse", "On one spot");
-        readonly ChoiceRow until = new ChoiceRow("Stop", "When I stop it", "After clicks:");
+        readonly ChoiceRow until = new ChoiceRow("Stop by itself", "Never", "After clicks:");
         readonly NumberBox limit = new NumberBox("Stop after this many clicks") { Max = LiteSettings.MaxClicks };
         readonly GoButton go = new GoButton();
         readonly FlatBtn key = new FlatBtn("") { AsLink = true, Align = ContentAlignment.MiddleLeft };
         readonly Switch onTop = new Switch("Stay on top");
-        readonly Label[] heads = { Head("Speed"), Head("Click"), Head("Where"), Head("Stop") };
+        readonly Label[] heads = { Head("Speed"), Head("Click"), Head("Where"), Head("Stop by itself") };
         readonly Label speedHint = Hint(), spotHint = Hint(), status = new Label { UseMnemonic = false, TextAlign = ContentAlignment.MiddleCenter };
         readonly Timer watch = new Timer { Interval = 100 };   // only while it clicks
 
@@ -98,10 +98,15 @@ namespace AC.Lite
 
         void Arrange(float scale)
         {
-            Look.Scale = Math.Max(1, scale);
             Look.Pick();
-            var old = new[] { font, small, big };
-            font = Look.Font(13.5f); small = Look.Font(12); big = Look.Font(21, true);
+            // new fonts only for a new size: a control keeps its font when the new one is equal, so the old one must stay alive
+            Font[] old = { };
+            if (font == null || Look.Scale != Math.Max(1, scale))
+            {
+                old = new[] { font, small, big };
+                Look.Scale = Math.Max(1, scale);
+                font = Look.Font(13.5f); small = Look.Font(12); big = Look.Font(21, true);
+            }
             SuspendLayout();
             BackColor = Look.Bg;
             ForeColor = Look.Text;
@@ -111,7 +116,7 @@ namespace AC.Lite
             ClientSize = new Size(x * 2 + w, S(436));
 
             int[] top = { S(14), S(88), S(162), S(236) };
-            for (int i = 0; i < 4; i++) { heads[i].SetBounds(x, top[i], S(80), S(24)); heads[i].ForeColor = Look.Muted; }
+            for (int i = 0; i < 4; i++) { heads[i].SetBounds(x, top[i], i == 3 ? w : S(80), S(24)); heads[i].ForeColor = Look.Muted; }
             speedHint.SetBounds(x + S(80), top[0], w - S(80), S(24));
             spotHint.SetBounds(x + S(80), top[2], w - S(80), S(24));
             speedHint.ForeColor = spotHint.ForeColor = Look.Muted;
