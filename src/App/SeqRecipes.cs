@@ -186,7 +186,7 @@ namespace AC
             foreach (int i in got)
             {
                 var s = stats[i]; var p = pts[i];
-                if (!p.Finds || s.Found == 0 || Math.Abs(s.MovedX) + Math.Abs(s.MovedY) < 4) continue;
+                if (!p.Finds || s.Found == 0 || s.Jumps * 4 > s.Found /* it's somewhere else all the time: no spot is better */ || Math.Abs(s.MovedX) + Math.Abs(s.MovedY) < 4) continue;
                 l.Add(new SeqInsight { Row = i, NewSpot = true, Text = Name(pts, nums, i) + " was last found " + (int)Math.Round(Math.Sqrt(s.MovedX * s.MovedX + s.MovedY * s.MovedY)) + " pixels from its spot. With its new spot it's found faster." });
             }
             foreach (int i in Enumerable.Range(0, rounds < 2 ? 0 : pts.Count))   // in a short run it just didn't get there yet

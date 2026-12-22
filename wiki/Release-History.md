@@ -32,6 +32,7 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
+| **1.6** | **Sequence, the big one:** two fingers at once, slides, spots on their own clock, a start and an end, spots that find a picture, ready-made sequences, rehearsals, and many sequences |
 | **1.5** | Exact fast taps, tap an area, breaks, sequence orders, a press time for each spot, and a lighter app |
 | **1.4** | Reactions: while a macro runs, "when I see this picture" tap it, play another macro, or stop (Android 11+) |
 | **1.3.1** | Fix: the app closed right after opening (1.2.0 and 1.3.0) |
