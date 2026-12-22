@@ -4,19 +4,28 @@ permissions: { contents: read }
 jobs:
   t:
     runs-on: windows-latest
-    timeout-minutes: 14
+    timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { n: [1, 2, 3] }
+      matrix: { part: ["rewind with", "changed while", "ideas and", "pictures of a run", "ideas window", "a note"] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
           cd bin
+          mkdir shots | Out-Null
           (New-Object -ComObject Shell.Application).MinimizeAll()
-          foreach ($i in 1..12) {
-            .\checks.exe leaks menu | Select-Object -Last 2
-            "run $i exit code $LASTEXITCODE"
+          .\checks.exe leaks "circuit: ${{ matrix.part }}"
+          $c = $LASTEXITCODE
+          "exit code $c"
+          Get-ChildItem "Autoclicker Data\Logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 25 }
+          Add-Type -AssemblyName System.Drawing
+          $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+          $p = New-Object System.Drawing.Imaging.EncoderParameters 1
+          $p.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]82)
+          Get-ChildItem shots\*.png | ForEach-Object {
+            $b = [System.Drawing.Image]::FromFile($_.FullName); $m = New-Object System.IO.MemoryStream; $b.Save($m, $enc, $p); $b.Dispose()
+            "PICTURE " + $_.BaseName
+            $t = [Convert]::ToBase64String($m.ToArray()); for ($i = 0; $i -lt $t.Length; $i += 3000) { "P|" + $t.Substring($i, [Math]::Min(3000, $t.Length - $i)) }
           }
-          Get-WinEvent -FilterHashtable @{LogName='Application'; Level=1,2} -MaxEvents 12 -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*checks*' } | Format-List TimeCreated, ProviderName, Message
-          exit 0
+          exit $c
