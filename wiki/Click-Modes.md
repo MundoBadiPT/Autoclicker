@@ -65,7 +65,7 @@ Makes runs look more like a person:
 
 1. **Start delay** before the run begins.
 2. **Run for** a number of minutes, or **stop at** a time of day.
-3. **Stop when a picture appears** or **when the game closes**.
+3. **Stop when a picture appears** or **when the game closes** (Settings > While running, off unless you turn it on).
 4. **Schedules** to start runs by themselves.
 
 ## Game window

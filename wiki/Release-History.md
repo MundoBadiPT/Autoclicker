@@ -6,6 +6,7 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
+| **1.55.1** | Works everywhere, the desktop too: it no longer pauses when you switch windows or stops when one closes, unless you turn that on |
 | **1.55** | **Places:** a map of your game. Teach it by playing once, then it plays the whole map, with a timer for each place. It finds its own way, closes pop-ups, takes another way when one fails, and tests all its ways |
 | **1.54** | **Sequence, the big one:** points that follow their button, things that play alongside, a start and an end, groups that go on until a color shows, held keys, 8 ready-made sequences, rehearsals and a report of every run |
 | **1.53** | **Click and Sequence modes rebuilt:** areas, rhythms, keys, color triggers, hold to run, live speed, a timeline, shapes and sequences inside sequences. Exact speeds, a smaller and lighter app |

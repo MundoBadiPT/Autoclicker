@@ -298,7 +298,7 @@ namespace AC
                     "Speed: 2 plays twice as fast, 0.5 at half speed.",
                     "Record mouse too: Record also catches clicks.",
                     "Play with Start: Start plays this macro.",
-                    "Pause when another app is in front: waits until your game is back.",
+                    "Pause when another app is in front: turn it on to only play in your game.",
                 },
                 Area = () => Spot(cardPlay),
                 Enter = () =>

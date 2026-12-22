@@ -30,6 +30,16 @@ namespace AC
             Ok(!new ClickExtras { AreaOn = true }.HasArea && !new ClickExtras { KeyOn = true }.HasKey, "nothing chosen yet: it doesn't count");
         }
 
+        /// <summary>Pausing away from the game and stopping when it closes are only on when you turn them on (since 1.55.1).</summary>
+        static void WorksEverywhere()
+        {
+            Func<string[], string> read = l => { var s = Settings.FromLines(l); return s.PauseAway + " " + s.StopGameClosed; };
+            Same(read(new string[0]), "False False", "a new install");
+            Same(read(new[] { "pauseAway=1", "stopGameClosed=1" }), "False False", "settings from before 1.55.1, where both were on for everybody");
+            Same(read(new[] { "onlyInFront=1", "stopWithWindow=1" }), "True True", "turned on");
+            Same(read(new[] { "pauseAway=1", "stopGameClosed=1", "onlyInFront=0", "stopWithWindow=0" }), "False False", "turned off");
+        }
+
         static void Areas()
         {
             var r = new Rectangle(-50, 100, 201, 101);

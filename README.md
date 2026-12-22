@@ -42,7 +42,7 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, made with
 - **Dry run and Spots:** see where clicks would land, without clicking.
 - **Pause / Resume** with F9, and a **mini mode** that stays on top of your game.
 - **Speed:** clicks per second or a delay in ms, with hold-to-click and double click.
-- **Timer and stops:** start delay, run for X minutes, stop at a time of day, stop when a picture appears, or stop when the game closes. Each macro can have its own limits too.
+- **Timer and stops:** start delay, run for X minutes, stop at a time of day, stop when a picture appears, or stop when the game closes (off unless you turn it on). Each macro can have its own limits too.
 - **Humanize:** natural curved mouse moves (Jump, Quick, Natural, Slow), small random changes to timing and position, and short breaks.
 - **Spots that stay put:** spots follow the game window during a run, and move to fit when your screen size changes.
 - **Keeps the PC awake** while a macro runs.

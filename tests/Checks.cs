@@ -41,7 +41,7 @@ namespace AC
             if (args.Length == 1 && args[0].StartsWith("run")) return RealRuns(args[0]);
             foreach (var t in new KeyValuePair<string, Action>[]
             {
-                new KeyValuePair<string, Action>("Click mode's settings", ClickSettings), new KeyValuePair<string, Action>("areas to click in", Areas),
+                new KeyValuePair<string, Action>("Click mode's settings", ClickSettings), new KeyValuePair<string, Action>("works everywhere unless you say so", WorksEverywhere), new KeyValuePair<string, Action>("areas to click in", Areas),
                 new KeyValuePair<string, Action>("rhythms", Rhythms), new KeyValuePair<string, Action>("points as they're saved", SavedPoints),
                 new KeyValuePair<string, Action>("how long a sequence takes", SeqTimes), new KeyValuePair<string, Action>("shapes and tidying up", Shapes), new KeyValuePair<string, Action>("ready-made sequences and the report", ReadyMade), new KeyValuePair<string, Action>("pictures to follow", Looks),
                 new KeyValuePair<string, Action>("blueprints and typing", Pieces), new KeyValuePair<string, Action>("the run's tape", Tape),

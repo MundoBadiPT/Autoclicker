@@ -486,6 +486,7 @@ namespace AC
             followHwnd = job.FollowHwnd; followFrom = job.FollowRect; followNow = job.FollowRect; followTick = 0;
             failedRoot = IntPtr.Zero;
             BgStart(job.Mode != 0 ? job.BgHwnd : IntPtr.Zero);   // follow-the-mouse clicks where your mouse is: never in the background
+            if (bgHwnd != IntPtr.Zero) awayTarget = bgHwnd;      // the window that counts is the linked one, not the one in front
             // give this thread a message queue (needed to hand focus to the target window)
             IntPtr msg = Marshal.AllocHGlobal(64);
             try { PeekMessage(msg, IntPtr.Zero, 0, 0, 0); } catch { }
@@ -1047,7 +1048,7 @@ namespace AC
             {
                 if (job.FocusHwnd != IntPtr.Zero)
                 {
-                    if (job.FocusAlways) { ActivateRoot(job.FocusHwnd, GetForegroundWindow()); awayTarget = job.FocusHwnd; }
+                    if (job.FocusAlways) { ActivateRoot(job.FocusHwnd, GetForegroundWindow()); }
                     else FocusIfOurs(job.FocusHwnd);
                 }
                 int idx = Math.Max(0, Math.Min(n - 1, job.StartStep));
@@ -1770,7 +1771,7 @@ namespace AC
         static void FocusForKeys(ClickJob job)
         {
             if (job.FocusHwnd == IntPtr.Zero) return;
-            if (job.FocusAlways) { ActivateRoot(job.FocusHwnd, GetForegroundWindow()); awayTarget = job.FocusHwnd; }
+            if (job.FocusAlways) { ActivateRoot(job.FocusHwnd, GetForegroundWindow()); }
             else FocusIfOurs(job.FocusHwnd);
             SleepI(60);
         }
