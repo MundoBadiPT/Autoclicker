@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 34, what: shots }
-          - { api: 34, what: android_smoke }
-          - { api: 28, what: android_smoke }
+          - { api: 34, what: slide, n: 1 }
+          - { api: 34, what: slide, n: 2 }
+          - { api: 28, what: slide, n: 1 }
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
