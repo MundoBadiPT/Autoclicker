@@ -268,7 +268,7 @@ private struct SpotsView: View {
             if !q.spots.isEmpty { Button("Delete all spots") { model.sequence.spots = [] }.buttonStyle(ChipStyle()) }
         }
         Card("THE WHOLE SEQUENCE") {
-            Choice($model.sequence.order, [(.inOrder, "In order"), (.shuffle, "Shuffle"), (.thereAndBack, "Back and forth"), (.oneOfThem, "Any one")])
+            Choice($model.sequence.order, [(.inOrder, "In order"), (.shuffle, "Shuffle"), (.thereAndBack, "Bounce"), (.oneOfThem, "Any one")])
             Row("Speed") { Choice($model.sequence.speed, [(0.5, "0.5x"), (1, "1x"), (2, "2x"), (4, "4x")]).frame(width: 220) }
             Row("Wait between rounds") { Number("Wait between rounds", $model.sequence.gap, 0...86_400_000, step: 100, unit: "ms").frame(width: 165) }
             Choice($model.sequence.stop, [(.never, "I stop it"), (.rounds, "After rounds"), (.time, "After time")])

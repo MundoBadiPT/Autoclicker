@@ -42,7 +42,11 @@ final class iPhoneUITests: XCTestCase {
         app.buttons["start"].tap()
         sleep(1)
         let n = number("Taps")
-        XCTAssertTrue((15...60).contains(n), "10 per second for about 3 seconds gave \(n) taps")
+        // How long it ran depends on how fast the simulator finds the buttons, so the page measures the pace.
+        XCTAssertGreaterThan(n, 15)
+        XCTAssertEqual(app.staticTexts["count"].label, "\(n) taps", "Every tap has to arrive")
+        let pace = app.webViews.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'per second'")).firstMatch.label
+        XCTAssertEqual(Double(pace.split(separator: " ")[0]) ?? 0, 10, accuracy: 1.5, pace)
         sleep(1)
         XCTAssertEqual(number("Taps"), n, "It went on after Stop")
     }
