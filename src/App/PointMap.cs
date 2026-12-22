@@ -715,12 +715,15 @@ namespace AC
             Beat.SetBounds(m, bodyY + bodyH + S(12), W - 2 * m, tlH);
             Map.SetBounds(m, bodyY, mapW, bodyH);
             int lx = m + mapW + S(16);
-            // captions line up with the row columns (placed from the right, like the rows)
-            int rw = listW - S(14);
+            List.SetBounds(lx, bodyY + S(22), listW, bodyH - S(22));
+            // captions line up with the row columns (placed from the right, like the rows, which make room for a scroll bar)
+            var row = List.Rows.Cast<Control>().FirstOrDefault();
+            int rw = row != null && row.Width > S(300) ? row.Width : listW - S(14);
             int[] cx = { S(8), S(44), rw - S(296) + S(4), rw - S(192), rw - S(148), rw - S(64) };
             int[] cw = { S(24), S(120), S(96), S(42), S(82), S(36) };
             for (int i = 0; i < caps.Count; i++) caps[i].SetBounds(lx + cx[i], bodyY, cw[i], S(18));
-            List.SetBounds(lx, bodyY + S(22), listW, bodyH - S(22));
+            caps[3].Visible = !onBeat;
+            if (onBeat) caps[4].SetBounds(lx + cx[3], bodyY, S(126), S(18));   // the point's steps take both columns
             int bx = W - m;
             foreach (var b in new[] { BtnReport, BtnRehearse, BtnRecipes }) { int w = S(b == BtnReport ? 100 : 122); bx -= w; b.SetBounds(bx, H - S(43), w, S(34)); bx -= S(8); }
             Mode.SetBounds(m, H - S(43), S(196), S(34));
