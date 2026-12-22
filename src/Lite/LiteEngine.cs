@@ -64,7 +64,7 @@ namespace AC.Lite
         {
             stopping = true;
             stop.Set();
-            thread.Join(500);
+            if (thread.Join(500)) stop.Dispose();   // one for each run
         }
 
         void Go()

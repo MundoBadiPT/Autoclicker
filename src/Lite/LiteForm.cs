@@ -13,6 +13,7 @@ namespace AC.Lite
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadImage(IntPtr module, IntPtr id, uint type, int w, int h, uint flags);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
 
         static readonly string[] Units = { "second", "minute", "hour" };
@@ -148,16 +149,18 @@ namespace AC.Lite
                     int px = i == 0 ? S(16) : S(32);
                     IntPtr icon = LoadImage(GetModuleHandle(null), (IntPtr)1, 1, px, px, 0);
                     if (icon == IntPtr.Zero) continue;
+                    IntPtr was = icons[i];
+                    icons[i] = icon;
                     if (i == 1) Icon = Icon.FromHandle(icon);
-                    else smallIcon = icon;
+                    if (was != IntPtr.Zero) DestroyIcon(was);   // each time Windows goes light or dark they're made again
                 }
-                if (smallIcon != IntPtr.Zero) SendMessage(Handle, 0x80 /* WM_SETICON */, IntPtr.Zero, smallIcon);
+                if (icons[0] != IntPtr.Zero) SendMessage(Handle, 0x80 /* WM_SETICON */, IntPtr.Zero, icons[0]);
             }
             catch { }
             ShowState();
             Invalidate(true);
         }
-        IntPtr smallIcon;
+        readonly IntPtr[] icons = new IntPtr[2];   // small, big
 
         /// <summary>The texts that say what your picks mean.</summary>
         void ShowState()
