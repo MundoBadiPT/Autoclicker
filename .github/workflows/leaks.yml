@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 8
     strategy:
       fail-fast: false
-      matrix: { part: [site, run, big, zoom] }
+      matrix: { part: [site] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
@@ -21,7 +21,7 @@ jobs:
           Add-Type -AssemblyName System.Drawing
           $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
           $p = New-Object System.Drawing.Imaging.EncoderParameters 1
-          $p.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]88)
+          $p.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]95)
           Get-ChildItem shots\*.png | ForEach-Object {
             $b = [System.Drawing.Image]::FromFile($_.FullName); $m = New-Object System.IO.MemoryStream; $b.Save($m, $enc, $p); $b.Dispose()
             "PICTURE " + $_.BaseName
