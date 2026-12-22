@@ -110,8 +110,18 @@ public final class ClickService extends AccessibilityService implements Engine.L
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         size = null;
-        if (panel != null && panelLp != null) keepOnScreen(panel, panelLp);
-        if (bubble != null && bubbleLp != null) keepOnScreen(bubble, bubbleLp);
+        if (panel != null && panelLp != null) turned(panel, panelLp);
+        if (bubble != null && bubbleLp != null) turned(bubble, bubbleLp);
+    }
+
+    private Point place, moved;    // where the floating window was before the phone was turned, and where that put it
+
+    /** The phone was turned: the floating window stays on the screen, and goes back to its place when the phone is turned back. */
+    private void turned(View v, WindowManager.LayoutParams lp) {
+        if (moved == null || lp.x != moved.x || lp.y != moved.y) place = new Point(lp.x, lp.y);   // you moved it since
+        lp.x = place.x; lp.y = place.y;
+        keepOnScreen(v, lp);
+        moved = new Point(lp.x, lp.y);
     }
 
     /** A run is going, or about to. */
