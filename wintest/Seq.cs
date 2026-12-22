@@ -12,7 +12,7 @@ class Game : Form {
     MouseDown+=(s,e)=>{ string on=""; double now=W.Elapsed.TotalMilliseconds;
       if(ChestOn&&ChestR.Contains(e.Location)){ on="chest"; Chest=(Chest+1)%4; Chests++; chest=now; } else if(Boss.Contains(e.Location)){ on="boss"; Hits++; boss=now; } else if(Fill.Contains(e.Location)){ on="fill"; Full=Math.Min(10,Full+1); } else if(Collect.Contains(e.Location)){ on="collect"; Collected+=Full; Full=0; }
       lock(Log) Log.Add(new Ev{T=now,What=e.Button==MouseButtons.Left?"L":"R",X=e.X,Y=e.Y,Shift=(ModifierKeys&Keys.Shift)!=0,On=on}); Invalidate(); };
-    KeyDown+=(s,e)=>{ double now=W.Elapsed.TotalMilliseconds; int k=e.KeyValue-0x31; if(k>=0&&k<4) flash[k]=now; lock(Log) Log.Add(new Ev{T=now,What="K"+e.KeyValue,On=""}); };
+    KeyDown+=(s,e)=>{ double now=W.Elapsed.TotalMilliseconds; int k=e.KeyValue-0x31; if(k>=0&&k<4) flash[k]=now; if(k>=0&&k<4) lock(Log) Log.Add(new Ev{T=now,What="K"+e.KeyValue,On=""}); };
     var t=new System.Windows.Forms.Timer{Interval=33}; t.Tick+=(s,e)=>Invalidate(); t.Start(); }
   static void Btn(Graphics g,Rectangle r,Color c,string t){ using(var b=new SolidBrush(c)) g.FillRectangle(b,r); using(var f=new Font("Segoe UI",14,FontStyle.Bold)) using(var sf=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}) g.DrawString(t,f,Brushes.White,r,sf); }
   protected override void OnPaint(PaintEventArgs e){ var g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias; g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias; g.Clear(Color.FromArgb(34,40,64)); double now=W.Elapsed.TotalMilliseconds;
@@ -53,7 +53,7 @@ static class SeqT {
   Start(120,20,s1,At(Game.Boss,0),en,s2,st); var l=Run(8500,false);
   var boss=l.Where(x=>x.On=="boss").ToList(); var k1=l.Where(x=>x.What=="K49").ToList(); var k2=l.Where(x=>x.What=="K50").ToList(); double rate=(boss.Count-1)*1000/(boss.Last().T-boss[0].T);
   Check(boss.Count==120&&rate>19&&rate<20.5,"boss: "+boss.Count+" clicks at "+rate.ToString("0.0")+" a second with two skills alongside"); Check(k1.Count>=6&&k1.Count<=7&&k2.Count>=3&&k2.Count<=4,"skill 1: "+Gaps(k1)+" ms, skill 2: "+Gaps(k2)+" ms");
-  Check(l.Count(x=>x.On=="fill")==1&&l[0].On=="fill"&&l.Count(x=>x.On=="collect")==1&&l.Last().On=="collect","once at the start, once at the end");
+  Check(l.Count(x=>x.On=="fill")==1&&l[0].On=="fill"&&l.Count(x=>x.On=="collect")==1&&l.Last().On=="collect","once at the start, once at the end: "+string.Join(" ",l.Take(3).Select(x=>x.On+x.What))+" ... "+string.Join(" ",l.Skip(l.Count-3).Select(x=>x.On+x.What)));
   // Shift held during a group, not outside of it
   var hold=new ClickPoint{Kind=4,Mods=2}; Start(5,20,hold,In(At(Game.Fill,0)),In(At(Game.Fill,0)),At(Game.Boss,0)); l=Run(2000,false);
   Check(l.Count(x=>x.On=="fill"&&x.Shift)==10&&l.Count(x=>x.On=="boss"&&!x.Shift)==5&&l.Count(x=>x.On!="")==15,"Shift is down in the group only: "+string.Join(" ",l.Where(x=>x.On!="").Select(x=>x.On+(x.Shift?"+":""))));
