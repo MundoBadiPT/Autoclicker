@@ -50,6 +50,7 @@ namespace AC
             segOrder.SelectedIndex = OnBeat ? 4 : Math.Max(0, Math.Min(3, cfg.SeqOrder));
             if (bigMap != null && !bigMap.IsDisposed) bigMap.ShowBeat(OnBeat);
             applying = was;
+            UpdateModeLbl();
         }
 
         /// <summary>The step, the steps or the song changed.</summary>
@@ -66,6 +67,7 @@ namespace AC
             beatSaveAt = Environment.TickCount + 500;
             if (beatSaveAt == 0) beatSaveAt = 1;
             ShowBeat();
+            UpdateModeLbl();
             if (!ClickEngine.IsRunning) seqPicker.Set(seqPicker.Number, cfg.SeqName, SeqSummary());
             foreach (var list in PointLists()) foreach (PointRow r in list.Rows) if (r.OnBeat != null) { r.OnBeat = cfg.SeqMore; r.Invalidate(); }
         }
@@ -75,6 +77,7 @@ namespace AC
             if (miniBeat == null) return;
             miniBeat.Visible = OnBeat; pointMap.Visible = !OnBeat;
             capTimes.Text = OnBeat ? "" : "TIMES"; capWait.Text = OnBeat ? "ON THE BEAT" : "WAIT (MS)";
+            PlaceSeqCaps();
             miniBeat.Set(cfg.Points, cfg.SeqMore);
             if (bigMap != null && !bigMap.IsDisposed) { bigMap.ShowBeat(OnBeat); bigMap.Beat.Set(cfg.Points, cfg.SeqMore); bigMap.FitTimeline(); }
         }
@@ -226,7 +229,7 @@ namespace AC
         void ComboKey(int vk)
         {
             var q = AllSeqs().FirstOrDefault(x => x.More.Key == vk);
-            if (q == null || recording || (vk >= 0x20 && vk < 0x5B && Form.ActiveForm != null && (TypingInTextBox() || Form.ActiveForm != this && Form.ActiveForm.ActiveControl is TextBoxBase))) return;   // you're typing it
+            if (q == null || recording || picking || (vk >= 0x20 && vk < 0x5B && Form.ActiveForm != null && (TypingInTextBox() || Form.ActiveForm != this && Form.ActiveForm.ActiveControl is TextBoxBase))) return;   // you're typing it
             if (SeqModel.PointCount(q.Points) == 0) { Flash("\"" + q.Name + "\" has no points yet"); return; }
             if (!ClickEngine.IsRunning) { comboNext = q; StartClicking(0); return; }
             if (comboRun != null) return;   // it's at it already

@@ -31,6 +31,7 @@ namespace AC
         List<int> dragRows;
         int wheelRow = -1, wheelAt;            // the wait that was just changed
         string say; int sayUntil;
+        public bool Shows(List<ClickPoint> l) { return ReferenceEquals(l, pts); }
         /// <summary>A point is being moved: undo waits until it's dropped.</summary>
         public bool Dragging { get { return drag > 0; } }
 
