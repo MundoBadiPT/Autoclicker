@@ -31,7 +31,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The accessibility service. Android only lets an accessibility service tap on other apps, so this is where
@@ -184,8 +186,13 @@ public final class ClickService extends AccessibilityService implements Engine.L
 
     // ---------- runs ----------
 
+    private boolean rehearse;    // the next run only shows what it would do
+
     /** Starts a run after a countdown, so you have time to get to your game. */
-    void startRun(int mode, int delaySecs) {
+    void startRun(int mode, int delaySecs) { startRun(mode, delaySecs, false); }
+
+    void startRun(int mode, int delaySecs, boolean rehearse) {
+        this.rehearse = rehearse;
         store.mode = mode;
         showPanel();
         if (engine.running) engine.stop(null);
@@ -211,7 +218,7 @@ public final class ClickService extends AccessibilityService implements Engine.L
     private void beginNow() {
         if (countdown >= 0) return;
         if (panel == null && bubble == null) return;
-        String err = engine.start(store, store.mode);
+        String err = engine.start(store, store.mode, rehearse);
         if (err != null) {
             Toast.makeText(this, err, Toast.LENGTH_LONG).show();
             if (statusText != null) statusText.setText("Not started");
@@ -240,6 +247,16 @@ public final class ClickService extends AccessibilityService implements Engine.L
             updatePanel();
             tellUi();
         }
+    }
+
+    @Override public void onRehearsed(Taps.Pack p) {
+        if (spotsView == null) return;
+        Set<Integer> now = new HashSet<>();
+        for (Taps.Tap t : p.taps) {
+            now.add(t.spot.nr);
+            if (t.with != null) for (Taps.Tap w : t.with) now.add(w.spot.nr);
+        }
+        spotsView.light(now);
     }
 
     private void tellUi() { if (ui != null) ui.onEngine(); }
@@ -433,7 +450,13 @@ public final class ClickService extends AccessibilityService implements Engine.L
         List<int[]> pts = new ArrayList<>();
         if (store.mode == Store.MODE_PICTURE) return pts;   // found on screen while running
         if (store.mode == Store.MODE_CLICK) { if (!store.hasArea()) pts.add(clickSpot(store)); }
-        else if (store.mode == Store.MODE_SEQUENCE) { for (Store.Spot p : store.spots) if (!p.off) pts.add(new int[] { p.x, p.y }); }
+        else if (store.mode == Store.MODE_SEQUENCE) {
+            for (Store.Spot p : store.spots) {
+                if (p.off) continue;
+                if (p.look != Taps.TAP_PICTURE) pts.add(new int[] { p.x, p.y });   // that one is found on screen while running
+                if (p.slide && p.look != Taps.TAP_PICTURE) pts.add(new int[] { p.x2, p.y2 });
+            }
+        }
         else for (Store.Step st : store.macro().steps) {
             if (st.off || !st.hasSpot()) continue;
             pts.add(new int[] { st.x, st.y });
@@ -445,11 +468,20 @@ public final class ClickService extends AccessibilityService implements Engine.L
     private void showSpots(boolean on) {
         remove(spotsView);
         spotsView = null;
-        if (!on || !store.showSpots || engine.watching()) return;   // circles could hide a picture it looks for
+        if (!on || !(store.showSpots || engine.rehearsing) || engine.watching()) return;   // circles could hide a picture it looks for
         spotsView = new SpotsView(this);
-        List<int[]> pts = runSpots();
-        for (int i = 0; i < pts.size(); i++) spotsView.points.add(pts.get(i));
-        spotsView.numbered = store.mode != Store.MODE_CLICK;
+        if (store.mode == Store.MODE_SEQUENCE) {
+            for (int i = 0; i < store.spots.size(); i++) {
+                Store.Spot p = store.spots.get(i);
+                if (p.off || p.look == Taps.TAP_PICTURE) continue;
+                spotsView.points.add(new int[] { p.x, p.y });
+                spotsView.numbers.add(i + 1);
+                if (p.slide) spotsView.lines.add(new int[] { p.x, p.y, p.x2, p.y2 });
+            }
+        } else {
+            spotsView.points.addAll(runSpots());
+            if (store.mode != Store.MODE_CLICK) for (int i = 0; i < spotsView.points.size(); i++) spotsView.numbers.add(i + 1);
+        }
         if (store.mode == Store.MODE_CLICK && store.hasArea())
             spotsView.area = new Rect(store.areaX, store.areaY, store.areaX + store.areaW, store.areaY + store.areaH);
         add(spotsView, overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, false));
@@ -492,7 +524,9 @@ public final class ClickService extends AccessibilityService implements Engine.L
                 store.spots.clear();
                 for (int i = 0; i < pts.size(); i++) {
                     Store.Spot sp = i < old.size() ? old.get(i) : new Store.Spot();
-                    sp.x = pts.get(i)[0]; sp.y = pts.get(i)[1];
+                    int dx = pts.get(i)[0] - sp.x, dy = pts.get(i)[1] - sp.y;
+                    sp.x += dx; sp.y += dy;
+                    if (sp.slide) { sp.x2 += dx; sp.y2 += dy; }   // the whole slide moves along
                     store.spots.add(sp);
                 }
                 store.save(this);
@@ -535,11 +569,11 @@ public final class ClickService extends AccessibilityService implements Engine.L
     void capturePicture(boolean returnToApp) { capturePicture(returnToApp, null); }
 
     /**
-     * Takes a screenshot, lets you box the thing to find, and saves it as a new picture. For a reaction (forReaction isn't
-     * null) the picture starts off in the Picture tab, so Picture mode doesn't tap it, and the Macro tab opens after.
+     * Takes a screenshot, lets you box the thing to find, and saves it as a new picture. For a reaction or a spot (forReaction
+     * isn't null) the picture starts off in the Picture tab, so Picture mode doesn't tap it, and the tab it came from opens after.
      */
     void capturePicture(boolean returnToApp, PicDone forReaction) {
-        final int tab = forReaction != null ? Store.MODE_MACRO : Store.MODE_PICTURE;
+        final int tab = forReaction != null ? store.mode : Store.MODE_PICTURE;
         if (Build.VERSION.SDK_INT < 30) {
             Toast.makeText(this, "Picture mode needs Android 11 or newer.", Toast.LENGTH_LONG).show();
             return;

@@ -19,6 +19,7 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, made with
 
 - Turn it on in **Settings > Accessibility**: Android only lets apps tap for you that way. On Android 13+, if it says "Restricted setting", open **App info**, tap **⋮** and **Allow restricted settings** first.
 - Click, Sequence and Macro modes (with tap recording), a floating panel over your games, and Volume Down to stop.
+- **Sequences** (from 1.6) with two fingers at once, slides, spots on their own clock, spots that find a picture, and ready-made ones to start from.
 - **Android Gallery** (from 1.3): get macros shared from phones, fitted to your screen, and share yours.
 - **Updates itself** (from 1.2): checks GitHub for a new version and installs it after you confirm.
 - **Picture mode** (Android 11+): capture a button once, and it taps it wherever it shows up on screen. Screenshots are checked on the phone and never saved or sent.
@@ -31,6 +32,7 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, made with
 - **Keyboard & mouse macros:** record keys, clicks, drags and scrolls with their real timing, or build steps by hand (press, hold, type, wait, click, move, scroll, drag, repeat, if, counter, wait for a color or picture).
 - **Smart clicking:** bursts, warm up and waves, press a key instead of clicking, click only when a color shows up, or only while you hold the key.
 - **Sequences with a timeline:** see one round as a picture and drag the waits, add grids and circles of points, type texts, and play sequences inside sequences.
+- **Sequences that think:** points that follow their button when it moves, things that play alongside in their own rhythm, a start and an end, groups that go on until a color shows, a rehearsal without clicks, and a report after every run.
 - **Loop finder:** do something a few times while recording, and it turns the repeat into a loop.
 - **Macro graph (Beta tab):** see your macro as blocks and wires, try it with a ghost run that clicks nothing, rewind real runs, stress test it before you leave it alone, get ideas to make it faster, and share a run as a GIF.
 - **30 macros per session,** each with its own name, hotkey, note, tag and star. Type to search them. Drag steps to reorder them, pick several with Ctrl or Shift, and fold steps into named groups.

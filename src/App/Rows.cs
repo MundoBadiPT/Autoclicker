@@ -54,7 +54,7 @@ namespace AC
         static readonly string[] ZoneTips =
         {
             "Drag to move it. Ctrl or Shift click to pick several.",
-            "Click: show it on screen. Double-click: its options (name, random wait, every N rounds, chance, spread, color). Right-click: menu.",
+            "Click: show it on screen. Double-click: its options (name, random wait, follow its picture, color, chance). Right-click: menu.",
             "What it does: a click (left, right, middle, single, double, hold), a key, a drag, a scroll, a text or another sequence",
             "How many times it clicks here each round",
             "On or off. An off point is skipped but kept.",
@@ -63,7 +63,7 @@ namespace AC
         static readonly string[] GroupTips =
         {
             "Drag to move the group with its points",
-            "Click: fold or unfold it. Double-click: its options (name, every N rounds, chance).",
+            "Click: fold or unfold it. Double-click: its options (name, how it plays, until a color, hold a key).",
             "Group menu: options, add a point to it, ungroup...",
             "How many times the group plays each round",
             "On or off. An off group skips all its points.",
@@ -84,19 +84,29 @@ namespace AC
             AccessibleName = (p.IsGroup ? "Group " + GroupName : "Point " + number + (string.IsNullOrEmpty(p.Name) ? "" : ", " + p.Name) + ", " + ClickText(p)) + (p.Off ? ", off" : "");
             AccessibleRole = AccessibleRole.ListItem;
             wait = new Stepper { ZoneScale = 0.78f, Decimals = 0, BackColor = RowColors.Raised };
-            wait.FontPx = 12f;
             wait.SetRange(0, 3600000);
             wait.StepFn = v => v < 100 ? 10 : v < 1000 ? 50 : v < 10000 ? 500 : 1000;
             wait.Value = p.ExtraMs;
+            FitWait();
             wait.ValueChanged += (s, e) =>
             {
                 int old = P.ExtraMs;
                 P.ExtraMs = (int)wait.Value;
+                FitWait();
                 if (P.WaitMax > 0) P.WaitMax = Math.Max(P.ExtraMs, P.WaitMax + (P.ExtraMs - old));   // a random range moves along
                 Raise("changed");
             };
             Controls.Add(wait);
             tip.SetToolTip(wait, p.IsGroup ? "Pause after the group, in ms" : "Wait after this point, in ms (on top of your speed)" + (p.WaitMax > p.ExtraMs ? ". It waits a random time up to " + p.WaitMax + " ms (Options)." : ""));
+        }
+
+        /// <summary>Long waits get smaller digits, so all of them fit.</summary>
+        void FitWait()
+        {
+            bool big = P.ExtraMs >= 10000;
+            wait.ZoneScale = big ? 0.6f : 0.78f;
+            wait.FontPx = P.ExtraMs >= 1000000 ? 9f : big ? 11f : 12f;
+            wait.Invalidate();
         }
 
         string GroupName { get { return string.IsNullOrEmpty(P.Name) ? "Group" : P.Name; } }

@@ -115,7 +115,7 @@ namespace AC
             {
                 RowH = Theme.S(52),
                 Gap = Theme.S(4),
-                EmptyText = "No points yet.\nAdd points, Record clicks, or press F8 over a spot.",
+                EmptyText = "No points yet.\nAdd points, Record clicks, or press F8 over a spot.\nOr start from a ready-made one: \u22ef menu.",
                 Reorderable = true
             }, 16, 206, 440, 192);
             pointList.Reordered += (a, b) => MovePoints(a, b, pointList);
@@ -322,9 +322,11 @@ namespace AC
         {
             int g = active >= 0 ? SeqModel.GroupOf(cfg.Points, active) : -1;
             int lit = g >= 0 && g != active && cfg.Points[g].Folded ? g : active;
+            // what plays alongside, or its folded group
+            var beside = litSides.Where(i => i < cfg.Points.Count).Select(i => { int f = SeqModel.GroupOf(cfg.Points, i); return f >= 0 && cfg.Points[f].Folded ? f : i; }).ToArray();
             foreach (var list in PointLists())
             {
-                foreach (PointRow r in list.Rows) r.Active = r.Index == lit;
+                foreach (PointRow r in list.Rows) r.Active = r.Index == lit || Array.IndexOf(beside, r.Index) >= 0;
                 if (lit >= 0 && (list != pointList || pages[TabSequence].Visible)) list.ScrollTo(lit);
             }
             if (pointMap != null) SetMapHighlight(active);
@@ -347,7 +349,7 @@ namespace AC
                 return;
             }
             seqLive = true;
-            if (bigMap != null && !bigMap.IsDisposed) bigMap.Timeline.Live(ClickEngine.CurrentPoint);
+            if (bigMap != null && !bigMap.IsDisposed) bigMap.Timeline.Live(ClickEngine.CurrentPoint, ClickEngine.SideRows);
             long rounds = ClickEngine.Rounds;
             long ms = ClickEngine.RunMs;
             double est = SeqModel.RoundMs(cfg.Points, IntervalMs(), cfg.SeqGapMs, cfg.SeqSpeed);
@@ -355,7 +357,7 @@ namespace AC
             long limit = cfg.LimitOn ? (long)cfg.Limit : 0;
             int total = Math.Max(1, SeqModel.PointCount(cfg.Points));
             double inRound = Math.Min(0.99, (SeqPointNo(ClickEngine.CurrentPoint) - 1) / (double)total);
-            string text = "Round " + (rounds + 1).ToString("#,##0", CultureInfo.CurrentCulture) + (limit > 0 ? " of " + limit.ToString("#,##0", CultureInfo.CurrentCulture) : "")
+            string text = (rehearsing ? "Rehearsing, nothing is clicked · " : "") + "Round " + (rounds + 1).ToString("#,##0", CultureInfo.CurrentCulture) + (limit > 0 ? " of " + limit.ToString("#,##0", CultureInfo.CurrentCulture) : "")
                         + " · " + SeqModel.Duration(avg) + " a round";
             if (limit > 0) text += " · " + SeqModel.Duration(Math.Max(0, (limit - rounds - inRound) * avg)) + " left";
             float prog = limit > 0 ? (float)Math.Min(1, (rounds + inRound) / limit) : (float)inRound;
@@ -419,6 +421,9 @@ namespace AC
             ed.BtnMore.Pressed += (s, e) => ShowSeqMoreMenu(ed.BtnMore);
             ed.Timeline.RowClicked += i => FindPoints(new[] { i });
             ed.Timeline.WaitChanged += SetWaitFromTimeline;
+            ed.BtnRehearse.Pressed += (s, e) => { Rehearse(); };
+            ed.BtnReport.Pressed += (s, e) => ShowSeqReport();
+            ed.BtnRecipes.Pressed += (s, e) => ShowRecipes();
             ed.KeyCommand += k => { if (!ClickEngine.IsRunning && !recording) SeqKey(k, ed.List); };
             ed.FormClosed += (s, e) => { var f = bigMap; bigMap = null; if (f != null) f.Dispose(); };
             ed.Start(area);
@@ -503,22 +508,28 @@ namespace AC
             string title = which.Count > 1 ? "Options for " + which.Count + (row.P.IsGroup ? " groups" : " points")
                          : row.P.IsGroup ? "Group \"" + (string.IsNullOrEmpty(first.Name) ? "Group" : first.Name) + "\""
                          : "Point " + row.Number + (string.IsNullOrEmpty(first.Name) ? "" : ": " + first.Name);
-            using (var f = new PointOptionsForm(first, title, which.Count > 1))
+            bool inGroup = which.Any(k => cfg.Points[k].Grouped);
+            using (var f = new PointOptionsForm(first, title, which.Count > 1, inGroup))
             {
                 if (f.ShowDialog(FindForm() == null ? this : (IWin32Window)(row.FindForm() ?? this)) != DialogResult.OK) return;
                 var o = f.P;
                 EditPoints(which, q =>
                 {
-                    if (which.Count == 1) { q.Name = o.Name; q.X = o.X; q.Y = o.Y; }
-                    if (q.IsGroup) q.Times = o.Times;
+                    if (which.Count == 1) { q.Name = o.Name; q.X = o.X; q.Y = o.Y; q.Pic = o.Pic; }
+                    if (!inGroup) q.When = o.When;
+                    if (q.IsGroup) { q.Times = o.Times; q.Play = o.Play; q.Vk = o.Vk; q.Mods = o.Mods; }
                     q.ExtraMs = o.ExtraMs; q.WaitMax = o.WaitMax; q.Every = o.Every; q.EverySec = o.EverySec; q.Chance = o.Chance;
                     if (!q.IsGroup)
                     {
                         if (q.HasSpot && o.HasSpot) q.Spread = o.Spread;
                         if ((q.Kind == 2 || q.Style == 2) && (o.Kind == 2 || o.Style == 2)) q.HoldMs = o.HoldMs;
-                        q.ColorMode = o.ColorMode; q.Color = o.Color; q.ColorTol = o.ColorTol; q.ColorWait = o.ColorWait; q.ColorMiss = o.ColorMiss;
+                        if (q.HasSpot && o.HasSpot) { q.Find = o.Find; q.FindWait = o.FindWait; q.FindMiss = o.FindMiss; }
                     }
+                    q.ColorMode = o.ColorMode; q.Color = o.Color; q.ColorTol = o.ColorTol; q.ColorWait = o.ColorWait; q.ColorMiss = o.ColorMiss;
+                    if (q.IsGroup || q.HasSpot == o.HasSpot) { q.EyeOn = o.EyeOn; q.EyeX = o.EyeX; q.EyeY = o.EyeY; }
                 }, which.Count > 1 ? "Options saved for " + which.Count + " rows" : null);
+                int blind = which.Count(k => cfg.Points[k].Find != 0 && cfg.Points[k].HasSpot && PointPics.LookFor(cfg.Points[k].Pic) == null);
+                if (blind > 0) Flash(blind + (blind == 1 ? " point has" : " points have") + " no picture to follow yet. Menu > Take a new picture, on the button's text or icon.", 6000);
             }
         }
 
@@ -651,6 +662,8 @@ namespace AC
                 AddItem(m, "Options...", () => OpenPointOptions(row), true, true);
                 AddItem(m, "Test this point (plays it once)", () => TestPoint(i));
                 AddItem(m, "Play from here", () => PlayFromPoint(i));
+                if (!p.Grouped) AddItem(m, "When it plays...", () => BeginInvoke(new Action(() => ShowWhenMenu(row))));
+                if (p.HasSpot) AddItem(m, p.Finds ? "Stop following its picture" : "Follow its picture (for buttons that move)", () => ToggleFollow(i));
                 m.Items.Add(new ToolStripSeparator());
                 AddItem(m, "Show on screen", () => Marker.Ping(new Point(p.X, p.Y), row.Number.ToString()), p.HasSpot);
                 AddItem(m, "Move to a new spot...", () => MovePointSpot(i), p.HasSpot);
@@ -685,6 +698,8 @@ namespace AC
             AddItem(m, "Options...", () => OpenPointOptions(row), true, true);
             AddItem(m, "Test this group (plays it once)", () => TestPoint(i), mem.Count > 0);
             AddItem(m, "Play from here", () => PlayFromPoint(i), mem.Count > 0);
+            AddItem(m, "When it plays...", () => BeginInvoke(new Action(() => ShowWhenMenu(row))));
+            AddItem(m, "How it plays its points...", () => BeginInvoke(new Action(() => ShowPlayModeMenu(row))), mem.Count > 1);
             m.Items.Add(new ToolStripSeparator());
             AddItem(m, p.Folded ? "Unfold it" : "Fold it", () => OnPointAction(row, "fold"));
             AddItem(m, "Add points to this group...", () => AddPointsToGroup(i));
@@ -1120,6 +1135,10 @@ namespace AC
             if (ClickEngine.IsRunning || recording) return;
             var m = DarkMenu();
             bool any = cfg.Points.Count > 0, code = SeqCodeOnClipboard();
+            AddItem(m, "Ready-made sequences...", ShowRecipes, true, true);
+            AddItem(m, "Rehearse (no clicks)", Rehearse, any);
+            AddItem(m, "Report of the last run...", ShowSeqReport, ClickEngine.SeqStats.Count > 0);
+            m.Items.Add(new ToolStripSeparator());
             AddItem(m, "Add a grid, line or circle...", AddShape);
             AddItem(m, "Add a key to press...", AddKeyPoint);
             AddItem(m, "Add a text to type...", AddTextPoint);

@@ -333,6 +333,17 @@ namespace AC
             catch { return null; }
         }
 
+        /// <summary>The middle of a picture, size x size pixels, ready to look for.</summary>
+        public static Template Middle(Bitmap src, int size)
+        {
+            int w = Math.Min(size, src.Width), h = Math.Min(size, src.Height);
+            var t = new Template { Name = "", Path = "", W = w, H = h, Px = new int[w * h] };
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) t.Px[y * w + x] = src.GetPixel((src.Width - w) / 2 + x, (src.Height - h) / 2 + y).ToArgb() | unchecked((int)0xFF000000);
+            t.Prepare();
+            return t;
+        }
+
         void Prepare()
         {
             Opaque = new bool[Px.Length];

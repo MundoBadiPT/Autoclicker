@@ -31,7 +31,7 @@ final class TapsCheck {
             check(p.taps.size() == 1 || p.length <= Taps.PACK_MS, "a pack isn't too long: " + p.length);
             for (int i = 0; i < p.taps.size(); i++) {
                 Taps.Tap t = p.taps.get(i);
-                if (i > 0) check(p.at.get(i) >= p.at.get(i - 1) + p.taps.get(i - 1).press + Taps.LIFT_MS, "the finger goes up between two taps");
+                if (i > 0) check(p.at.get(i) >= p.at.get(i - 1) + p.taps.get(i - 1).length() + Taps.LIFT_MS, "the finger goes up between two taps");
                 out.add(new long[] { at + p.at.get(i), t.x, t.y, t.press });
             }
             check(p.next >= p.length + Taps.LIFT_MS, "the next pack waits for this one");
@@ -146,8 +146,150 @@ final class TapsCheck {
         check(order(q, 30).startsWith("123".repeat(10)), "rounds without a turn are skipped");
         q = again(q); q.spots.get(0).press = 700;
         check(play(q, 1).get(0)[3] == 700, "a spot's own press time");
+        parts();
         System.out.println(failed == 0 ? "All " + checks + " tap checks passed" : failed + " of " + checks + " tap checks failed");
         if (failed > 0) System.exit(1);
+    }
+
+    static Taps.Sequence seq(int rounds, Taps.Spot... spots) {
+        Taps.Sequence q = new Taps.Sequence();
+        q.rnd = new Random(5); q.rounds = rounds;
+        for (Taps.Spot s : spots) q.spots.add(s);
+        return q;
+    }
+
+    /** "time:spots" of each tap. Pictures show up from "seen" ms on, and a look takes 50 ms (like Engine does it). */
+    static String story(Taps.Sequence q, int max, long seen, int lookFor) {
+        StringBuilder b = new StringBuilder();
+        Taps.Tap[] ahead = new Taps.Tap[1];
+        long real = 0;
+        java.util.Map<Taps.Tap, Long> since = new java.util.HashMap<>();
+        for (int n = 0; n < max; ) {
+            if (ahead[0] == null) q.sync(real);
+            Taps.Pack p = Taps.pack(q, ahead, Long.MAX_VALUE);
+            if (p == null) break;
+            Taps.Tap t = p.taps.get(0);
+            if (t.looks()) {
+                Long began = since.get(t);
+                if (began == null) since.put(t, began = real);
+                boolean there = real >= seen;
+                real += 50;
+                if (there != (t.spot.look != Taps.IF_NOT_SEEN)) {
+                    if (real - began < lookFor) q.later(t, real, 310); else { q.skip(t, real); since.remove(t); b.append("miss "); n++; }
+                    real = Math.max(real, q.nextAt());
+                    continue;
+                }
+                since.remove(t);
+                q.place(t, real);
+                p.next = Math.max(t.wait, t.length() + Taps.LIFT_MS);
+            }
+            for (int i = 0; i < p.taps.size(); i++, n++) {
+                Taps.Tap x = p.taps.get(i);
+                b.append(real + p.at.get(i)).append(':').append(x.spot.nr);
+                if (x.with != null) for (Taps.Tap w : x.with) b.append('+').append(w.spot.nr);
+                b.append(' ');
+            }
+            real += p.next;
+        }
+        return b.toString().trim();
+    }
+
+    static void same(String got, String want, String what) { check(got.equals(want), what + ": " + got + "  instead of  " + want); }
+
+    /** What a spot does besides being tapped in its turn. */
+    static void parts() {
+        Taps.Spot a = spot(1, 100), b = spot(2, 100), c = spot(3, 100), d = spot(4, 100);
+        // once at the start, once at the end
+        a.when = Taps.AT_START; d.when = Taps.AT_END;
+        same(story(seq(2, d, b, c, a), 99, 0, 0), "0:1 100:2 200:3 300:2 400:3 500:4", "a start and an end");
+        Taps.Sequence q = seq(0, a, b, d); q.limit = 450;
+        same(story(q, 99, 0, 0), "0:1 100:2 200:2 300:2 400:2 450:4", "the end when the time is up");
+        same(story(seq(0, a, d), 99, 0, 0), "0:1 100:4", "only a start and an end");
+        q = seq(3, a, b, d); q.gap = 1000;
+        same(story(q, 99, 0, 0), "0:1 100:2 1200:2 2300:2 2400:4", "no pause after the last round");
+        // on its own clock
+        c.when = Taps.ON_CLOCK; c.clock = 1;
+        b.wait = 400;
+        same(story(seq(6, b, c), 99, 0, 0), "0:3 30:2 430:2 830:2 1000:3 1230:2 1630:2 2000:3 2030:2", "a spot on its own clock goes in between");
+        b.wait = 5000;
+        same(story(seq(2, b, c), 99, 0, 0).substring(0, 41), "0:3 30:2 1000:3 2000:3 3000:3 4000:3 5000:3 5030:2".substring(0, 41), "a long wait doesn't hold it up");
+        c.times = 2; c.wait = 150;
+        same(story(seq(0, c), 5, 0, 0), "0:3 150:3 1000:3 1150:3 2000:3", "only a clock, two times in a row");
+        q = seq(0, c, d); q.limit = 1100;
+        same(story(q, 99, 0, 0), "0:3 150:3 1000:3 1100:4", "a clock and an end");
+        c.times = 1; c.wait = 100; b.wait = 100;
+        // fingers together
+        Taps.Spot e = spot(5, 9999); e.together = true; e.press = 80; e.when = Taps.AT_START; e.every = 7;
+        same(story(seq(2, b, e, spot(6, 100)), 99, 0, 0), "0:2+5 100:6 200:2+5 300:6", "two fingers: the first one says when");
+        same(story(seq(2, e, spot(6, 100)), 99, 0, 0), "0:5 9999:6 10099:6", "the first spot can't join anything");
+        b.off = true;
+        same(story(seq(1, b, e, spot(6, 100)), 99, 0, 0), "0:5 9999:6", "its partner is off: on its own");
+        b.off = false; e.every = 1; e.when = 0;
+        q = seq(1, b, e); q.order = Taps.SHUFFLE;
+        check(Taps.pack(q, new Taps.Tap[1], Long.MAX_VALUE).length == 80, "as long as the longest finger");
+        Taps.Spot[] many = new Taps.Spot[24];
+        for (int i = 0; i < 24; i++) { many[i] = spot(i + 1, 40); many[i].together = i % 12 != 0; }
+        Taps.Pack p = Taps.pack(seq(1, many), new Taps.Tap[1], Long.MAX_VALUE);
+        check(p.fingers(p.taps.size()) == Taps.PACK_MAX, "ten fingers at most: " + p.fingers(p.taps.size()));
+        // speed, random waits, chance, one of them
+        q = seq(1, spot(1, 1000), spot(2, 1000), spot(3, 0)); q.speed = 2;
+        same(story(q, 99, 0, 0), "0:1 500:2 1000:3", "twice as fast");
+        Taps.Spot r = spot(1, 100); r.waitMax = 200;
+        List<long[]> t = play(seq(300, r), 300);
+        long lo = 999, hi = 0;
+        for (int i = 1; i < t.size(); i++) { long g = t.get(i)[0] - t.get(i - 1)[0]; lo = Math.min(lo, g); hi = Math.max(hi, g); }
+        check(lo >= 100 && lo < 105 && hi <= 200 && hi > 195, "a random wait: " + lo + " to " + hi);
+        Taps.Spot ch = spot(2, 50); ch.chance = 30;
+        int n = order(seq(1000, spot(1, 50), ch), 5000).replace("1", "").length();
+        check(n > 240 && n < 360, "a chance of 30%: " + n + " of 1000");
+        ch.when = Taps.ON_CLOCK; ch.clock = 1; ch.chance = 50;
+        q = seq(0, ch); q.limit = 1000000;
+        n = play(q, 5000).size();
+        check(n > 440 && n < 560, "a clock with a chance of 50%: " + n + " of 1000");
+        q = seq(900, spot(1, 50), spot(2, 50), spot(3, 50)); q.order = Taps.ONE_OF_THEM;
+        String one = order(q, 5000);
+        check(one.length() == 900 && one.replace("1", "").length() > 500 && one.replace("1", "").length() < 700, "one of them a round");
+        // a slide
+        Taps.Spot sl = spot(1, 100); sl.slide = true; sl.x2 = 900; sl.y2 = 5000;
+        q = seq(1, sl); q.maxX = 500; q.maxY = 800; q.spread = 5;
+        Taps.Tap s = q.next();
+        check(s.slide && s.x2 == 499 && s.y2 == 799, "a slide stays on the screen");
+        // pictures
+        Taps.Spot look = spot(1, 100); look.look = Taps.TAP_PICTURE;
+        same(story(seq(2, look, spot(2, 100)), 99, 0, 1000), "50:1 150:2 300:1 400:2", "a picture that's there");
+        same(story(seq(1, look, spot(2, 100)), 99, 700, 5000), "770:1 870:2", "a picture that comes later");
+        same(story(seq(2, look, spot(2, 100)), 99, 99999, 1000), "miss 1130:2 miss 2360:2", "a picture that never comes is left out");
+        same(story(seq(1, look, spot(2, 100)), 99, 99999, 0), "miss 50:2", "looks once");
+        c.when = Taps.ON_CLOCK; c.clock = 1;
+        String st = story(seq(1, look, spot(2, 100), c), 99, 3500, 9000);
+        check(st.startsWith("0:3 ") && st.contains(" 1000:3 ") && st.split(":3").length >= 5 && st.contains(":1 ") && st.endsWith(":2"), "waiting for a picture doesn't stop a clock: " + st);
+        look.look = Taps.IF_NOT_SEEN;
+        same(story(seq(1, look, spot(2, 100)), 99, 0, 0), "miss 50:2", "only if it's not there, and it is");
+        look.look = Taps.TAP_PICTURE; look.when = Taps.ON_CLOCK; look.clock = 1;
+        same(story(seq(0, look), 3, 99999, 0), "miss miss miss", "a clock that never finds its picture");
+        Taps.Sequence w = seq(0, look, spot(2, 300)); w.limit = 2900;
+        st = story(w, 99, 1500, 0);
+        check(st.startsWith("miss 50:2 350:2") && st.contains("2050:1"), "a clock looks again at its next time: " + st);
+        // the phone was busy: goes on from there instead of hurrying after it
+        q = seq(0, spot(1, 100));
+        q.next(); q.sync(5000);
+        check(q.nextAt() == 5000, "goes on from now");
+        q.next();
+        check(q.nextAt() == 5100, "...with its normal wait");
+        // anything goes: never stuck, never two at once, always ends
+        Random rnd = new Random(11);
+        for (int k = 0; k < 400; k++) {
+            Taps.Spot[] any = new Taps.Spot[1 + rnd.nextInt(6)];
+            for (int i = 0; i < any.length; i++) {
+                Taps.Spot x = any[i] = spot(i + 1, rnd.nextInt(400));
+                x.when = rnd.nextInt(4); x.clock = 1 + rnd.nextInt(3); x.times = 1 + rnd.nextInt(3); x.every = 1 + rnd.nextInt(3); x.off = rnd.nextInt(5) == 0;
+                x.together = rnd.nextInt(3) == 0; x.press = 1 + rnd.nextInt(90); x.chance = rnd.nextInt(3) == 0 ? 40 : 100; x.waitMax = rnd.nextInt(600); x.look = rnd.nextInt(4) == 0 ? 1 + rnd.nextInt(3) : 0;
+            }
+            q = seq(1 + rnd.nextInt(5), any); q.rnd = rnd; q.order = rnd.nextInt(4); q.gap = rnd.nextInt(3) * 100; q.limit = 20000;
+            if (rnd.nextBoolean()) q.speed = 0.5 + rnd.nextInt(4);
+            story(q, 5000, rnd.nextInt(3000), rnd.nextInt(1000));
+            check(q.next() == null, "ends");
+        }
     }
 
     /** The same sequence, from the start. */
