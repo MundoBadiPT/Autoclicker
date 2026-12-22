@@ -16,11 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 34, what: slide, rest: 0 }
-          - { api: 34, what: slide, rest: 17 }
+          - { api: 34, what: slide, rest: 17, n: 1 }
           - { api: 34, what: slide, rest: 17, n: 2 }
-          - { api: 28, what: slide, rest: 0 }
-          - { api: 28, what: slide, rest: 17 }
+          - { api: 34, what: slide, rest: 17, n: 3 }
+          - { api: 34, what: slide, rest: 17, n: 4 }
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -36,8 +35,6 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          sed -i 's/SLIDE_REST_MS = 17/SLIDE_REST_MS = ${{ matrix.rest }}/' app/src/main/java/com/mundobadipt/autoclicker/Engine.java
-          grep -n 'SLIDE_REST_MS =' app/src/main/java/com/mundobadipt/autoclicker/Engine.java
           ./gradlew --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../Autoclicker-Android.apk
       - name: Check where and when it taps, and build the app to tap on

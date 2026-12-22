@@ -22,7 +22,8 @@ final class Engine {
     static final int MIN_GAP_MS = 10;
     static final int DOUBLE_GAP_MS = 80;
     private static final int GLOBAL_ACTION_WAIT = 350;
-    private static final int SLIDE_REST_MS = 17;       // Android moves the finger every 16 ms, so its last two places are the same
+    /** Android 11 and up move the finger every 16 ms or faster, so after this rest its last two places are the same. */
+    private static final int SLIDE_REST_MS = Build.VERSION.SDK_INT >= 30 ? 17 : 0;
     private static final float REST_STEP = 0.4f;       // px, less than what counts as a move
     /** Android allows about 3 screenshots a second (333 ms apart). */
     private static final int SHOT_GAP_MS = 360;

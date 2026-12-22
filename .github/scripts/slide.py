@@ -82,6 +82,17 @@ def show_target(button=False):
     sh('am start -W -n com.mundobadipt.target/.Target --ez button ' + str(button).lower())
 
 
+def service_on():
+    for _ in range(3):   # Android sometimes needs a second try to start a service that was just stopped
+        sh("settings put secure enabled_accessibility_services '\"\"'")
+        wait_for(lambda: not bound(), 5)
+        time.sleep(1)
+        sh('settings put secure enabled_accessibility_services %s/%s.ClickService' % (P, P))
+        sh('settings put secure accessibility_enabled 1')
+        if wait_for(bound, 10): return
+    print('     The accessibility service did not start')
+
+
 def run(secs, button=False, **data):
     """Starts the app with these settings, presses Start over the test app, and returns the taps it got.
     button: the test app shows a button that moves each time it's tapped."""
@@ -95,13 +106,7 @@ def run(secs, button=False, **data):
     sh('mkdir -p %s/shared_prefs' % D)
     adb('push', 'prefs.xml', D + '/shared_prefs/autoclicker.xml')
     sh('chown -R %s %s/shared_prefs; restorecon -R %s' % (owner, D, D))
-    for _ in range(3):   # Android sometimes needs a second try to start a service that was just stopped
-        sh("settings put secure enabled_accessibility_services '\"\"'")
-        wait_for(lambda: not bound(), 5)
-        time.sleep(1)
-        sh('settings put secure enabled_accessibility_services %s/%s.ClickService' % (P, P))
-        sh('settings put secure accessibility_enabled 1')
-        if wait_for(bound, 10): break
+    service_on()
     show_target(button)
     wait_for(lambda: 'com.mundobadipt.target' in focus())
     sh('am start -W -n %s/.MainActivity' % P)
@@ -113,7 +118,8 @@ def run(secs, button=False, **data):
         since = uptime()
         sh('input tap %d %d' % (W // 2, H - 120 * DPI // 160))
         if wait_for(lambda: P + '/' not in focus(), 4): break
-        print('     Start did nothing yet (%s)' % focus().strip())
+        print('     Start did nothing yet (%s, service %s)' % (focus().strip(), 'on' if bound() else 'off'))
+        if not bound(): service_on()
     time.sleep(1)
     c = cpu_ms()
     time.sleep(max(0, secs - 1))
