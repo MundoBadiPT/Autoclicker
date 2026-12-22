@@ -87,13 +87,14 @@ static class PlacesT {
   // on film: shop, fight and round again, with the map next to it
   List<MacroStep> demo; int line; string err; MacroScript.TryParse("goto Shop limit 60s\nwait 300ms\nclick left at 710,200\nwait 400ms\ngoto Win limit 60s",out demo,out line,out err); Check(err==null,"the demo macro "+err);
   Start(demo.Concat(places.Select(s=>s.Clone())).ToList()); SetForegroundWindow(P.MainWindowHandle); Press(P.MainWindowHandle,"Map",1500); map=Top("Places"); if(map==IntPtr.Zero){ Out(Grab(All,true),"nomap",80L); Check(false,"the map didn't open"); Press(P.MainWindowHandle,"Map",1500); map=Top("Places"); Check(map!=IntPtr.Zero,"the map opens the second time"); } SetWindowPos(map,IntPtr.Zero,10,486,0,0,5); Thread.Sleep(300);
-  Game.At="Menu"; Game.Hits=0; Focus(); Game.Buys=0; Game.Wins=0; Key(0x75); var t0=Stopwatch.StartNew(); Movie("film",new Rectangle(0,0,1120,1080),16,()=>{ if(t0.ElapsedMilliseconds>9000&&t0.ElapsedMilliseconds<9150&&Game.At!="Loading") Game.Popup=true; return false; }); Out(Grab(All,true),"running",88L); Key(0x75); Thread.Sleep(700); Check(Game.Buys>=2&&Game.Wins>=1,"on film: "+Game.Buys+" buys, "+Game.Wins+" wins");
+  Game.At="Menu"; Game.Hits=0; Focus(); Game.Buys=0; Game.Wins=0; Key(0x75); bool popped=false; Movie("film",new Rectangle(0,0,1120,1080),16,()=>{ if(!popped&&Game.Wins>=1&&Game.At=="Win"){ popped=true; Game.Popup=true; } return false; }); Out(Grab(All,true),"running",88L); Key(0x75); Thread.Sleep(700); Check(Game.Buys>=2&&Game.Wins>=1,"on film: "+Game.Buys+" buys, "+Game.Wins+" wins, pop-up "+(popped?(Game.Popup?"still there":"closed"):"never"));
   SetForegroundWindow(P.MainWindowHandle); Thread.Sleep(1200); Out(Grab(All,false),"after",88L);
   // a click on a place opens its menu, and Take me there goes
   R r; GetWindowRect(map,out r); Game.At="Win"; Focus(); Thread.Sleep(1200);
   Out(Grab(All,false),"you",85L);
   foreach(int x in new[]{0}){ Click(r.L+30+60,r.T+300,900); Out(Grab(All,true),"menu",85L); Key(0x28); Thread.Sleep(150); Key(0x0D); bool ok=Until(()=>Game.At!="Win"&&Game.At!="Loading",9000); Check(ok,"Take me there from the map: now at "+Game.At); }
   Thread.Sleep(1000);
+  for(int i=0;i<4;i++){ Start(demo.Concat(places.Select(s=>s.Clone())).ToList()); SetForegroundWindow(P.MainWindowHandle); Press(P.MainWindowHandle,"Map",1500); bool open=Top("Places")!=IntPtr.Zero; Check(open,"the map opens after a restart, "+(i+1)); if(!open) Out(Grab(All,true),"nomap"+i,80L); }
  }
  static List<MacroStep> Lost(){ var l=Places.NewLost(); l[0].Ms=1500; l.Insert(1,new MacroStep{Kind=StepKind.Press,Vk=0x1B}); l.Insert(2,new MacroStep{Kind=StepKind.Wait,Ms=300}); return l; }
 }}
