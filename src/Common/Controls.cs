@@ -371,6 +371,9 @@ namespace AC
         public bool Wrap;
         public bool IsLink;
         public bool Gradient;   // fill the text with the accent gradient
+        string tail = "";
+        /// <summary>Gradient text only: small plain words right after it ("clicks").</summary>
+        public string Tail { get { return tail; } set { if (tail != value) { tail = value ?? ""; Invalidate(); } } }
 
         public override bool Clickable { get { return IsLink; } }
 
@@ -386,6 +389,8 @@ namespace AC
                 using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(gr, Theme.Fade(Theme.Accent1, Alpha), Theme.Fade(Theme.Accent2, Alpha), 20f))
                 using (var sf = new StringFormat { Alignment = Align, LineAlignment = VAlign, FormatFlags = StringFormatFlags.NoWrap })
                     g.DrawString(Text, TextFont, b, new RectangleF(0, 0, Width, Height), sf);
+                if (tail.Length > 0)
+                    Theme.DrawText(g, tail, Theme.F(12f), Theme.Fade(Theme.Muted, Alpha), new RectangleF(x0 + sz.Width + Theme.SF(5), Theme.SF(4), Width - x0 - sz.Width, Height - Theme.SF(4)), StringAlignment.Near);
                 return;
             }
             Color c = (IsLink && hover) ? HoverColor : Color;
@@ -614,7 +619,7 @@ namespace AC
             for (int i = 0; i < items.Length; i++)
             {
                 var cell = new RectangleF(ed[i], 0, ed[i + 1] - ed[i], Height);
-                Color c = Theme.Fade(i == sel ? Color.White : (i == hov && !Locked ? Theme.Text : Theme.Muted), Alpha);
+                Color c = Theme.Fade(i == sel ? (Alpha > 0.7f ? Theme.OnAccent : Theme.Text) : (i == hov && !Locked ? Theme.Text : Theme.Muted), Alpha);
                 var font = Theme.F(FontPx, true);
                 if (Icons != null && i < Icons.Length && Icons[i] != null && items[i].Length == 0)
                 {
@@ -924,7 +929,7 @@ namespace AC
                 }
             }
 
-            Color fg = Theme.Fade((Primary || Danger) ? Color.White : Theme.Text, Alpha);
+            Color fg = Theme.Fade(Danger ? Color.White : Primary && Alpha > 0.7f ? Theme.OnAccent : Theme.Text, Alpha);
             var font = Theme.F(FontPx, true);
             string txt = Text ?? "";
             float tw = txt.Length > 0 ? g.MeasureString(txt, font).Width : 0;
@@ -1257,14 +1262,16 @@ namespace AC
             if (mode == Mode.Countdown) { big = count.ToString(); small = "get ready"; }
             else if (mode == Mode.Running) { big = "STOP"; small = keyLabel; }
             else { big = "START"; small = keyLabel; }
-            float bigPx = mode == Mode.Countdown ? 44f : glass ? 25f : 22f;
-            if (glass && mode != Mode.Countdown)
+            float k = Math.Min(1f, Math.Min(Width, Height) / Theme.SF(184)), kt = 0.35f + 0.65f * k;   // smaller words on a smaller button
+            float bigPx = (mode == Mode.Countdown ? 44f : glass ? 25f : 22f) * kt;
+            if (glass && mode != Mode.Countdown && (danger || Theme.OnAccent == Color.White))
                 Theme.DrawText(g, big, Theme.F(bigPx, true), Color.FromArgb(40, 0, 0, 0),
                     new RectangleF(body.X, cy - Theme.SF(bigPx) * 0.85f + Theme.SF(1.5f), body.Width, Theme.SF(bigPx) * 1.4f));
-            Theme.DrawText(g, big, Theme.F(bigPx, true), Color.White,
+            Color ink = danger ? Color.White : Theme.OnAccent;
+            Theme.DrawText(g, big, Theme.F(bigPx, true), ink,
                 new RectangleF(body.X, cy - Theme.SF(bigPx) * 0.85f, body.Width, Theme.SF(bigPx) * 1.4f));
-            Theme.DrawText(g, small, Theme.F(11.5f, true), Color.FromArgb(210, 255, 255, 255),
-                new RectangleF(body.X, cy + Theme.SF(mode == Mode.Countdown ? 24 : 16), body.Width, Theme.SF(18)));
+            Theme.DrawText(g, small, Theme.F(Math.Max(9.5f, 11.5f * kt), true), Theme.Fade(ink, 0.82f),
+                new RectangleF(body.X, cy + Theme.SF((mode == Mode.Countdown ? 24 : 16) * k), body.Width, Theme.SF(18)));
         }
     }
 
@@ -1281,7 +1288,7 @@ namespace AC
             foreach (var row in Rows)
             {
                 float tw = g.MeasureString(row[0], Theme.F(11f, true)).Width;
-                var cap = new RectangleF(0.5f, y + Theme.SF(3), Math.Max(Theme.SF(32), tw + Theme.SF(12)), Theme.SF(22));
+                var cap = new RectangleF(0.5f, y + Theme.SF(RowH < 26 ? 2 : 3), Math.Max(Theme.SF(32), tw + Theme.SF(12)), Theme.SF(Math.Min(22, RowH - 4)));
                 bool glass = Backdrop.Active(this);
                 using (var p = Theme.Round(cap, Theme.SF(7)))
                 using (var b = new SolidBrush(glass ? Theme.Chip : Theme.Card))

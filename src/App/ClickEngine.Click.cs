@@ -399,8 +399,8 @@ namespace AC
                 var t = new Thread(() =>
                 {
                     myRun = run;
-                    followHwnd = follow; followFrom = from; followNow = from; followTick = 0; bgHwnd = back;   // each thread keeps its own
-                    Watch();
+                    followHwnd = follow; followFrom = from; followNow = from; followTick = 0; ImageFinder.BgWindow = bgHwnd = back;   // each thread keeps its own
+                    try { Watch(); } finally { ImageFinder.LeaveWindow(); }
                 }) { IsBackground = true, Name = "Color watch" };
                 t.Start();
             }
@@ -422,7 +422,7 @@ namespace AC
                         }
                     }
                     catch { }
-                    Thread.Sleep(10);
+                    Thread.Sleep(bgHwnd != IntPtr.Zero ? 40 : 10);   // having a window draw itself takes a while
                 }
             }
 

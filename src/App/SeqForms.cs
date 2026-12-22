@@ -7,19 +7,19 @@ using System.Windows.Forms;
 
 namespace AC
 {
-    /// <summary>"Ready-made sequences": a tile for each one. Click a tile, then pick the spots it asks for.</summary>
+    /// <summary>Ready-made sequences and circuits: a tile for each one. Click a tile, then pick the spots it asks for.</summary>
     class RecipeForm : Form
     {
-        const int W = 760, Pad = 24, TileH = 104, Gap = 10;
+        const int Pad = 24, Gap = 10;
         readonly Segmented where;
 
-        public SeqRecipe Picked { get; private set; }
+        public Guide Picked { get; private set; }
         /// <summary>Make a new sequence for it (else it's added at the end of this one).</summary>
         public bool AsNew { get { return where.SelectedIndex == 0; } }
 
-        public RecipeForm(string current, bool empty, bool canAddNew)
+        public RecipeForm(string title, string what, string home, Guide[] all, string current, bool empty, bool canAddNew)
         {
-            Text = "Ready-made sequences";
+            Text = title;
             Icon = Theme.AppIcon();
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterParent;
@@ -28,21 +28,21 @@ namespace AC
             DoubleBuffered = true;
             KeyPreview = true;
             ShowInTaskbar = false;
-            Put(new TextLabel { Text = "Ready-made sequences", TextFont = Theme.F(14.5f, true), Align = StringAlignment.Near }, Pad, 18, W - 2 * Pad, 28);
-            Put(new TextLabel { Text = "Pick one, then click the spots it asks for. You can change everything after.", TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near }, Pad, 44, W - 2 * Pad, 22);
-            float w = (W - 2 * Pad - Gap) / 2f;
-            var all = SeqRecipe.All;
+            int cols = all.Length > 8 ? 3 : 2, W = cols == 3 ? 960 : 760, TileH = cols == 3 ? 116 : 104;   // three beside each other when there are many, so it fits on a small screen
+            Put(new TextLabel { Text = title, TextFont = Theme.F(14.5f, true), Align = StringAlignment.Near }, Pad, 18, W - 2 * Pad, 28);
+            Put(new TextLabel { Text = what, TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near }, Pad, 44, W - 2 * Pad, 22);
+            float w = (W - 2 * Pad - (cols - 1) * Gap) / cols;
             for (int i = 0; i < all.Length; i++)
             {
                 var r = all[i];
-                var t = Put(new Tile(r), Pad + i % 2 * (w + Gap), 78 + i / 2 * (TileH + Gap), w, TileH);
+                var t = Put(new Tile(r), Pad + i % cols * (w + Gap), 78 + i / cols * (TileH + Gap), w, TileH);
                 t.Pressed += (s, e) => { Picked = r; DialogResult = DialogResult.OK; Close(); };
             }
-            int y = 78 + (all.Length + 1) / 2 * (TileH + Gap) + 8;
+            int y = 78 + (all.Length + cols - 1) / cols * (TileH + Gap) + 8;
             Put(new TextLabel { Text = "Put it in", Align = StringAlignment.Near }, Pad, y, 70, 36);
-            where = Put(new Segmented("A new sequence", "This one, at the end") { FontPx = 12f }, Pad + 74, y, 330, 36);
+            where = Put(new Segmented("A new " + home, "This one, at the end") { FontPx = 12f }, Pad + 74, y, 330, 36);
             where.SelectedIndex = empty || !canAddNew ? 1 : 0;
-            where.Tooltips = new[] { "Your current sequence stays in your list (the picker at the top of the tab)", "Added after the points of \"" + current + "\"" };
+            where.Tooltips = new[] { "Your current " + home + " stays in your list (the picker at the top of the tab)", "Added after what's in \"" + current + "\"" };
             var close = Put(new PillButton { Text = "Cancel", FontPx = 13f }, W - Pad - 104, y - 1, 104, 38);
             close.Pressed += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
             ClientSize = new Size(Theme.S(W), Theme.S(y + 56));
@@ -50,8 +50,8 @@ namespace AC
 
         class Tile : SkControl
         {
-            readonly SeqRecipe r;
-            public Tile(SeqRecipe r) { this.r = r; AccessibleRole = AccessibleRole.PushButton; AccessibleName = r.Name; AccessibleDescription = r.What; Cursor = Cursors.Hand; }
+            readonly Guide r;
+            public Tile(Guide r) { this.r = r; AccessibleRole = AccessibleRole.PushButton; AccessibleName = r.Name; AccessibleDescription = r.What; Cursor = Cursors.Hand; }
             protected override void Draw(Graphics g)
             {
                 var b = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
@@ -60,7 +60,7 @@ namespace AC
                 float s = Theme.SF(38);
                 var ic = new RectangleF(Theme.SF(12), Theme.SF(12), s, s);
                 using (var f = Theme.Grad(ic, false)) g.FillRectangle(f, ic);
-                Glyphs.Draw(g, r.Glyph, ic.X + s / 2, ic.Y + s / 2, s * 0.5f, Color.White);
+                Glyphs.Draw(g, r.Glyph, ic.X + s / 2, ic.Y + s / 2, s * 0.5f, Theme.OnAccent);
                 float x = ic.Right + Theme.SF(12), w = Width - x - Theme.SF(10);
                 Theme.DrawText(g, r.Name, Theme.F(13.5f, true), Theme.Text, new RectangleF(x, Theme.SF(10), w, Theme.SF(20)), StringAlignment.Near);
                 using (var br = new SolidBrush(Theme.Muted)) g.DrawString(r.What, Theme.F(11.5f), br, new RectangleF(x, Theme.SF(32), w + Theme.SF(3), Height - Theme.SF(36)));
@@ -106,7 +106,7 @@ namespace AC
         /// <summary>Put these rows on the spots where their pictures were found.</summary>
         public Action<List<int>> UseNewSpots;
 
-        public SeqReportForm(string title, List<ClickPoint> pts, Dictionary<int, SeqStat> stats, long rounds, string head)
+        public SeqReportForm(string title, List<ClickPoint> pts, Dictionary<int, SeqStat> stats, long rounds, string head, SeqMore more = null)
         {
             Text = "Report of the last run";
             Icon = Theme.AppIcon();
@@ -121,7 +121,7 @@ namespace AC
             Put(new TextLabel { TextFont = Theme.F(14.5f, true), Text = title, Align = StringAlignment.Near }, 24, 18, W - 48, 26);
             Put(new TextLabel { Text = head, TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Near }, 24, 44, W - 48, 22);
 
-            var tips = SeqInsight.Of(pts, stats, rounds);
+            var tips = SeqInsight.Of(pts, stats, rounds, more);
             Put(new TextLabel { Text = "WORTH KNOWING" + (tips.Count > 0 ? "  \u00b7  click one to go to it" : ""), TextFont = Theme.F(10.5f, true), Color = Theme.Muted, Align = StringAlignment.Near }, 24, 78, W - 48, 20);
             var what = Put(new TableView { EmptyText = "Every point did what it should. Nothing to fix." }, 24, 100, W - 48, 150);
             what.Columns.Add(new TableView.Column { Title = "What happened", Weight = 1, Text = o => ((SeqInsight)o).Text, Key = o => tips.IndexOf((SeqInsight)o) });
@@ -145,8 +145,10 @@ namespace AC
             t.Columns.Add(new TableView.Column { Title = "Played", Weight = 0.65f, Align = StringAlignment.Far, Text = o => ((Line)o).S.Plays.ToString("#,##0", cc), Key = o => ((Line)o).S.Plays });
             t.Columns.Add(new TableView.Column { Title = "Left out", Weight = 0.65f, Align = StringAlignment.Far, Text = o => n(((Line)o).S.Skips), Key = o => ((Line)o).S.Skips });
             t.Columns.Add(new TableView.Column { Title = "Missed", Weight = 0.65f, Align = StringAlignment.Far, Text = o => n(((Line)o).S.Misses), Key = o => ((Line)o).S.Misses });
+            if (more != null && more.Beat) t.Columns.Add(new TableView.Column { Title = "Too late", Weight = 0.65f, Align = StringAlignment.Far, Text = o => n(((Line)o).S.Late), Key = o => ((Line)o).S.Late });
+            else if (more != null && more.Smart) t.Columns.Add(new TableView.Column { Title = "Saved", Weight = 0.75f, Align = StringAlignment.Far, Text = o => ((Line)o).S.SavedMs < 5 ? "" : SeqModel.Duration(((Line)o).S.SavedMs), Key = o => ((Line)o).S.SavedMs });
             t.Columns.Add(new TableView.Column { Title = "Waited for it", Weight = 0.95f, Align = StringAlignment.Far, Text = o => Waited(((Line)o).S), Key = o => ((Line)o).S.WaitedMs });
-            t.Columns.Add(new TableView.Column { Title = "Of the time", Weight = 0.95f, Align = StringAlignment.Far, Text = o => ((Line)o).Beside ? "alongside" : ((Line)o).Share < 0 ? "" : (((Line)o).Share * 100).ToString("0", cc) + "%", Key = o => ((Line)o).Share });
+            if (more == null || !more.Beat) t.Columns.Add(new TableView.Column { Title = "Of the time", Weight = 0.95f, Align = StringAlignment.Far, Text = o => ((Line)o).Beside ? "alongside" : ((Line)o).Share < 0 ? "" : (((Line)o).Share * 100).ToString("0", cc) + "%", Key = o => ((Line)o).Share });
             t.SetRows(lines.Cast<object>());
             t.SortBy(0, false);
             t.RowClicked = o => Go(((Line)o).Row);

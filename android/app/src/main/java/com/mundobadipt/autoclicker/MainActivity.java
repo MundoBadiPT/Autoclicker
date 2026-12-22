@@ -82,6 +82,12 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
     @Override public void onEngine() { runOnUiThread(this::refreshStart); }
 
+    @Override public void onChanged() {
+        runOnUiThread(() -> { if (ClickService.ui == this) { openSpot = -1; keepScrollAndShow(); } });
+    }
+
+    private static boolean busy() { return ClickService.instance != null && ClickService.instance.busy(); }
+
     private static boolean serviceOn() { return ClickService.instance != null; }
 
     // ---------- frame ----------
@@ -167,7 +173,11 @@ public final class MainActivity extends Activity implements Engine.Listener {
         listMax = LIST_PART;
         tab = t;
         // The Start mode follows the Click, Sequence and Macro tabs (like the Windows app). Settings keeps it.
-        if (t != TAB_SETTINGS && !(ClickService.instance != null && ClickService.instance.engine.running)) { s.mode = t; s.save(this); }
+        if (t != TAB_SETTINGS && !busy()) {
+            s.mode = t;
+            s.save(this);
+            if (ClickService.instance != null) ClickService.instance.updatePanel();
+        }
         showPage();
         refreshStart();
     }
@@ -208,9 +218,9 @@ public final class MainActivity extends Activity implements Engine.Listener {
     private void refreshStart() {
         if (startBtn == null) return;
         ClickService svc = ClickService.instance;
-        boolean running = svc != null && svc.engine.running;
+        boolean running = busy();
         String mode = TAB_NAMES[s.mode];
-        startBtn.setText(running ? "■  Stop  ·  " + svc.engine.status.replace("\n", " · ") : "▶  Start " + mode);
+        startBtn.setText(running ? "■  Stop  ·  " + (svc.engine.running ? svc.engine.status.replace("\n", " · ") : "Starting") : "▶  Start " + mode);
         if (startBtn == styled && running == styledRunning) return;   // only the text changes during a run
         styled = startBtn; styledRunning = running;
         startBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, running ? 17 : 20);
@@ -228,7 +238,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
             scroll.post(() -> scroll.smoothScrollTo(0, 0));
             return;
         }
-        if (svc.engine.running) { svc.stopRun(); refreshStart(); return; }
+        if (svc.busy()) { svc.stopRun(); refreshStart(); return; }
         String err = check(s.mode);
         if (err != null) { Toast.makeText(this, err, Toast.LENGTH_LONG).show(); return; }
         s.save(this);
@@ -240,7 +250,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
     private String check(int mode) {
         if (mode == Store.MODE_CLICK && s.useArea && !s.hasArea()) return "Pick an area first: tap \"Pick area on screen\".";
         if (mode == Store.MODE_SEQUENCE) {
-            for (Store.Spot p : s.spots) if (!p.off) return null;
+            for (Store.Spot p : s.spots) if (!p.off) return s.beatEmpty() ? Store.BEAT_EMPTY : null;
             return "Add a spot first: tap \"Add or move spots on screen\".";
         }
         if (mode == Store.MODE_MACRO) {
@@ -299,7 +309,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
             Toast.makeText(this, "Turn on Autoclicker in Accessibility first.", Toast.LENGTH_LONG).show();
             return false;
         }
-        if (ClickService.instance.engine.running) ClickService.instance.stopRun();
+        if (busy()) ClickService.instance.stopRun();
         s.save(this);
         moveTaskToBack(true);
         return true;
@@ -441,7 +451,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         add(top);
 
         LinearLayout c = Ui.cardBox(this, "Spots (" + s.spots.size() + ")");
-        c.addView(Ui.hint(this, "Taps your spots one after the other, then starts over. Open a spot for more: slides, two fingers, its own clock, pictures."));
+        c.addView(Ui.hint(this, s.seqBeat ? "They play on the beat grid below. Open a spot for more: slides, its own clock, a start and an end." : "Taps your spots one after the other, then starts over. Open a spot for more: slides, two fingers, its own clock, pictures."));
         c.addView(Ui.accentButton(this, "◎  Add or move spots on screen", v -> {
             if (goPick()) ClickService.instance.pickClickOrSequence(Store.MODE_SEQUENCE, s.backToApp);
         }), Ui.gapTop(10));
@@ -453,20 +463,178 @@ public final class MainActivity extends Activity implements Engine.Listener {
             })), Ui.gapTop(12));
         add(c);
 
+        add(beatCard());
+
         LinearLayout r = Ui.cardBox(this, "Rounds");
         final LinearLayout body = Ui.column(this);
         r.addView(Ui.seg(this, new String[] { "Forever", "Set number", "For a time" }, s.seqStop, v -> { s.seqStop = v; fillRounds(body); }), Ui.gapTop(10));
         r.addView(body);
         fillRounds(body);
-        r.addView(Ui.caption(this, "Order"));
-        r.addView(Ui.seg(this, new String[] { "In order", "Shuffle", "There and back", "Any one" }, s.seqOrder, v -> s.seqOrder = v));
-        r.addView(Ui.hint(this, "Any one: each round taps only one of the spots, picked at random."));
+        if (s.seqBeat) r.addView(Ui.hint(this, "On the beat, a round is the whole song."));
+        else {
+            r.addView(Ui.caption(this, "Order"));
+            r.addView(Ui.seg(this, new String[] { "In order", "Shuffle", "There and back", "Any one" }, s.seqOrder, v -> s.seqOrder = v));
+            r.addView(Ui.hint(this, "Any one: each round taps only one of the spots, picked at random."));
+        }
         r.addView(Ui.caption(this, "Speed"));
         r.addView(Ui.seg(this, new String[] { "0.5x", "1x", "2x", "4x" }, s.seqSpeed, v -> s.seqSpeed = v));
         r.addView(Ui.caption(this, "Pause between rounds"));
         r.addView(new Ui.NumField(this, s.seqGap, 0, 3600000, 10, "ms", v -> s.seqGap = v));
         r.addView(Ui.hint(this, "Press time and random spread come from the Click tab."));
         add(r);
+    }
+
+    // ---------- the beat grid ----------
+
+    private int beatPattern;                             // the pattern the grid shows
+    private final List<Long> speedTaps = new java.util.ArrayList<>();   // tapping the speed
+
+    private LinearLayout beatCard() {
+        final LinearLayout c = Ui.cardBox(this, "Beat grid");
+        c.addView(Ui.switchRow(this, "Play on the beat", "Every spot has a line, every box is a moment. For combos, rhythm games and exact timing.", s.seqBeat, v -> {
+            s.seqBeat = v;
+            boolean empty = true;
+            for (Store.Spot p : s.spots) empty &= p.beat.isEmpty();
+            if (v && empty) beatFromWaits();
+            beatPattern = 0;
+            keepScrollAndShow();
+        }));
+        if (!s.seqBeat) return c;
+        final int pat = beatPattern;
+        final BeatView grid = new BeatView(this, s, pat, false);
+        if (grid.lanes.isEmpty()) {
+            c.addView(Ui.hint(this, s.spots.isEmpty() ? "Add your spots first." : "Only spots that play in every round have a line. Yours play at the start, at the end or on their own clock."));
+            return c;
+        }
+        String[] names = new String[Beat.PATTERNS];
+        for (int i = 0; i < names.length; i++) {
+            boolean any = false;
+            for (int k : grid.lanes) any |= Beat.any(s.spots.get(k).beat, i);
+            names[i] = (char) ('A' + i) + (any ? " •" : "");
+        }
+        c.addView(Ui.seg(this, names, pat, v -> { beatPattern = v; keepScrollAndShow(); }), Ui.gapTop(10));
+        grid.changed = () -> s.save(this);
+        c.addView(grid, Ui.gapTop(10));
+        c.addView(Ui.hint(this, "Tap a box to tap there. Drag to the right to keep the finger down. Boxes below each other go down together, up to 10 fingers."));
+        if (s.beatSong.indexOf('A' + pat) < 0) c.addView(Ui.hint(this, "Pattern " + (char) ('A' + pat) + " isn't in the song below yet."));
+        for (int k : grid.lanes) if (s.spots.get(k).look != Taps.NO_PICTURE) {
+            c.addView(Ui.hint(this, "Spot " + (k + 1) + " looks for a picture. That takes too long to stay on the beat, so it's left out."));
+            break;
+        }
+        c.addView(Ui.buttonRow(this,
+                Ui.accentButton(this, "Tap it in", v -> showPads()),
+                Ui.button(this, "Fill", v -> showFill()),
+                Ui.button(this, "Clear", v -> { for (int k : grid.lanes) { Store.Spot p = s.spots.get(k); p.beat = Beat.clear(p.beat, pat); } keepScrollAndShow(); })), Ui.gapTop(10));
+
+        c.addView(Ui.caption(this, "Song"));
+        c.addView(Ui.text(this, s.beatSong.replaceAll("(.)", "$1  ").trim(), 20, Ui.pal.accent(), true));
+        View[] more = new View[Beat.PATTERNS + 1];
+        for (int i = 0; i < Beat.PATTERNS; i++) {
+            final char ch = (char) ('A' + i);
+            more[i] = Ui.button(this, "+ " + ch, v -> { if (s.beatSong.length() < Beat.MAX_SONG) s.beatSong += ch; keepScrollAndShow(); });
+        }
+        more[Beat.PATTERNS] = Ui.button(this, "⌫", v -> { if (s.beatSong.length() > 1) s.beatSong = s.beatSong.substring(0, s.beatSong.length() - 1); keepScrollAndShow(); });
+        c.addView(Ui.buttonRow(this, more), Ui.gapTop(8));
+
+        c.addView(Ui.caption(this, "One box"));
+        final TextView bpm = Ui.hint(this, "= " + Beat.bpm(s.beatMs) + " beats a minute (4 boxes to a beat)");
+        final Ui.NumField ms = new Ui.NumField(this, s.beatMs, Beat.MIN_MS, Beat.MAX_MS, 5, "ms", v -> { s.beatMs = v; bpm.setText("= " + Beat.bpm(v) + " beats a minute (4 boxes to a beat)"); });
+        c.addView(ms);
+        c.addView(bpm);
+        c.addView(Ui.button(this, "Tap here to your song's beat", v -> {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (!speedTaps.isEmpty() && now - speedTaps.get(speedTaps.size() - 1) > 2500) speedTaps.clear();
+            speedTaps.add(now);
+            if (speedTaps.size() > 9) speedTaps.remove(0);
+            int n = Beat.stepOf(speedTaps);
+            if (n > 0) { ms.set(n); s.beatMs = n; bpm.setText("= " + Beat.bpm(n) + " beats a minute (4 boxes to a beat)"); }
+            else bpm.setText("Keep tapping…");
+        }), Ui.gapTop(8));
+        c.addView(Ui.caption(this, "Boxes in a pattern"));
+        c.addView(Ui.seg(this, new String[] { "8", "16" }, s.beatSteps == 8 ? 0 : 1, v -> { s.beatSteps = Beat.STEPS[v]; keepScrollAndShow(); }));
+        return c;
+    }
+
+    /** Lays the spots out on the grid the way they play now. */
+    private void beatFromWaits() {
+        List<long[]> hits = new java.util.ArrayList<>();
+        long at = 0, last = 0;
+        int before = 0;
+        for (int i = 0; i < s.spots.size(); i++) {
+            Store.Spot p = s.spots.get(i);
+            if (p.off || !s.hasLine(i) || p.look != Taps.NO_PICTURE) continue;
+            int press = p.press > 0 ? p.press : p.slide ? Store.SLIDE_MS : s.pressMs, held = press >= 150 ? press : 0;
+            if (p.together && before > 0) { hits.add(new long[] { i, last, held }); continue; }
+            before++;
+            for (int k = 0; k < Math.min(p.times, 64); k++) { hits.add(new long[] { i, last = at, held }); at += Math.max(p.wait, press + Taps.LIFT_MS); }
+        }
+        if (hits.isEmpty()) return;
+        // a very short round: a few of them go on the grid
+        long total = at + s.seqGap;
+        int turns = (int) Math.min(8, (8L * Beat.MIN_MS + total - 1) / total), n = hits.size();
+        for (int k = 1; k < turns; k++) for (int i = 0; i < n; i++) { long[] h = hits.get(i); hits.add(new long[] { h[0], h[1] + k * total, h[2] }); }
+        Beat.Fit f = Beat.from(hits, total * turns, s.spots.size());
+        for (int i = 0; i < f.lines.length; i++) s.spots.get(i).beat = f.lines[i];
+        s.beatMs = f.ms; s.beatSteps = f.steps; s.beatSong = f.song;
+        if (s.seqGap > 0) { s.seqGap = 0; Toast.makeText(this, "The pause between rounds is on the grid now.", Toast.LENGTH_SHORT).show(); }
+    }
+
+    private void showPads() {
+        LinearLayout c = Ui.cardBox(this, "Tap it in · pattern " + (char) ('A' + beatPattern));
+        c.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 18));
+        c.addView(Ui.hint(this, "Play along with the ticks. Your taps land on the nearest box. Keep a pad down to hold it."));
+        final BeatView grid = new BeatView(this, s, beatPattern, true);
+        c.addView(grid, Ui.gapTop(10));
+        LinearLayout.LayoutParams lp = Ui.gapTop(12);
+        lp.height = Math.min(Ui.dp(320), (int) (getResources().getDisplayMetrics().heightPixels * 0.42f));
+        c.addView(new PadsView(this, s, grid), lp);
+        final String[] was = new String[s.spots.size()];
+        for (int i = 0; i < was.length; i++) was[i] = s.spots.get(i).beat;
+        final Dialog d = dialog(c);
+        c.addView(Ui.buttonRow(this,
+                Ui.button(this, "Undo all", v -> { for (int i = 0; i < was.length; i++) s.spots.get(i).beat = was[i]; }),
+                Ui.button(this, "Empty it", v -> { for (int k : grid.lanes) s.spots.get(k).beat = Beat.clear(s.spots.get(k).beat, beatPattern); }),
+                Ui.accentButton(this, "Done", v -> d.dismiss())), Ui.gapTop(12));
+        d.setOnDismissListener(x -> keepScrollAndShow());
+        d.show();
+    }
+
+    private void showFill() {
+        LinearLayout c = Ui.cardBox(this, "Fill pattern " + (char) ('A' + beatPattern));
+        c.setBackground(Ui.shape(Ui.solidCard(), Ui.pal.line, 18));
+        final Dialog d = dialog(c);
+        LinearLayout list = Ui.column(this);
+        final int pat = beatPattern, n = s.beatSteps;
+        fill(list, d, "One after the other", "Your spots take turns, one on every second box.", (b, k, all) -> {
+            b = Beat.clear(b, pat);
+            for (int i = k; i * 2 < n; i += all) b = Beat.put(b, pat, n, i * 2, 1);
+            return b;
+        });
+        fill(list, d, "All together", "Every spot goes down on every beat.", (b, k, all) -> Beat.spread(b, pat, n, n / 4, 0));
+        fill(list, d, "A groove", "Each spot in its own rhythm, spread out evenly.", (b, k, all) -> Beat.spread(b, pat, n, new int[] { 4, 3, 5, 7, 2, 6 }[k % 6] * n / 16 + (n == 8 ? 1 : 0), k));
+        final java.util.Random dice = new java.util.Random();
+        fill(list, d, "Surprise me", "Something new every time.", (b, k, all) -> Beat.spread(b, pat, n, 1 + dice.nextInt(n / 2), dice.nextInt(n)));
+        fill(list, d, "One box later", "Everything moves to the right.", (b, k, all) -> Beat.shift(b, pat, n, 1));
+        for (int i = 0; i < Beat.PATTERNS; i++) {
+            final int from = i;
+            boolean any = false;
+            for (Store.Spot p : s.spots) any |= Beat.any(p.beat, i);
+            if (i != pat && any) fill(list, d, "Copy pattern " + (char) ('A' + i), "Then change a few boxes, for a bit of variety.", (b, k, all) -> Beat.copy(b, from, pat));
+        }
+        addScrolling(c, list, 500);
+        c.addView(Ui.button(this, "Cancel", v -> d.dismiss()), Ui.gapTop(12));
+        d.show();
+    }
+
+    private interface LineCb { String on(String beat, int k, int all); }
+
+    private void fill(LinearLayout list, Dialog d, String name, String what, final LineCb cb) {
+        recipe(list, d, name, what, () -> {
+            List<Store.Spot> l = new java.util.ArrayList<>();
+            for (int i = 0; i < s.spots.size(); i++) if (s.hasLine(i) && !s.spots.get(i).off && s.spots.get(i).look == Taps.NO_PICTURE) l.add(s.spots.get(i));
+            for (int k = 0; k < l.size(); k++) l.get(k).beat = cb.on(l.get(k).beat, k, l.size());
+            keepScrollAndShow();
+        });
     }
 
     private void fillRounds(LinearLayout b) {
@@ -526,7 +694,12 @@ public final class MainActivity extends Activity implements Engine.Listener {
     /** Opens a new, empty sequence. An empty one that's open already is used instead. */
     private void newSeq(String name) {
         openSpot = -1;
-        if (s.spots.isEmpty()) { s.seq().name = s.seq().name.equals(name) ? name : s.freeSeqName(name); return; }
+        beatPattern = 0;
+        if (s.spots.isEmpty()) {
+            s.seqBeat = false;
+            s.seq().name = s.seq().name.equals(name) ? name : s.freeSeqName(name);
+            return;
+        }
         Store.Seq q = new Store.Seq();
         q.name = s.freeSeqName(name);
         s.addSeq(q);
@@ -568,6 +741,19 @@ public final class MainActivity extends Activity implements Engine.Listener {
             for (int[] p : pts) addSpot(p, "", 300).waitMax = 900;
             s.seqOrder = Taps.SHUFFLE;
         }));
+        recipe(list, d, "Rhythm game", "On the beat grid: a line for every lane of your game. Tap in your song's speed, then play your own notes in.", () -> askSpots(true, true, PickerView.MANY, "Tap every lane, from left to right (10 at most).", pts -> {
+            newSeq("Rhythm game");
+            String[] lines = { "x.......x/x---....x", "..x...x...x...x/......x.....x", "....x.......x/....x-....x", "......x---......x/............x---" };
+            for (int i = 0; i < pts.size(); i++) addSpot(pts.get(i), "Lane " + (i + 1), 200).beat = lines[i % lines.length];
+            s.seqBeat = true; s.beatMs = 125; s.beatSteps = 16; s.beatSong = "AB";
+        }));
+        recipe(list, d, "Combo on the beat", "Hits your target twice a beat, and presses your skills in between without missing a hit.", () -> askSpots(true, false, PickerView.ONE, "Tap the target to attack.", t ->
+                askSpots(false, true, PickerView.MANY, "Tap every skill button.", sk -> {
+                    newSeq("Combo on the beat");
+                    addSpot(t.get(0), "Attack", 100).beat = "x.x.x.x.x.x.x.x";
+                    for (int i = 0; i < sk.size(); i++) addSpot(sk.get(i), "Skill " + (i + 1), 100).beat = Beat.put("", i / 8 % 4, 16, (i * 4 + 3) % 16 - i / 4 % 2 * 2, 1);
+                    s.seqBeat = true; s.beatMs = 125; s.beatSteps = 16; s.beatSong = sk.size() > 8 ? "AB" : "A";
+                })));
         if (Build.VERSION.SDK_INT >= 30)
             recipe(list, d, "Button that moves", "Looks for your button on the whole screen and taps it wherever it is.", () -> pickPicture(p -> {
                 newSeq("Button that moves");
@@ -625,7 +811,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
 
     private View spotRow(final int i) {
         final Store.Spot p = s.spots.get(i);
-        final boolean joins = p.together && i > 0;
+        final boolean line = s.seqBeat && s.hasLine(i), joins = p.together && i > 0 && !line;
         LinearLayout box = Ui.column(this);
         box.setBackground(Ui.shape(Ui.pal.chip, Ui.pal.line, 0));
         LinearLayout head = Ui.row(this);
@@ -638,7 +824,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         LinearLayout texts = Ui.column(this);
         texts.setPadding(Ui.dp(10), 0, 0, 0);
         texts.addView(Ui.text(this, p.name.isEmpty() ? spotPlace(p) : p.name, 15, p.off ? Ui.pal.faint : Ui.pal.text, true));
-        texts.addView(Ui.text(this, spotDetail(p, joins), 12, Ui.pal.faint, false));
+        texts.addView(Ui.text(this, spotDetail(p, joins, line), 12, Ui.pal.faint, false));
         if (p.taps + p.misses > 0)
             texts.addView(Ui.text(this, "Last run: tapped " + p.taps + "×" + (p.misses > 0 ? ", picture missed " + p.misses + "×" : ""), 12,
                     p.misses > 0 ? Pal.DANGER : Ui.pal.accent(), false));
@@ -659,8 +845,14 @@ public final class MainActivity extends Activity implements Engine.Listener {
     }
 
     /** What a spot does besides being tapped, in a few words. */
-    private static String spotDetail(Store.Spot p, boolean joins) {
+    private static String spotDetail(Store.Spot p, boolean joins, boolean onBeat) {
         String press = p.press > 0 ? " · press " + p.press + " ms" : "";
+        if (onBeat) {
+            int n = 0;
+            for (int k = 0; k < Beat.PATTERNS; k++) for (int i = 0; i < Beat.MAX_STEPS; i++) if (Beat.length(p.beat, k, Beat.MAX_STEPS, i) > 0) n++;
+            String b = p.look != Taps.NO_PICTURE ? "looks for a picture: not on the beat" : n == 0 ? "nothing on the grid yet" : n + (n == 1 ? " tap" : " taps") + " on the grid";
+            return b + (p.slide ? " · slides" : "") + (p.every > 1 ? " · every " + p.every + " rounds" : "") + (p.chance < 100 ? " · " + p.chance + "%" : "") + press + (p.off ? " · off" : "");
+        }
         if (joins) return "together with the one above" + (p.slide ? " · slides" : "") + press + (p.off ? " · off" : "");
         String t = p.when == Taps.AT_START ? "once at the start · " : p.when == Taps.AT_END ? "once at the end · " : p.when == Taps.ON_CLOCK ? "every " + p.clock + " s · " : "";
         t += "wait " + p.wait + (p.waitMax > p.wait ? "-" + p.waitMax : "") + " ms";
@@ -735,7 +927,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
         ed.addView(Ui.buttonRow(this,
                 Ui.button(this, "↑ Up", v -> { moveItem(s.spots, i, -1); openSpot = Math.max(0, i - 1); keepScrollAndShow(); }),
                 Ui.button(this, "↓ Down", v -> { moveItem(s.spots, i, 1); openSpot = Math.min(s.spots.size() - 1, i + 1); keepScrollAndShow(); }),
-                Ui.dangerButton(this, "Delete", v -> { s.spots.remove(i); openSpot = -1; keepScrollAndShow(); })), Ui.gapTop(8));
+                Ui.dangerButton(this, "Delete", v -> { s.spots.remove(p); openSpot = -1; keepScrollAndShow(); })), Ui.gapTop(8));
         return ed;
     }
 
@@ -1372,7 +1564,7 @@ public final class MainActivity extends Activity implements Engine.Listener {
                 if (updateBtn != null) updateBtn.setText("Update now");
                 return;
             }
-            if (ClickService.instance != null && ClickService.instance.engine.running) ClickService.instance.stopRun();
+            if (busy()) ClickService.instance.stopRun();
             s.save(this);
             String e = Updater.install(this, apk);
             if (e != null) Toast.makeText(this, e, Toast.LENGTH_LONG).show();

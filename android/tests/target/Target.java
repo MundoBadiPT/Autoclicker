@@ -18,8 +18,6 @@ public final class Target extends Activity {
     private final SparseArray<long[]> down = new SparseArray<>();
     private boolean button;
     private int place;
-    private android.view.VelocityTracker vt;
-    private String path = "";
     static final float[][] PLACES = { { 0.6f, 0.3f }, { 0.8f, 0.55f }, { 0.55f, 0.7f }, { 0.8f, 0.35f } };
 
     @Override protected void onCreate(Bundle b) {
@@ -37,20 +35,7 @@ public final class Target extends Activity {
         private int left() { return Math.round(getWidth() * PLACES[place][0]) - size() / 2; }
         private int top() { return Math.round(getHeight() * PLACES[place][1]) - size() / 2; }
 
-        private final java.util.List<long[]> rings = new java.util.ArrayList<>();
-        private int score;
-
         @Override protected void onDraw(Canvas c) {
-            long now = android.os.SystemClock.uptimeMillis();
-            paint.setAntiAlias(true); paint.setColor(0xFFFFFFFF); paint.setTextSize(getWidth() / 14f);
-            c.drawText("Chests: " + score, getWidth() / 3f, getHeight() / 9f, paint);
-            for (int i = rings.size() - 1; i >= 0; i--) {
-                float k = (now - rings.get(i)[0]) / 450f;
-                if (k > 1) { rings.remove(i); continue; }
-                paint.setColor(((int) (200 * (1 - k)) << 24) | 0x8FE0FF);
-                c.drawCircle(rings.get(i)[1], rings.get(i)[2], getWidth() * (0.03f + 0.07f * k), paint);
-            }
-            if (!rings.isEmpty()) postInvalidateOnAnimation();
             if (!button) return;
             int s = size(), x = left(), y = top();
             paint.setColor(0xFFFFC020);
@@ -66,15 +51,10 @@ public final class Target extends Activity {
             int[] at = new int[2];
             getLocationOnScreen(at);
             int x = Math.round(e.getX(i) + at[0]), y = Math.round(e.getY(i) + at[1]);
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) vt = android.view.VelocityTracker.obtain();
-            if (vt != null) vt.addMovement(e);
-            for (int k = 0; k < e.getHistorySize(); k++) path += " h" + (e.getHistoricalEventTime(k) - e.getDownTime()) + ":" + e.getHistoricalX(i, k) + "," + e.getHistoricalY(i, k);
-            path += " a" + e.getActionMasked() + "@" + (e.getEventTime() - e.getDownTime()) + ":" + e.getX(i) + "," + e.getY(i) + "+" + at[0] + "," + at[1];
-            if (e.getActionMasked() == MotionEvent.ACTION_UP) { vt.computeCurrentVelocity(1000); Log.i("TapPath", "v=" + Math.round(Math.hypot(vt.getXVelocity(), vt.getYVelocity())) + path); path = ""; }
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_POINTER_DOWN:
-                    down.put(id, new long[] { e.getEventTime(), x, y }); rings.add(new long[] { e.getEventTime(), x - at[0], y - at[1] }); invalidate();
+                    down.put(id, new long[] { e.getEventTime(), x, y });
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_POINTER_UP:
@@ -83,7 +63,7 @@ public final class Target extends Activity {
                     Log.i("TapTarget", "tap " + d[0] + " " + d[1] + " " + d[2] + " " + (e.getEventTime() - d[0]) + " " + x + " " + y);
                     int s = size();
                     if (button && e.getX(i) >= left() && e.getY(i) >= top() && e.getX(i) < left() + s && e.getY(i) < top() + s) {
-                        score++; place = (place + 1) % PLACES.length;
+                        place = (place + 1) % PLACES.length;
                         invalidate();
                     }
                     break;

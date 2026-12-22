@@ -24,34 +24,48 @@ def hit(t,s=1.2):
     p=find(t)
     if p: tap(*p,s)
 print('ok  ',W,H,DPI)
-sh('am force-stop '+P); show_target(True); wait_for(lambda: 'com.mundobadipt.target' in focus()); time.sleep(2)
-im=cap(); size=W//6; x=round(W*.6)-size//2
-ys=[y for y in range(0,H) if im.getpixel((x+4,y))[0]>240 and im.getpixel((x+4,y))[2]<90]; im.crop((x,ys[0],x+size,ys[-1])).save('b.png')
-sh('mkdir -p %s/files/pictures'%D); adb('push','b.png',D+'/files/pictures/b.png'); sh('chown -R %s %s/files; restorecon -R %s'%(sh('stat -c %u:%g '+D).strip(),D,D))
-pics=[{'name':'Chest','file':'b.png','capW':W,'capH':H,'off':True}]
-Y=H*85//100
-S=dict(mode=1,seqStop=2,seqSecs=60,seqOrder=0,pressMs=30,pics=pics,seqs=[{'name':'Chest hunt'},{'name':'Daily bonus','spots':[{'x':1,'y':1}]}],panelX=0,panelY=H//5,spots=[
- {'x':0,'y':0,'name':'The chest','look':1,'pic':'b.png','wait':250,'waitMax':450},
- {'x':W//4,'y':Y,'name':'Left thumb','wait':150,'times':2},{'x':W*3//4,'y':Y,'together':True,'name':'Right thumb'},
- {'x':W//2,'y':H*78//100,'name':'Skill','when':3,'clock':2,'wait':50},
- {'x':W//4,'y':H//2,'x2':W*3//4,'y2':H//2,'slide':True,'name':'Swipe the field','every':3,'wait':300,'press':250},
- {'x':W//2,'y':H*93//100,'name':'Collect','when':2,'wait':500}])
+def scroll_to(t,n=12):
+    for i in range(n):
+        p=find(t,True)
+        if p and H*12//100<p[1]<H*70//100: return p
+        sh('input swipe %d %d %d %d 700'%(W-40,H*60//100,W-40,H*38//100)); time.sleep(1)
+    print('FAIL no '+t); return None
+def find(t,quiet=False):
+    for m in re.finditer(r'(?:text|content-desc)="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',dump()):
+        if t in m[1] or t in m[0].split('bounds')[0]: return (int(m[2])+int(m[4]))//2,(int(m[3])+int(m[5]))//2
+    if not quiet: print('FAIL no '+t)
+    return None
+def box(t):
+    for m in re.finditer(r'<node[^>]*>',dump()):
+        if 'content-desc="%s"'%t in m[0]: return [int(v) for v in re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[0]).groups()]
+    print('FAIL no box '+t); return [0,0,W,H]
+def prefs(): return json.loads(re.search(r'<string name="data">(.*?)</string>',sh('cat %s/shared_prefs/autoclicker.xml'%D),re.S)[1].replace('&quot;','"').replace('&amp;','&'))
+def ok(c,t): print(('ok   ' if c else 'FAIL ')+t)
+Y=H*80//100
+S=dict(mode=1,seqStop=2,seqSecs=60,seqOrder=0,pressMs=30,theme=13,panelX=0,panelY=H//5,spots=[
+ {'x':W//5,'y':Y,'name':'Left thumb','wait':250},{'x':W*2//5,'y':Y,'name':'Up','wait':250},{'x':W*3//5,'y':Y,'name':'Down','wait':250},{'x':W*4//5,'y':Y,'name':'Right thumb','wait':250}])
 NOSTART=True
-run(1,**S); shot('s1'); swipe(); shot('s2'); swipe(); swipe(); shot('s3')
-run(1,**S); hit('The chest'); swipe(5); shot('s4'); swipe(5); shot('s5'); 
-run(1,**S); swipe(6); hit('Skill'); swipe(5); shot('s6'); swipe(5); shot('s6b')
-DONE=(900,281)
-run(1,**S); tap(285,805); shot('s7'); tap(W//2,H*36//100,2); shot('s8'); tap(W//2,H//2); tap(*DONE,s=2); shot('s9'); tap(W//3,H*7//10); tap(W*2//3,H*7//10); shot('s10'); tap(*DONE,s=4); shot('s11'); swipe(5); shot('s12')
-# rehearse
-run(1,**S); since=uptime(); tap(795,805,2.0)
-t=threading.Thread(target=lambda: sh('screenrecord --time-limit 5 --bit-rate 4000000 --size 720x1280 /sdcard/r.mp4')); t.start(); time.sleep(1); shot('r1'); time.sleep(.4); shot('r2'); t.join(); adb('pull','/sdcard/r.mp4','r.mp4'); out('a_vclick',open('r.mp4','rb').read())
-n=len([t for t in got_taps() if t[0]>since]); print(('ok   ' if n==0 else 'FAIL ')+'a rehearsal taps nothing: %d'%n)
-print('ok   prefs '+re.sub(r'&quot;','"',sh('cat %s/shared_prefs/autoclicker.xml'%D))[:1500])
+run(1,**S); scroll_to('Play on the beat'); shot('b1'); hit('Play on the beat',2)
+q=prefs(); ok(q.get('seqBeat') and q['beatMs']==125 and q['beatSteps']==8 and [s.get('beat') for s in q['spots']]==['x','..x','....x','......x'],'laid out from the waits: %s %s %s'%(q.get('beatMs'),q.get('beatSteps'),[s.get('beat') for s in q['spots']]))
+shot('b2'); p=scroll_to('Boxes in a pattern'); shot('b3'); hit('16',2)
+G=dict(S,seqBeat=True,beatMs=130,beatSteps=16,beatSong='AAAB')
+for sp,b in zip(G['spots'],['x...x...x...x/x.x.x','..x---....x---/......x---','....x.......x/....x','......x.......x/........x---x---']): sp['beat']=b
+run(1,**G); scroll_to('Beat grid'); time.sleep(1); b=box('Beat grid'); left=30*DPI//160; cw=(b[2]-b[0]-left)/16; rh=(b[3]-b[1])/4; cell=lambda r,c:(int(b[0]+left+(c+.5)*cw),int(b[1]+(r+.5)*rh))
+shot('b4'); tap(*cell(0,1)); x,y=cell(0,9); x2,_=cell(0,11); sh('input swipe %d %d %d %d 500'%(x,y,x2,y)); time.sleep(1.5); tap(*cell(2,4)); shot('b5')
+v=[s.get('beat') for s in prefs()['spots']]; ok(v[0].split('/')[0]=='xx..x...xx--x' or v[0].split('/')[0]=='xx..x...xx--x..','a tap and a drag on the grid: '+v[0]); ok(v[2].split('/')[0]=='............x','a tap on a box takes it away: '+v[2])
+x,y=cell(1,7); sh('input swipe %d %d %d %d 500'%(x,y,x,y-500)); time.sleep(1); ok([s.get('beat') for s in prefs()['spots']]==v,'scrolling over the grid changes nothing')
+run(1,**G); scroll_to('Tap it in'); hit('Tap it in',1); b=box('Pads'); shot('b6')
+for k in range(6): sh('input tap %d %d'%(b[0]+(b[2]-b[0])*(1+2*(k%2))//4,b[1]+(b[3]-b[1])*(1+2*(k//2%2))//4)); time.sleep(.3)
+sh('input swipe %d %d %d %d 900'%(b[0]+80,b[1]+80,b[0]+81,b[1]+80)); shot('b7'); hit('Done',2); v2=[s.get('beat') for s in prefs()['spots']]; ok(v2!=[s['beat'] for s in G['spots']],'the pads put taps on the grid: %s'%v2)
+scroll_to('Fill'); hit('Fill'); shot('b8'); hit('A groove',2); shot('b9')
+run(1,**G); hit('Ready-made'); swipe(3); shot('b10')
+run(1,**G); scroll_to('Rounds'); shot('b11')
 NOSTART=False
-t=threading.Thread(target=lambda: run(7,button=True,**S)); t.start()
-time.sleep(9); wait_for(lambda: 'com.mundobadipt.target' in focus(),20)
-sh('screenrecord --time-limit 7 --bit-rate 4000000 --size 720x1280 /sdcard/v.mp4'); t.join(); adb('pull','/sdcard/v.mp4','v.mp4'); out('a_vseq',open('v.mp4','rb').read()); shot('film_end')
-sh('input keyevent 25'); time.sleep(1); sh('am start -W -n %s/.MainActivity'%P); time.sleep(2); swipe(5); shot('after')
+taps,_=run(6,**G); print('ok   a run: %d taps'%len(taps)); shot('b12')
+sh('input keyevent 25'); time.sleep(1)
+t=threading.Thread(target=lambda: run(9,**G)); t.start()
+time.sleep(8); wait_for(lambda: 'com.mundobadipt.target' in focus(),20)
+sh('screenrecord --time-limit 7 --bit-rate 4000000 --size 720x1280 /sdcard/v.mp4'); t.join(); adb('pull','/sdcard/v.mp4','v.mp4'); out('a_vseq',open('v.mp4','rb').read())
 c=adb('logcat','-d','-b','crash'); print('FAIL crash '+c[:3000] if 'Process: '+P in c else 'ok   no crash')
 PY
 python3 film.py

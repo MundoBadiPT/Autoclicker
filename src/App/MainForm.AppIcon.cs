@@ -61,7 +61,7 @@ namespace AC
             m.ShowImageMargin = true;
             m.ImageScalingSize = new Size(Theme.S(22), Theme.S(22));
             var pics = new System.Collections.Generic.List<Bitmap>();
-            m.Closed += (s, e) => BeginInvoke(new Action(() => { foreach (var p in pics) p.Dispose(); }));
+            m.Closed += (s, e) => DropGuard.Later(this, () => { foreach (var p in pics) p.Dispose(); });
             Action<string, Color, Color, int> add = (text, a, b, pick) =>
             {
                 var pic = Theme.Logo(Theme.S(22), a, b);
@@ -116,9 +116,9 @@ namespace AC
             foreach (Form f in Application.OpenForms)
                 try { f.Icon = Theme.AppIcon(); } catch { }
             var old = titleIcon;
-            titleIcon = Theme.AppBitmap(Theme.S(20));
+            titleIcon = Theme.AppBitmap(Theme.S(38));
             if (old != null) old.Dispose();
-            Invalidate(new Rectangle(0, 0, Theme.S(60), Theme.S(44)));
+            Invalidate(new Rectangle(0, 0, Theme.S(66), Theme.S(60)));
             if (mini != null) mini.RefreshIcon();
             tray.RefreshIcon();
             SyncShortcutIcons();

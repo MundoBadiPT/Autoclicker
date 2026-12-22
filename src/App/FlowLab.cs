@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace AC
 {
-    // The Beta tab's lab: works things out about a macro with ghost runs, without playing it.
+    // The Circuit tab's lab: works things out about a macro with ghost runs, without playing it.
     //   FlowStress: what happens when a picture never shows, a check is always true, and so on.
     //   FlowTune:   what could be safer, faster or shorter, with a fix.
     //   FlowGoal:   how long until a number gets somewhere.
@@ -139,7 +139,7 @@ namespace AC
 
         static FlowSim.Options Copy(FlowSim.Options o)
         {
-            return new FlowSim.Options { Slots = o.Slots, GapMs = o.GapMs, Speed = o.Speed, Vars = o.Vars, StartStep = o.StartStep, SeenPct = o.SeenPct, SeenMs = o.SeenMs, Set = new Dictionary<int, int>(o.Set) };
+            return new FlowSim.Options { Slots = o.Slots, GapMs = o.GapMs, Speed = o.Speed, Vars = o.Vars, StartStep = o.StartStep, SeenPct = o.SeenPct, SeenMs = o.SeenMs, WayStat = o.WayStat, Set = new Dictionary<int, int>(o.Set) };
         }
 
         static void Judge(Case t, MacroStep[] st, Shape sh, FlowForecast normal, FlowForecast f)

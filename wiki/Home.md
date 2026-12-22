@@ -19,11 +19,12 @@ Free, open source ([MIT](https://github.com/MundoBadiPT/Autoclicker/blob/main/LI
 
 1. **Click for you.** Follow the mouse, click a fixed spot, play a sequence of spots, or find a picture on screen and click it. [[Click modes|Click-Modes]]
 2. **Play macros.** Record your keys and clicks with their real timing, or build steps by hand with ifs, loops and waits. [[Macros|Macros]]
-3. **Show macros as a graph.** The Beta tab draws your macro as blocks joined by wires. [[Beta graph|Beta-Graph]]
-4. **Keep macros working.** Macro health, smart waits and pictures that fix themselves. [[Macro health|Macro-Health]]
-5. **Click in the background.** Keep using your PC while the game gets the clicks. [[Background clicks|Background-Clicks]]
-6. **Use macros from other players.** The Gallery has shared macros, with votes, Verified badges and automatic updates. [[The Gallery|Gallery]]
-7. **Tap for you on Android.** Click, Sequence, Macro and Picture modes with a floating panel over your games. [[Android guide|Android-Guide]]
+3. **Find their own way.** Teach a map of your game once, and "Go to Shop" works from any screen. [[Places|Places]]
+4. **Show macros as a circuit.** The Circuit tab draws your macro as blocks joined by wires, tries it without clicking, and rewinds real runs with your screen. [[Circuit|Circuit]]
+5. **Keep macros working.** Macro health, smart waits and pictures that fix themselves. [[Macro health|Macro-Health]]
+6. **Click in the background.** Keep using your PC while the game gets the clicks. [[Background clicks|Background-Clicks]]
+7. **Use macros from other players.** The Gallery has shared macros, with votes, Verified badges and automatic updates. [[The Gallery|Gallery]]
+8. **Tap for you on Android.** Click, Sequence, Macro and Picture modes with a floating panel over your games. [[Android guide|Android-Guide]]
 
 ## Popular pages
 

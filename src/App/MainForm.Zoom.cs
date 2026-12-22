@@ -157,7 +157,7 @@ namespace AC
                 foreach (Form f in new List<Form>(System.Linq.Enumerable.OfType<Form>(Application.OpenForms)))
                     if (f.Visible && (f is DebugForm || f is MacroTextForm || f is SeqEditorForm)) ScaleSideWindow(f, from, to);
                 var old = titleIcon;
-                titleIcon = Theme.AppBitmap(Theme.S(20));
+                titleIcon = Theme.AppBitmap(Theme.S(38));
                 if (old != null) old.Dispose();
                 if (sizeWindow) SnapWindow();
                 RelayoutAfterZoom();

@@ -418,7 +418,7 @@ namespace AC
                     else using (var b = new SolidBrush(i == hover ? Theme.TrackHover : Theme.Track)) g.FillPath(b, path);
                     if (!on) using (var pen = new Pen(Theme.CardBorder, 1f)) g.DrawPath(pen, path);
                 }
-                Theme.DrawText(g, i == 0 ? AllLabel : items[i - 1], Theme.F(11.5f, true), on ? Color.White : Theme.Muted, r);
+                Theme.DrawText(g, i == 0 ? AllLabel : items[i - 1], Theme.F(11.5f, true), on ? Theme.OnAccent : Theme.Muted, r);
             }
         }
     }
