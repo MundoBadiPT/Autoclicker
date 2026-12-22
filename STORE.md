@@ -26,7 +26,7 @@ Every run of **Build and release** makes a Store package (`Autoclicker-<version>
 
 ## Every release
 
-1. **Actions > Build and release**: open the newest run (or **Run workflow**), download **Autoclicker-Store**, unzip it.
+1. Download `Autoclicker-Store.msix` from the newest [release](https://github.com/MundoBadiPT/Autoclicker/releases/latest) (also in the **Autoclicker-Store** artifact of each Build and release run).
 2. Partner Center > your app > **Start your submission** (or **Update** for later versions).
 3. **Packages**: drop in the `.msix`. **Device families**: Windows 10/11 Desktop.
 4. **Properties**: category *Utilities & tools*. Privacy policy URL: `https://github.com/MundoBadiPT/Autoclicker/blob/main/PRIVACY.md`. **Restricted capabilities**: it asks why `runFullTrust` is needed. Answer:
