@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 8
     strategy:
       fail-fast: false
-      matrix: { part: [pages, big, themes, zoom, run] }
+      matrix: { part: [site, run, big, zoom] }
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
@@ -27,29 +27,3 @@ jobs:
             "PICTURE " + $_.BaseName
             $t = [Convert]::ToBase64String($m.ToArray()); for ($i = 0; $i -lt $t.Length; $i += 3000) { "P|" + $t.Substring($i, [Math]::Min(3000, $t.Length - $i)) }
           }
-  exit:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix: { app: [app-2, app-fix], n: [1, 2] }
-    steps:
-      - uses: actions/checkout@v4
-      - shell: pwsh
-        run: |
-          cd bin
-          $end = (Get-Date).AddMinutes(4); $codes = @{}; $n = 0
-          while ((Get-Date) -lt $end) {
-            $d = "$env:RUNNER_TEMP\x"; Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue
-            New-Item -ItemType Directory "$d\Autoclicker Data" -Force | Out-Null
-            Copy-Item "${{ matrix.app }}.exe" "$d\Autoclicker.exe"
-            "mode=4`nopenTab=$($n % 8)`ntours=255`ntutorialSeen=1`nupdateEvery=3`nbackground=0`nrecordMouse=1" | Set-Content "$d\Autoclicker Data\settings.ini"
-            $p = Start-Process "$d\Autoclicker.exe" -PassThru; $null = $p.Handle
-            Start-Sleep -Milliseconds 2500
-            $null = $p.CloseMainWindow()
-            if (-not $p.WaitForExit(8000)) { $c = 'stayed open'; $p.Kill(); $p.WaitForExit() } else { $c = "$($p.ExitCode)" }
-            $codes[$c] = 1 + $codes[$c]; $n++
-          }
-          "GDI windows"
-          "RESULT ${{ matrix.app }}: $n times opened and closed"
-          $codes.GetEnumerator() | ForEach-Object { "  exit code $($_.Key): $($_.Value) times" }
