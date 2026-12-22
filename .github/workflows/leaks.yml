@@ -1,0 +1,21 @@
+name: Windows leaks (temporary)
+on: { push: { branches: [test/leaks-win] } }
+permissions: { contents: read }
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['tab', 'menu', 'window', 'run', 'other']
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          cd bin
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          .\checks.exe leaks ${{ matrix.part }}
+          $c = $LASTEXITCODE
+          Get-ChildItem "Autoclicker Data\Logs" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 60 }
+          exit $c
