@@ -6,7 +6,7 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
-| **2.0** | **Circuit:** the Beta tab gets its real name and a big upgrade. Rewind a run with your real screen, change a macro while it runs, 8 ready-made circuits, notes and charts |
+| **2.0** | **A whole new look:** a menu on the left, Start on its own stage and the Royal theme. **Circuit:** the Beta tab gets its real name and a big upgrade. Rewind a run with your real screen, change a macro while it runs, 8 ready-made circuits, notes and charts |
 | **1.55.2** | Bug and leak check: background clicks look at the game for colors and stop pictures, memory is let go right away |
 | **1.55.1** | Works everywhere, the desktop too: it no longer pauses when you switch windows or stops when one closes, unless you turn that on |
 | **1.55** | **Places:** a map of your game. Teach it by playing once, then it plays the whole map, with a timer for each place. It finds its own way, closes pop-ups, takes another way when one fails, and tests all its ways |

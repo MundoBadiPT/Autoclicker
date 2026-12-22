@@ -59,7 +59,7 @@ namespace AC
                 float s = Theme.SF(38);
                 var ic = new RectangleF(Theme.SF(12), Theme.SF(12), s, s);
                 using (var f = Theme.Grad(ic, false)) g.FillRectangle(f, ic);
-                Glyphs.Draw(g, r.Glyph, ic.X + s / 2, ic.Y + s / 2, s * 0.5f, Color.White);
+                Glyphs.Draw(g, r.Glyph, ic.X + s / 2, ic.Y + s / 2, s * 0.5f, Theme.OnAccent);
                 float x = ic.Right + Theme.SF(12), w = Width - x - Theme.SF(10);
                 Theme.DrawText(g, r.Name, Theme.F(13.5f, true), Theme.Text, new RectangleF(x, Theme.SF(10), w, Theme.SF(20)), StringAlignment.Near);
                 using (var br = new SolidBrush(Theme.Muted)) g.DrawString(r.What, Theme.F(11.5f), br, new RectangleF(x, Theme.SF(32), w + Theme.SF(3), Height - Theme.SF(36)));

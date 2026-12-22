@@ -39,7 +39,7 @@ namespace AC
             float d = Theme.SF(24), cy = Height / 2f;
             var badge = new RectangleF(Theme.SF(9), cy - d / 2f, d, d);
             using (var b = Theme.Grad(badge, false, Alpha)) Theme.FillDot(g, b, badge);
-            Theme.DrawText(g, Number.ToString(), Theme.F(11.5f, true), Theme.Fade(Color.White, Alpha), badge);
+            Theme.DrawText(g, Number.ToString(), Theme.F(11.5f, true), Theme.Fade(Theme.OnAccent, Alpha), badge);
 
             float tx = badge.Right + Theme.SF(10), tw = Width - tx - Theme.SF(30);
             if (Sub.Length == 0)
@@ -280,7 +280,7 @@ namespace AC
             var badge = new RectangleF(row.X + Theme.SF(8), cy - d / 2f, d, d);
             if (cur) using (var b = Theme.Grad(badge, false)) Theme.FillDot(g, b, badge);
             else using (var b = new SolidBrush(Theme.Track)) Theme.FillDot(g, b, badge);
-            Theme.DrawText(g, (i + 1).ToString(), Theme.F(10.5f, true), cur ? Color.White : empty ? Theme.Faint : Theme.Text, badge);
+            Theme.DrawText(g, (i + 1).ToString(), Theme.F(10.5f, true), cur ? Theme.OnAccent : empty ? Theme.Faint : Theme.Text, badge);
 
             // right side, from the edge in: check (current), pencil (on hover), star, hotkey, step count
             float right = row.Right - Theme.SF(10);

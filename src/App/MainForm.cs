@@ -176,11 +176,11 @@ namespace AC
         // title + left column
         IconButton btnClose, btnMin, btnPin;
         StartButton startBtn;
-        TextLabel countLbl, countCap, statusLbl, modeLbl;
+        TextLabel countLbl, statusLbl, modeLbl;
         HotkeyHint hotkeys;
 
         // tabs
-        Segmented tabs;
+        NavRail tabs;
         readonly Page[] pages = new Page[8];
         const int TabClick = 0, TabSequence = 1, TabImage = 2, TabKeys = 3, TabFlow = 4, TabSessions = 5, TabSettings = 6, TabStats = 7;
 
@@ -291,7 +291,8 @@ namespace AC
         // Settings tab: sounds, hotkeys, auto-load
         ToggleSwitch tglSoundFound, tglSoundDone, tglAutoLoad, tglBgCheck;
         KeyCapture kcStart, kcFixed, kcAdd, kcPause, capturing;
-        IconButton btnMini, btnHelp, btnSearch;
+        IconButton btnMini, btnHelp;
+        RailSearch btnSearch;
         bool tutorialPending;
         PillButton btnPresets;
         ToggleSwitch tglFailsafe, tglRapidGuard;
@@ -382,7 +383,7 @@ namespace AC
         int unitNow, lastActive = -1, showIdx, flashUntil, lastTray;
         string flashText = "";
 
-        const int W = 760, H = 528;
+        const int W = 760, H = 586;
 
         public MainForm(bool startInTray)
         {
@@ -415,7 +416,7 @@ namespace AC
             BackColor = Theme.Bg;
             DoubleBuffered = true;
             Size = new Size(Theme.S(W), Theme.S(H));   // no frame: the window's size is its inside
-            titleIcon = Theme.AppBitmap(Theme.S(20));
+            titleIcon = Theme.AppBitmap(Theme.S(38));
             shownIconKey = Theme.LogoKey;
 
             Log.Mark("setup");
@@ -540,7 +541,7 @@ namespace AC
         {
             ActiveControl = null;
             // double-click the title bar: maximize / restore, like any window
-            if (e.Button == MouseButtons.Left && e.Clicks >= 2 && e.Y < Theme.S(44)) { ToggleMaximize(); base.OnMouseDown(e); return; }
+            if (e.Button == MouseButtons.Left && e.Clicks >= 2 && e.Y < Theme.S(PageY)) { ToggleMaximize(); base.OnMouseDown(e); return; }
             if (e.Button == MouseButtons.Left) Native.DragWindow(Handle);
             base.OnMouseDown(e);
         }
@@ -554,34 +555,7 @@ namespace AC
         {
             var g = e.Graphics;
             Theme.Hi(g);
-            g.DrawImage(titleIcon, Theme.S(16), Theme.S(12));
-            var tf = Theme.F(13.5f, true);
-            float tw = g.MeasureString(AppInfo.Name, tf).Width;
-            Theme.DrawText(g, AppInfo.Name, tf, Theme.Text, new RectangleF(Theme.SF(44), 0, Theme.SF(200), Theme.SF(44)), StringAlignment.Near);
-            // version chip
-            string ver = "v" + AppInfo.Version.Substring(0, AppInfo.Version.LastIndexOf('.'));
-            var vf = Theme.F(10.5f, true);
-            float vw = g.MeasureString(ver, vf).Width + Theme.SF(10);
-            var chip = new RectangleF(Theme.SF(44) + tw + Theme.SF(4), Theme.SF(13), vw, Theme.SF(18));
-            using (var p = Theme.Round(chip, chip.Height / 2f))
-            {
-                using (var b = new SolidBrush(Theme.Chip)) g.FillPath(b, p);
-                using (var pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
-            }
-            Theme.DrawText(g, ver, vf, Theme.Muted, chip);
-            Theme.DrawText(g, "by " + AppInfo.Author, Theme.F(11.5f), Theme.Muted,
-                new RectangleF(chip.Right + Theme.SF(8), 0, Theme.SF(140), Theme.SF(44)), StringAlignment.Near);
-            // glowing hairline under the title bar
-            float ly = Theme.SF(44);
-            var line = new RectangleF(0, ly, Width, Theme.SF(1.2f));
-            using (var lg = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0, ly, Width, 2), Color.Transparent, Color.Transparent, 0f))
-            {
-                var cb = new System.Drawing.Drawing2D.ColorBlend(4);
-                cb.Colors = new[] { Theme.Fade(Theme.Accent1, 0f), Theme.Fade(Theme.Accent1, 0.3f), Theme.Fade(Theme.Accent2, 0.3f), Theme.Fade(Theme.Accent2, 0f) };
-                cb.Positions = new[] { 0f, 0.3f, 0.7f, 1f };
-                lg.InterpolationColors = cb;
-                g.FillRectangle(lg, line);
-            }
+            PaintTitles(g);
             PaintGrip(g);
             using (var pen = new Pen(Theme.CardBorder, 1f))
                 g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
@@ -701,58 +675,55 @@ namespace AC
             btnClose = Put(new IconButton { Glyph = IconButton.Kind.Close }, W - 46, 0, 46, 40);
             btnMax = Put(new IconButton { Glyph = IconButton.Kind.Maximize }, W - 92, 0, 46, 40);
             btnMin = Put(new IconButton { Glyph = IconButton.Kind.Minimize }, W - 138, 0, 46, 40);
-            btnPin = Put(new IconButton { Glyph = IconButton.Kind.Pin }, W - 184, 0, 46, 40);
             btnClose.Pressed += (s, e) => Close();
             btnMax.Pressed += (s, e) => ToggleMaximize();
             btnMin.Pressed += (s, e) => WindowState = FormWindowState.Minimized;
-            btnPin.Pressed += (s, e) => SetTopMost(!TopMost);
             tips.SetToolTip(btnMax, "Maximize / restore (or double-click the title bar). Drag any edge to resize.");
-            btnMini = Put(new IconButton { Glyph = IconButton.Kind.Mini }, W - 230, 0, 46, 40);
-            btnMini.Pressed += (s, e) => EnterMini();
-            tips.SetToolTip(btnMini, "Mini mode: a small window that stays on top");
-            btnHelp = Put(new IconButton { Glyph = IconButton.Kind.Help }, W - 276, 0, 46, 40);
-            btnHelp.Pressed += (s, e) => ShowTutorial();
-            tips.SetToolTip(btnHelp, "Tutorial: what each part does");
-            btnSearch = Put(new IconButton { Glyph = IconButton.Kind.Search }, W - 322, 0, 46, 40);
-            btnSearch.Pressed += (s, e) => ShowQuickSearch();
-            tips.SetToolTip(btnSearch, "Quick search (Ctrl+K): find any setting, macro, session or action");
-            themeChip = Put(new ThemeChip(), W - 436, 8, 108, 28);
-            themeChip.AccessibleName = "Theme";
-            themeChip.Pressed += (s, e) => ShowThemeMenu();
-            tips.SetToolTip(themeChip, "Theme: pick a look (more in Settings)");
-            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 534, 9, 94, 26);
-            titleRight.AddRange(new Control[] { btnClose, btnMax, btnMin, btnPin, btnMini, btnHelp, btnSearch, themeChip, btnUpdateBadge });
+            btnUpdateBadge = Put(new PillButton { Text = "Update", Icon = "down", Primary = true, FontPx = 11.5f }, W - 240, 8, 94, 26);
             btnUpdateBadge.Visible = false;
-            zoomBadge = Put(new ZoomBadge(), 262, 9, 120, 26);
             btnUpdateBadge.Pressed += (s, e) => ShowUpdate();
-            tips.SetToolTip(btnPin, "Keep this window on top");
+            titleRight.AddRange(new Control[] { btnClose, btnMax, btnMin, btnUpdateBadge });
+            zoomBadge = Put(new ZoomBadge(), PageX + 230, 9, 120, 26);
             tips.SetToolTip(btnMin, "Minimize");
             tips.SetToolTip(btnClose, "Close (keeps running in the tray if that's turned on)");
 
-            // ----- left column (always visible)
-            startBtn = Put(new StartButton(), 44, 62, 184, 184);
-            startBtn.Pressed += (s, e) => ToggleFromButton();
-            countLbl = Put(new TextLabel { TextFont = Theme.F(30f, true), Align = StringAlignment.Center, Text = "0", Gradient = true }, 16, 250, 240, 40);
-            countCap = Put(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Align = StringAlignment.Center, Text = "clicks" }, 16, 288, 240, 18);
-            statusLbl = Put(new TextLabel { TextFont = Theme.F(12.5f), Color = Theme.Muted, Align = StringAlignment.Center, Wrap = true }, 16, 314, 240, 42);
-            modeLbl = Put(new TextLabel { TextFont = Theme.F(11.5f, true), Color = Theme.Faint, Align = StringAlignment.Center }, 16, 360, 240, 20);
-            hotkeys = Put(new HotkeyHint { RowH = 26 }, 40, 404, 222, 106);
-
-            // ----- tabs
-            tabs = Put(new Segmented("Click", "Sequence", "Image", "Macro", "Circuit", "Sessions", "", "")
-            {
-                Icons = new[] { "target", "list", "image", "keyboard", "route", "bookmark", "gear", "chart" },
-                Weights = new[] { 1f, 1.3f, 1.05f, 1f, 1.05f, 1.25f, 0.56f, 0.56f },
-                Tooltips = new[] { null, null, null, "Keyboard macro", "Your macro as a circuit: blocks joined by wires", null, "Settings", "Stats" },
-                TrackColor = Theme.Card,
-                Border = true,
-                FontPx = 11.5f
-            }, 272, 52, 472, 40);
-            tabs.Changed += (s, e) => { SelectTab(tabs.SelectedIndex); FollowTab(tabs.SelectedIndex); };
+            // ----- the menu on the left
+            btnSearch = Put(new RailSearch(), 14, 84, RailW - 28, 30);
+            btnSearch.AccessibleName = "Quick search";
+            btnSearch.Pressed += (s, e) => ShowQuickSearch();
+            tips.SetToolTip(btnSearch, "Quick search (Ctrl+K): find any setting, macro, session or action");
+            tabs = Put(new NavRail(NavItems, NavGroups), 1, 118, RailW - 2, 360);
+            tabs.Height = Theme.S(tabs.Need);
+            tabs.Changed += (s, e) => { TitlesChanged(); SelectTab(tabs.SelectedIndex); FollowTab(tabs.SelectedIndex); };
             tabs.MouseUp += (s, e) => BeginInvoke(new Action(FlowTakeKeys));   // after the click picked the tab
+            themeChip = Put(new ThemeChip(), 14, H - 40, 108, 28);
+            themeChip.AccessibleName = "Theme";
+            themeChip.Pressed += (s, e) => ShowThemeMenu();
+            tips.SetToolTip(themeChip, "Theme: pick a look (more in Settings)");
+            btnHelp = Put(new IconButton { Glyph = IconButton.Kind.Help }, 126, H - 43, 32, 34);
+            btnHelp.Pressed += (s, e) => ShowTutorial();
+            tips.SetToolTip(btnHelp, "Tutorial: what each part does");
+            btnMini = Put(new IconButton { Glyph = IconButton.Kind.Mini }, 159, H - 43, 32, 34);
+            btnMini.Pressed += (s, e) => EnterMini();
+            tips.SetToolTip(btnMini, "Mini mode: a small window that stays on top");
+            btnPin = Put(new IconButton { Glyph = IconButton.Kind.Pin }, 192, H - 43, 32, 34);
+            btnPin.Pressed += (s, e) => SetTopMost(!TopMost);
+            tips.SetToolTip(btnPin, "Keep this window on top");
+            railBottom.AddRange(new Control[] { themeChip, btnHelp, btnMini, btnPin });
+
+            // ----- the dock (always visible): Start, what it's doing, and the keys
+            startBtn = Put(new StartButton(), PageX - 4, DockY, DockH, DockH);
+            startBtn.Pressed += (s, e) => ToggleFromButton();
+            countLbl = Put(new TextLabel { TextFont = Theme.Display(28f), Text = "0", Gradient = true, Tail = "clicks" }, 356, DockY + 5, 240, 36);
+            statusLbl = Put(new TextLabel { TextFont = Theme.F(12f), Color = Theme.Muted, Wrap = true }, 358, DockY + 41, 236, 34);
+            modeLbl = Put(new TextLabel { TextFont = Theme.F(11f, true), Color = Theme.Faint }, 358, DockY + 76, 236, 17);
+            hotkeys = Put(new HotkeyHint { RowH = 21 }, 608, DockY + 7, 132, 86);
+            dockParts.AddRange(new Control[] { startBtn, countLbl, statusLbl, modeLbl, hotkeys });
+
+            // ----- pages
             for (int i = 0; i < pages.Length; i++)
             {
-                pages[i] = Put(new Page(), 272, 104, 486, 408);
+                pages[i] = Put(new Page(), PageX, PageY, 486, 408);
                 pages[i].Visible = false;
             }
 
@@ -1867,7 +1838,7 @@ namespace AC
         void UpdateHotkeyLabels()
         {
             string a = Settings.KeyName(cfg.HkStart), b = Settings.KeyName(cfg.HkFixed), c = Settings.KeyName(cfg.HkAdd), d = Settings.KeyName(cfg.HkPause);
-            hotkeys.Rows = new[] { new[] { a, "Start / Stop" }, new[] { d, "Pause / Resume" }, new[] { b, "Set fixed spot" }, new[] { c, "Add sequence point" } };
+            hotkeys.Rows = new[] { new[] { a, "Start / Stop" }, new[] { d, "Pause" }, new[] { b, "Fixed spot" }, new[] { c, "Add a point" } };
             hotkeys.Invalidate();
             startBtn.KeyLabel = a;
             if (kcStart != null) { kcStart.Key = cfg.HkStart; kcFixed.Key = cfg.HkFixed; kcAdd.Key = cfg.HkAdd; kcPause.Key = cfg.HkPause; kcRecord.Key = cfg.HkRecord; kcSession.Key = cfg.HkSession; }
@@ -6106,7 +6077,7 @@ namespace AC
             string count = n.ToString("N0", CultureInfo.CurrentCulture);
             if (countLbl.Text != count) countLbl.Text = count;
             string cap = MacroUi ? (n == 1 ? "step" : "steps") : cfg.Click.KeyOn && PlainClicks ? (n == 1 ? "press" : "presses") : (n == 1 ? "click" : "clicks");
-            if (countCap.Text != cap) countCap.Text = cap;
+            countLbl.Tail = cap;
 
             bool flashing = flashText.Length > 0 && Environment.TickCount - flashUntil < 0;
             string status;

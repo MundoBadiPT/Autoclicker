@@ -644,6 +644,7 @@ namespace AC
         public int IconPick = IconMatch;    // app icon colors: IconMatch follows the theme, 0+ an accent preset, IconOwn your own two colors
         public System.Drawing.Color IconTop = System.Drawing.Color.FromArgb(124, 92, 255), IconBottom = System.Drawing.Color.FromArgb(34, 193, 238);
         public int ThemeIdx;                // whole-app theme
+        public int Look;                    // which design these settings have seen (2: the one of 2.0)
         public string LastVersion = "";
         public bool Loaded;                 // the settings file existed
 
@@ -717,6 +718,7 @@ namespace AC
         public static Settings LoadFrom(string path)
         {
             var s = new Settings();
+            bool own = path == FilePath;
             try
             {
                 // a file emptied by a crash or power cut: use the copy kept by the last good save
@@ -724,7 +726,19 @@ namespace AC
                 if (File.Exists(path)) { s.Parse(File.ReadAllLines(path, Encoding.UTF8)); s.Loaded = true; }
             }
             catch { }
+            if (own) s.NewLook();
             return s;
+        }
+
+        /// <summary>2.0 comes in Royal. Whoever picked a theme keeps it, only the old standard one makes place (it's still in the list).</summary>
+        void NewLook()
+        {
+            if (Look >= 2) return;
+            Look = 2;
+            if (ThemeIdx != 0 || Accent != 0) return;
+            ThemeIdx = SavedLook.Standard;
+            Accent = Theme.Get(ThemeIdx).Accent;
+            if (IconPick == IconMatch) IconPick = 0;   // the icon on your desktop and taskbar stays the one you know
         }
 
         static bool HasContent(string path)
@@ -837,6 +851,7 @@ namespace AC
                     case "flowScreen": FlowScreen = v == "1"; break;
                     case "overlay": Overlay = v == "1"; break;
                     case "overlayPos": if (isInt) OverlayPos = Math.Max(0, Math.Min(2, n)); break;
+                    case "look": if (isInt) Look = n; break;
                     case "accent": if (isInt) Accent = Math.Max(0, Math.Min(Theme.Accents.Length - 1, n)); break;
                     case "iconPick": if (isInt && (n == IconMatch || n == IconOwn || (n >= 0 && n < Theme.Accents.Length))) IconPick = n; break;
                     case "iconColors": ParseIconColors(v); break;
@@ -1271,7 +1286,7 @@ namespace AC
                     "openTab=" + Tab, "winX=" + WinX, "winY=" + WinY, "winW=" + WinW, "winH=" + WinH, "winMax=" + (WinMax ? 1 : 0),
                     "hkStart=" + HkStart, "hkFixed=" + HkFixed, "hkAdd=" + HkAdd, "hkPause=" + HkPause, "hkRecord=" + HkRecord, "hkSession=" + HkSession, "hkPicture=" + HkPicture, "picBox=" + PicBox, "sesSort=" + SesSort, "sesAutoSave=" + (SesAutoSave ? 1 : 0), "curSession=" + OneLine(CurSession), "playlist=" + PlayItem.SaveAll(Playlist), "playGap=" + PlayGapSec.ToString(Inv), "playRounds=" + PlayRounds.ToString(Inv), "pauseOnTouch=" + (PauseOnTouch ? 1 : 0),
                     
-                    "onlyInFront=" + (PauseAway ? 1 : 0), "flowMini=" + (FlowMini ? 1 : 0), "flowCompact=" + (FlowCompact ? 1 : 0), "flowVertical=" + (FlowVertical ? 1 : 0), "flowSnap=" + (FlowSnap ? 1 : 0), "flowPics=" + (FlowPics ? 1 : 0), "flowReplay=" + (FlowReplay ? 1 : 0), "flowScreen=" + (FlowScreen ? 1 : 0), "flowFilm=" + (FlowFilm ? 1 : 0), "flowChart=" + (FlowChart ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
+                    "onlyInFront=" + (PauseAway ? 1 : 0), "flowMini=" + (FlowMini ? 1 : 0), "flowCompact=" + (FlowCompact ? 1 : 0), "flowVertical=" + (FlowVertical ? 1 : 0), "flowSnap=" + (FlowSnap ? 1 : 0), "flowPics=" + (FlowPics ? 1 : 0), "flowReplay=" + (FlowReplay ? 1 : 0), "flowScreen=" + (FlowScreen ? 1 : 0), "flowFilm=" + (FlowFilm ? 1 : 0), "flowChart=" + (FlowChart ? 1 : 0), "overlay=" + (Overlay ? 1 : 0), "overlayPos=" + OverlayPos, "look=" + Look, "accent=" + Accent, "iconPick=" + IconPick, "iconColors=" + HexColor(IconTop) + "," + HexColor(IconBottom), "theme=" + ThemeIdx,
                     "lastVersion=" + LastVersion,
                     "recordMouse=" + (RecordMouse ? 1 : 0), "mini=" + (Mini ? 1 : 0), "miniX=" + MiniX, "miniY=" + MiniY,
                     "soundFound=" + (SoundFound ? 1 : 0), "soundDone=" + (SoundDone ? 1 : 0), "autoLoad=" + (AutoLoad ? 1 : 0), "autoUpdate=" + (UpdateEvery != 3 ? 1 : 0), "updateEvery=" + UpdateEvery, "skipVersion=" + SkipVersion, "bgCheck=" + (BgCheck ? 1 : 0), "bgNotified=" + BgNotified,

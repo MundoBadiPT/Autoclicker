@@ -12,6 +12,8 @@ namespace AC
     static class SavedLook
     {
         public const int LightTheme = 5;                    // Frost: pairs with a dark pick for light times
+        /// <summary>The theme of a new install (Royal).</summary>
+        public const int Standard = 13;
         public const int IconMatch = -1, IconOwn = 100;     // app icon colors: follow the accent / your own two colors
 
         /// <summary>The theme to show right now: your pick, or its light/dark pair when light mode follows Windows or the time of day.</summary>
@@ -65,9 +67,9 @@ namespace AC
         /// </summary>
         public static bool ApplySaved()
         {
-            Theme.UseTheme(0);
-            Theme.UseAccent(Theme.Get(0).Accent);
-            Theme.IconColors = null;
+            Theme.UseTheme(Standard);
+            Theme.UseAccent(Theme.Get(Standard).Accent);
+            Theme.IconColors = IconColors(0, Color.Empty, Color.Empty);
             string ini;
             try
             {

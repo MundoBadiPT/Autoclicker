@@ -201,11 +201,11 @@ namespace AC
                 if (k == BPlay && player.Playing)
                 {
                     float w = Theme.SF(3.5f), h = Theme.SF(12);
-                    using (var b = new SolidBrush(Color.White)) { g.FillRectangle(b, cx - w * 1.6f, cy - h / 2, w, h); g.FillRectangle(b, cx + w * 0.6f, cy - h / 2, w, h); }
+                    using (var b = new SolidBrush(Theme.OnAccent)) { g.FillRectangle(b, cx - w * 1.6f, cy - h / 2, w, h); g.FillRectangle(b, cx + w * 0.6f, cy - h / 2, w, h); }
                 }
                 else if (k == BGif) Theme.DrawText(g, "GIF", Theme.F(11f, true), Theme.Text, r);
                 else if (k == BSpeed) Theme.DrawText(g, player.SpeedText, Theme.F(11f, true), Theme.Text, r);
-                else Glyphs.Draw(g, k == BPlay ? "play" : k == BBack ? "left" : k == BNext ? "right" : "x", cx, cy, Theme.SF(k == BPlay ? 13 : 11), k == BPlay ? Color.White : Theme.Text);
+                else Glyphs.Draw(g, k == BPlay ? "play" : k == BBack ? "left" : k == BNext ? "right" : "x", cx, cy, Theme.SF(k == BPlay ? 13 : 11), k == BPlay ? Theme.OnAccent : Theme.Text);
             }
             // the track: every pixel has the color of the block the run was in then
             var t = Track;

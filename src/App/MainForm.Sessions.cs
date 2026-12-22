@@ -69,11 +69,11 @@ namespace AC
             tips.SetToolTip(btnSesUndo, "Go back to what you had before loading (for a minute after loading)");
 
             sesListCard = At(pg, new Card { Title = "SAVED SESSIONS" }, 0, 96, 472, 312, Theme.Bg);
-            btnImport = sesListCard.Add(new PillButton { Text = "Import", Icon = "import" }, 304, 6, 72, 24);
+            btnImport = sesListCard.Add(new PillButton { Text = "Import", Icon = "import" }, 306, 6, 72, 24);
             btnImport.FontPx = 11f;
             btnImport.Pressed += (s, e) => ImportSession();
             tips.SetToolTip(btnImport, "Add a session someone shared with you (.acsession file)");
-            btnGallery = sesListCard.Add(new PillButton { Text = "Gallery", Icon = "star" }, 226, 6, 72, 24);
+            btnGallery = sesListCard.Add(new PillButton { Text = "Gallery", Icon = "star" }, 230, 6, 72, 24);
             btnGallery.FontPx = 11f;
             btnGallery.Pressed += (s, e) => ShowGallery();
             tips.SetToolTip(btnGallery, "Macros shared by other players: see what each one does, import it, share yours");
@@ -81,11 +81,11 @@ namespace AC
             btnStarters.FontPx = 11f;
             btnStarters.Pressed += (s, e) => ShowStarters(btnStarters);
             tips.SetToolTip(btnStarters, "Ready-made setups to start from. Pick one, adjust it, then save it as your own.");
-            sesSearch = sesListCard.Add(new InputBox { Placeholder = "Search sessions" }, 16, 36, 250, 30);
+            sesSearch = sesListCard.Add(new InputBox { Placeholder = "Search sessions" }, 16, 36, 230, 30);
             sesSearch.Box.Font = Theme.F(12.5f);
             sesSearch.Box.TextChanged += (s, e) => RefreshSessions();
             sesSearch.Box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape && sesSearch.Box.Text.Length > 0) { sesSearch.Box.Text = ""; e.SuppressKeyPress = true; } };
-            segSesSort = sesListCard.Add(new Segmented("Recent", "A to Z", "Most used"), 272, 36, 184, 30);
+            segSesSort = sesListCard.Add(new Segmented("Recent", "A to Z", "Most used"), 252, 36, 204, 30);
             segSesSort.FontPx = 11.5f;
             segSesSort.Tooltips = new[] { "Saved most recently first", "By name", "Run the most first (from your run history)" };
             segSesSort.SelectedIndex = cfg.SesSort;

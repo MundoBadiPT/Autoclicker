@@ -11,7 +11,7 @@ A small, good-looking autoclicker and keyboard macro tool for Windows, made with
 - Installs just for you. No admin rights needed.
 - Updates itself: when a new version is published here, the app asks if you want to update.
 - Uninstall from Windows Settings > Apps > Autoclicker.
-- New here? Press the **?** button in the app for a quick tutorial.
+- New here? Press the **?** button at the bottom of the menu for a quick tutorial.
 
 ### Android
 

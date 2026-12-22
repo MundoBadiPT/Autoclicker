@@ -257,7 +257,7 @@ namespace AC
                     var nr = new RectangleF(pr.Right - nw + Theme.SF(2), pr.Bottom - Theme.SF(12), nw, Theme.SF(13));
                     if (active) using (var b = Theme.Grad(nr, false)) g.FillRectangle(b, nr);
                     else using (var b = new SolidBrush(Theme.Fade(Theme.Bg, 0.9f))) g.FillRectangle(b, nr);
-                    Theme.DrawText(g, nt, nf, active ? Color.White : F(Theme.Text), nr);
+                    Theme.DrawText(g, nt, nf, active ? Theme.OnAccent : F(Theme.Text), nr);
                 }
                 else
                 {
@@ -265,7 +265,7 @@ namespace AC
                     var bd = new RectangleF(Theme.SF(8), cy - d / 2f, d, d);
                     if (active) using (var b = Theme.Grad(bd, false)) g.FillRectangle(b, bd);
                     else using (var b = new SolidBrush(zone == 0 && !Locked ? Theme.TrackHover : Theme.Track)) g.FillRectangle(b, bd);
-                    Theme.DrawText(g, Number.ToString(), Theme.F(11f, true), active ? Color.White : F(Theme.Text), bd);
+                    Theme.DrawText(g, Number.ToString(), Theme.F(11f, true), active ? Theme.OnAccent : F(Theme.Text), bd);
                 }
 
                 // name, then where it is and its extras
@@ -1147,7 +1147,7 @@ namespace AC
             var bd = Badge;
             if (active) using (var b = Theme.Grad(bd, false)) Theme.FillDot(g, b, bd);
             else using (var b = new SolidBrush(Theme.Track)) Theme.FillDot(g, b, bd);
-            Theme.DrawText(g, (Index + 1).ToString(), Theme.F(Index >= 99 ? 9.5f : 11.5f, true), active ? Color.White : S.Off ? Theme.Faint : Theme.Text, bd);
+            Theme.DrawText(g, (Index + 1).ToString(), Theme.F(Index >= 99 ? 9.5f : 11.5f, true), active ? Theme.OnAccent : S.Off ? Theme.Faint : Theme.Text, bd);
         }
 
         void DrawStep(Graphics g)

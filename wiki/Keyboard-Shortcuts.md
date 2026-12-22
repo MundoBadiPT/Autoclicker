@@ -19,6 +19,7 @@ The whole app works with the keyboard alone. Global hotkeys work even when Autoc
 | --- | --- |
 | **Ctrl+K** | Quick search: jump to any setting, macro, session, theme or action |
 | **Ctrl+1 … Ctrl+8** | Click, Sequence, Image, Macro, Circuit, Sessions, Settings, Stats |
+| **Up / Down** | The page before or after, when the menu is selected |
 | **Ctrl+S** | Save the session |
 | **F1** | Tutorial |
 | **Ctrl+ +  /  Ctrl+ −  /  Ctrl+0** | Make the app bigger, smaller, or 100% |

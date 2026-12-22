@@ -116,9 +116,9 @@ namespace AC
             foreach (Form f in Application.OpenForms)
                 try { f.Icon = Theme.AppIcon(); } catch { }
             var old = titleIcon;
-            titleIcon = Theme.AppBitmap(Theme.S(20));
+            titleIcon = Theme.AppBitmap(Theme.S(38));
             if (old != null) old.Dispose();
-            Invalidate(new Rectangle(0, 0, Theme.S(60), Theme.S(44)));
+            Invalidate(new Rectangle(0, 0, Theme.S(66), Theme.S(60)));
             if (mini != null) mini.RefreshIcon();
             tray.RefreshIcon();
             SyncShortcutIcons();

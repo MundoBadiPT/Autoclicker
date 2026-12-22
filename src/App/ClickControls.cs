@@ -146,7 +146,7 @@ namespace AC
             float d = Theme.SF(26), cy = Height / 2f, bx = Theme.SF(14);
             var badge = new RectangleF(bx, cy - d / 2f, d, d);
             using (var b = Theme.Grad(badge, false)) g.FillEllipse(b, badge);
-            using (var b = new SolidBrush(Color.White))
+            using (var b = new SolidBrush(Theme.OnAccent))
                 g.FillPolygon(b, new[] { new PointF(bx + d * 0.4f, cy - d * 0.22f), new PointF(bx + d * 0.72f, cy), new PointF(bx + d * 0.4f, cy + d * 0.22f) });
 
             if (Live != null) { DrawLive(g, badge); return; }
