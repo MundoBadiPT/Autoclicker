@@ -107,6 +107,17 @@ jobs:
             gh release upload "$TAG" /tmp/apple/Autoclicker-Mac.dmg /tmp/apple/Autoclicker-iPhone.ipa --clobber || echo "Couldn't attach the Mac and iPhone apps"
           else echo "No Mac release to attach"; fi
 
+      # A copy of the released files on the "downloads" branch: the updater's second way when a network can't reach
+      # GitHub's download server. A failure here doesn't undo the release.
+      - name: Copy the release to the downloads branch
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$(grep -oP 'Version = "\K[0-9.]+' src/Common/AppInfo.cs)"
+          gh release download "$TAG" -p Autoclicker-Setup.exe -p Autoclicker-Portable.exe -D /tmp/mirror
+          bash tools/mirror.sh "$TAG" /tmp/mirror || echo "::warning::Couldn't update the downloads branch"
+
   # Microsoft Store package (MSIX). The Store signs it, so people who install from the Store never see
   # "Windows protected your PC". Upload the .msix from this job's artifact in Partner Center (see STORE.md).
   # Identity = Partner Center > Product identity of "Autoclicker by MundoBadi" (STORE_* repository variables override it).

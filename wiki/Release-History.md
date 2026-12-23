@@ -6,6 +6,7 @@ The highlights of recent versions. Every version's full notes are on the [releas
 
 | Version | Highlights |
 | --- | --- |
+| **2.1.1** | Updates download even when your network can't reach GitHub's download server |
 | **2.1** | **Sequence on a beat:** a grid like a drum machine with 4 patterns and a song, tap your moves in, edit right on your game's screen, smart waits that follow your game's speed, a key for each sequence |
 | **2.0** | **A whole new look:** a menu on the left, Start on its own stage, the Royal theme and an app icon that changes color with your theme. **Circuit:** the Beta tab gets its real name and a big upgrade. Rewind a run with your real screen, change a macro while it runs, 8 ready-made circuits, notes and charts |
 | **1.55.2** | Bug and leak check: background clicks look at the game for colors and stop pictures, memory is let go right away |

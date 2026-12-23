@@ -41,6 +41,14 @@ Some games, including Roblox and many full screen games, ignore them. Press **Te
 
 The Gallery loads from GitHub. Check your internet connection, then reopen it.
 
+### "Couldn't download the update"
+
+Your PC found the update, but your network couldn't reach the server where GitHub keeps the file. From version **2.1.1**, Autoclicker then gets it another way by itself. On an older version:
+
+1. Press **Try again**. It's often over in a minute.
+2. Download [the same installer from here](https://raw.githubusercontent.com/MundoBadiPT/Autoclicker/downloads/Autoclicker-Setup.exe) and run it over your current copy. Your sessions are kept.
+3. Still nothing? Restart your router, or try another network, like your phone's hotspot.
+
 ### The update didn't install
 
 Download the newest [Autoclicker-Setup.exe](https://github.com/MundoBadiPT/Autoclicker/releases/latest/download/Autoclicker-Setup.exe) and run it over your current copy. Your sessions are kept.
