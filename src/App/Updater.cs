@@ -16,6 +16,10 @@ namespace AC
             public Version Ver;
             public string Tag, Name, Notes, Page, AssetUrl;
             public long AssetSize;
+            /// <summary>The same file served by api.github.com, for when GitHub's download server can't be reached. Null without a SHA-256 to check it against.</summary>
+            public string BackupUrl;
+            /// <summary>The file's SHA-256 according to GitHub (lowercase hex), or null.</summary>
+            public string Sha256;
         }
 
         /// <summary>A portable copy that updated itself leaves its old .exe behind as .old: remove it.</summary>
@@ -102,6 +106,12 @@ namespace AC
                     rel.AssetUrl = url;
                     object sz;
                     if (a.TryGetValue("size", out sz)) try { rel.AssetSize = Convert.ToInt64(sz); } catch { }
+                    string digest = Str(a, "digest");
+                    if (digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) && digest.Length == 7 + 64)
+                    {
+                        rel.Sha256 = digest.Substring(7).ToLowerInvariant();
+                        rel.BackupUrl = "https://api.github.com/repos/" + AppInfo.Repo + "/contents/" + Uri.EscapeDataString(name) + "?ref=" + BackupBranch;
+                    }
                     break;
                 }
             return rel;
@@ -112,7 +122,14 @@ namespace AC
 
         public static bool IsNewer(Release r) { return r != null && r.Ver != null && r.Ver > Current; }
 
-        /// <summary>Downloads the installer to a temp folder and checks it. Returns its path.</summary>
+        /// <summary>The branch where every release leaves a copy of its files (tools/mirror.sh).</summary>
+        const string BackupBranch = "downloads";
+
+        /// <summary>
+        /// Downloads the installer to a temp folder and checks it. Returns its path. GitHub sends release downloads to another
+        /// server (release-assets.githubusercontent.com) that some networks can't find or block. The update check just worked, so
+        /// then the same file comes from the server that answered it.
+        /// </summary>
         public static string Download(Release r, Action<int> progress, Func<bool> cancelled)
         {
             if (string.IsNullOrEmpty(r.AssetUrl)) throw new Exception(AppInfo.PortableDir != null ? "This release has no portable version attached." : "This release has no installer attached.");
@@ -121,13 +138,48 @@ namespace AC
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, AppInfo.Name + (AppInfo.PortableDir != null ? " Portable " : " Setup ") + r.Ver + ".exe");
             string part = path + ".part";
-            var req = (HttpWebRequest)WebRequest.Create(r.AssetUrl);
+            Log.Info("Update: downloading " + r.Tag + (r.AssetSize > 0 ? " (" + (r.AssetSize / 1024) + " KB)" : ""));
+            try { Fetch(r.AssetUrl, part, r, progress, cancelled); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                if (cancelled()) throw new OperationCanceledException();
+                Log.Info("Update: the download failed: " + ex.Message);
+                if (r.BackupUrl == null) throw;
+                Log.Info("Update: trying the backup copy");
+                try { Fetch(r.BackupUrl, part, r, progress, cancelled); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex2)
+                {
+                    Log.Info("Update: the backup copy failed too: " + ex2.Message);
+                    throw new Exception(Why(ex), ex);
+                }
+            }
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(part, path);
+            return path;
+        }
+
+        /// <summary>What went wrong, in words that help. Windows' own message is in its language and names a server nobody knows.</summary>
+        static string Why(Exception ex)
+        {
+            var w = ex as WebException;
+            if (w == null) return ex.Message;
+            if (w.Status == WebExceptionStatus.NameResolutionFailure || w.Status == WebExceptionStatus.ConnectFailure || w.Status == WebExceptionStatus.Timeout)
+                return "your network can't reach GitHub's download server. Try again, or on another network.";
+            return ex.Message;
+        }
+
+        /// <summary>Downloads one address into the file and checks what came.</summary>
+        static void Fetch(string url, string part, Release r, Action<int> progress, Func<bool> cancelled)
+        {
+            var req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = AppInfo.Name + "-Updater/" + AppInfo.Version;
+            if (url == r.BackupUrl) req.Accept = "application/vnd.github.raw";   // the file itself, not JSON about it
             req.Timeout = 20000;
             req.ReadWriteTimeout = 30000;
             req.AllowAutoRedirect = true;
             var watch = Stopwatch.StartNew();
-            Log.Info("Update: downloading " + r.Tag + (r.AssetSize > 0 ? " (" + (r.AssetSize / 1024) + " KB)" : ""));
             using (var resp = (HttpWebResponse)req.GetResponse())
             using (var src = resp.GetResponseStream())
             using (var dst = File.Create(part))
@@ -150,10 +202,7 @@ namespace AC
             Log.Info("Update: downloaded in " + Secs(watch));
             watch.Restart();
             Check(part, r);
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(part, path);
             Log.Info("Update: checked the file in " + Secs(watch));
-            return path;
         }
 
         /// <summary>Elapsed time for the update log, like "2.4 s".</summary>
@@ -164,6 +213,11 @@ namespace AC
         {
             using (var f = File.OpenRead(file))
                 if (f.Length < 4096 || f.ReadByte() != 'M' || f.ReadByte() != 'Z') throw new Exception("The download isn't a valid installer.");
+            if (r.Sha256 != null)
+                using (var f = File.OpenRead(file))
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                    if (BitConverter.ToString(sha.ComputeHash(f)).Replace("-", "").ToLowerInvariant() != r.Sha256)
+                        throw new Exception("The download doesn't match the release. Please try again.");
             var vi = FileVersionInfo.GetVersionInfo(file);
             bool setup = (vi.FileDescription ?? "").IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0;
             if (setup == (AppInfo.PortableDir != null)) throw new Exception("The download isn't the right kind of " + AppInfo.Name + " file.");

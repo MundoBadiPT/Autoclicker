@@ -22,6 +22,8 @@ The value must match the one on the release page exactly. If it doesn't, delete 
 - Installs only for your Windows user. It never asks for admin rights.
 - Goes online only to check this repository for updates (you can turn that off) and when you press Report a bug.
 - Updates are only accepted from this repository's releases, and only if the file is the real Autoclicker installer.
+  If GitHub's download server can't be reached, the same file comes from this repository's `downloads` branch, and only if its
+  SHA-256 matches the release.
 - Never sends your keys, clicks or screen anywhere.
 
 ## If your antivirus flags it

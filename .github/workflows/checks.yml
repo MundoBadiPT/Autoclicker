@@ -57,6 +57,12 @@ jobs:
         run: |
           .\checks.exe
           exit $LASTEXITCODE
+      - name: A real update from the backup copy on GitHub
+        shell: pwsh
+        working-directory: t
+        run: |
+          .\checks.exe update
+          exit $LASTEXITCODE
       - name: Real runs of Click and Sequence mode
         shell: pwsh
         working-directory: t
